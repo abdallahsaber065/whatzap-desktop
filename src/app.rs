@@ -1046,6 +1046,10 @@ pub struct App {
     /// so batch-attaching up to 90 photos never decodes full bitmaps on the UI thread.
     file_preview_req: Option<std::sync::mpsc::Sender<(AttachmentId, PathBuf)>>,
     file_preview_res: Option<std::sync::mpsc::Receiver<(AttachmentId, egui::ColorImage)>>,
+    /// Local MCP server, write-guard approval queue, outbound webhooks, and audit DB.
+    pub mcp: crate::mcp::McpManager,
+    /// Transient UI state for Settings -> MCP & Webhooks and write approval popups.
+    pub mcp_ui: mcp::McpUiState,
 }
 
 /// A message that flashes after a jump to it, as WhatsApp does.
@@ -1534,6 +1538,9 @@ impl App {
             .unwrap_or(0)
             .min(accounts.len() - 1);
         let mut app = Self::with_accounts(dirs, settings, roster, accounts, active, waker.clone());
+        app.mcp = crate::mcp::McpManager::start(&app.dirs, waker.clone());
+        app.mcp_ui.port_input = app.mcp.config_snapshot().port.to_string();
+        app.register_all_mcp_accounts();
         app.pauses_media = true;
         app.call_tones = crate::call_tones::Tones::new(true);
         app.badge = Some(crate::notify::Badge::new(fastframe_desktop::desktop_entry(
@@ -1912,7 +1919,7 @@ impl App {
             call_member_textures: HashMap::new(),
             start_with_system: None,
             login_item: Default::default(),
-            waker,
+            waker: waker.clone(),
             tray: None,
             tray_allowed: false,
             tray_failed: false,
@@ -1957,6 +1964,12 @@ impl App {
             extra_mentions: Vec::new(),
             file_preview_req: None,
             file_preview_res: None,
+            mcp: crate::mcp::McpManager::in_memory(
+                crate::mcp::config::McpConfig::default(),
+                crate::mcp::audit::AuditLog::in_memory().expect("in-memory mcp audit"),
+                waker.clone(),
+            ),
+            mcp_ui: mcp::McpUiState::default(),
         };
         app.gb.load_statuses(&app.dirs.state.join("statuses.json"));
         crate::emoji::set_style(
@@ -2282,6 +2295,10 @@ impl App {
         self.account_before_adding = Some(self.account().id.clone());
         self.park_composer();
         self.clear_account_ui();
+        self.mcp.register_account(
+            account.id.clone(),
+            account.backend.command_sender(),
+        );
         self.accounts.push(account);
         self.active = self.accounts.len() - 1;
         self.adding_account = true;
@@ -2321,6 +2338,7 @@ impl App {
         self.accounts[index].backend.shutdown();
         // The backend ends its call on the way out; the surface goes with it.
         let removed = self.accounts[index].id.clone();
+        self.mcp.unregister_account(&removed);
         self.forget_call_of(&removed);
         let dirs = self.accounts[index].dirs.clone();
         // The key outlives the archive only by mistake: forget it once the
@@ -4400,6 +4418,12 @@ impl App {
                 if !message.from_me && !chat.ends_with("@g.us") {
                     self.block_status.remove(&chat);
                 }
+                let wh_kind = if message.from_me {
+                    crate::mcp::config::WebhookEventKind::MessageSent
+                } else {
+                    crate::mcp::config::WebhookEventKind::MessageReceived
+                };
+                self.emit_mcp_webhook_for_message(&message, wh_kind);
                 self.maybe_notify(&chat, &message);
                 self.maybe_auto_reply(&chat, &message);
             }
@@ -4537,6 +4561,25 @@ impl App {
                     self.reload_lists();
                 }
                 let mut restamped = None;
+                let mut webhook_kind: Option<crate::mcp::config::WebhookEventKind> = None;
+                if matches!(message.content, Content::Revoked) {
+                    webhook_kind = Some(crate::mcp::config::WebhookEventKind::MessageDeleted);
+                } else if let Some(existing) = self
+                    .conversations
+                    .get(&message.chat)
+                    .and_then(|c| c.message(&message.id))
+                {
+                    if existing.reactions != message.reactions {
+                        webhook_kind = Some(crate::mcp::config::WebhookEventKind::ReactionReceived);
+                    } else if message.edited && existing.content != message.content {
+                        webhook_kind = Some(crate::mcp::config::WebhookEventKind::MessageEdited);
+                    }
+                } else if message.edited {
+                    webhook_kind = Some(crate::mcp::config::WebhookEventKind::MessageEdited);
+                }
+                if let Some(kind) = webhook_kind {
+                    self.emit_mcp_webhook_for_message(&message, kind);
+                }
                 if let Some(conversation) = self.conversations.get_mut(&message.chat)
                     && let Some(existing) = conversation.message_mut(&message.id)
                 {
@@ -4805,6 +4848,7 @@ impl App {
                 }
             }
             Event::MessageDeleted { chat, id } => {
+                self.emit_mcp_webhook_for_deleted(&chat, &id);
                 // The current message deleted, the list's cursor goes to the
                 // one after it, or before it when it was the newest, so the
                 // reader stays where they were rather than at the newest.
@@ -4878,7 +4922,13 @@ impl App {
                 chat,
                 message,
                 result,
-            } => self.handle_media(&chat, &message, card, result),
+            } => {
+                let downloaded_path = result.as_ref().ok().cloned();
+                self.handle_media(&chat, &message, card, result);
+                if let Some(path) = downloaded_path {
+                    self.emit_mcp_webhook_for_media(&chat, &message, &path);
+                }
+            }
             Event::DownloadProgress {
                 chat,
                 message,
@@ -8203,6 +8253,7 @@ impl App {
         let now = Instant::now();
         self.tick_call(ctx);
         self.tick_gb(ctx);
+        self.tick_mcp(ctx);
         if self.composing
             && let Some(last) = self.last_keystroke
             && now.duration_since(last) > COMPOSING_TIMEOUT
@@ -13031,6 +13082,43 @@ impl App {
                     account.mark_settings_dirty();
                 }
             }
+            action @ (Action::McpSelectSubTab(_)
+            | Action::McpSetEnabled(_)
+            | Action::McpSetPort(_)
+            | Action::McpSetPauseWhenLocked(_)
+            | Action::McpSetLogPreviews(_)
+            | Action::McpSetApprovalTimeout(_)
+            | Action::McpKillSwitch
+            | Action::McpOpenAgentDialog(_)
+            | Action::McpSaveAgentDraft
+            | Action::McpToggleAgentEnabled { .. }
+            | Action::McpRotateAgentKey(_)
+            | Action::McpDeleteAgent(_)
+            | Action::McpSetGlobalChatRule { .. }
+            | Action::McpSetAgentChatRule { .. }
+            | Action::McpToggleAgentAllowlistChat { .. }
+            | Action::McpClearAgentChatAutoApprove { .. }
+            | Action::McpResolveApproval { .. }
+            | Action::McpOpenWebhookDialog(_)
+            | Action::McpSaveWebhookDraft
+            | Action::McpToggleWebhookEnabled { .. }
+            | Action::McpRotateWebhookSecret(_)
+            | Action::McpTestWebhook(_)
+            | Action::McpDeleteWebhook(_)
+            | Action::McpRefreshAuditLog
+            | Action::McpClearAuditLog
+            | Action::McpExportAuditLog
+            | Action::McpQueueApprove { .. }
+            | Action::McpQueueSaveDraft(_)
+            | Action::McpQueueDismiss(_)
+            | Action::McpQueueUpdateText { .. }
+            | Action::McpQueueApproveAll
+            | Action::McpQueueSaveAllDrafts
+            | Action::McpQueueDismissAll
+            | Action::McpQueueOpenChat { .. }
+            | Action::McpOpenChatAccessSettings) => {
+                let _ = self.apply_mcp_action(action, ctx);
+            }
         }
     }
 
@@ -14894,6 +14982,7 @@ impl App {
     }
 
     pub fn shutdown(&mut self) {
+        self.mcp.shutdown();
         self.call_tones.set(None);
         self.save_state();
         self.flush_open_draft();
@@ -16157,6 +16246,7 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 }
 
 mod calls;
+pub mod mcp;
 pub use calls::CallPerson;
 
 /// The character ranges of `text` to wrap in `format`'s markers for a

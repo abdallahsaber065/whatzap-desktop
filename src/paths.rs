@@ -95,6 +95,21 @@ impl AppDirs {
         self.config.join("accounts.json")
     }
 
+    /// Encrypted MCP & webhook configuration (`ZFENC1:` AES-256-GCM under OS keyring).
+    pub fn mcp_config_file(&self) -> PathBuf {
+        self.state.join("mcp_config.enc")
+    }
+
+    /// SQLCipher-encrypted MCP & webhook access audit database.
+    pub fn mcp_audit_db(&self) -> PathBuf {
+        self.state.join("mcp_audit.db")
+    }
+
+    /// Encrypted persistent MCP write review queue (`ZFENC1:` AES-256-GCM under OS keyring).
+    pub fn mcp_review_queue_file(&self) -> PathBuf {
+        self.state.join("mcp_review_queue.enc")
+    }
+
     pub fn account(&self, id: &AccountId) -> AccountDirs {
         assert!(
             AccountId::is_safe(id.as_str()),

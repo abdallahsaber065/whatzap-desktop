@@ -130,6 +130,87 @@ pub fn decrypt_sensitive_text(encoded: &str) -> Result<String> {
     String::from_utf8(plaintext.to_vec()).context("Decrypted content is not valid UTF-8")
 }
 
+/// Retrieves (or creates on first use) a named 32-byte secret key from the OS keyring.
+fn named_keyring_secret(identity: &str, context_label: &'static str) -> Result<Zeroizing<[u8; 32]>> {
+    #[cfg(test)]
+    {
+        use std::collections::HashMap;
+        use std::sync::{Mutex, OnceLock};
+        static TEST_KEYS: OnceLock<Mutex<HashMap<String, [u8; 32]>>> = OnceLock::new();
+        let map = TEST_KEYS.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut guard = map.lock().unwrap_or_else(|p| p.into_inner());
+        let key = *guard.entry(identity.to_string()).or_insert_with(|| {
+            let mut buf = [0u8; 32];
+            let _ = getrandom::fill(&mut buf);
+            buf
+        });
+        let _ = context_label;
+        Ok(Zeroizing::new(key))
+    }
+    #[cfg(not(test))]
+    {
+        use std::collections::HashMap;
+        use std::sync::{Mutex, OnceLock};
+        static CACHED_KEYS: OnceLock<Mutex<HashMap<String, [u8; 32]>>> = OnceLock::new();
+        let cache = CACHED_KEYS.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Some(key) = cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(identity)
+            .copied()
+        {
+            return Ok(Zeroizing::new(key));
+        }
+        let store = platform_store()?;
+        let entry = store
+            .build("rocks.zapfast.ZapFast", identity, None)
+            .map_err(keyring_error)
+            .context(context_label)?;
+        let key = match entry.get_secret() {
+            Ok(secret) => {
+                let secret = Zeroizing::new(secret);
+                ensure!(secret.len() == 32, "Key in the OS keyring is invalid");
+                let mut key = Zeroizing::new([0; 32]);
+                key.copy_from_slice(&secret);
+                key
+            }
+            Err(keyring_core::Error::NoEntry) => create_key(&entry)?,
+            Err(error) => {
+                return Err(keyring_error(error))
+                    .context("Unlock your OS keyring and restart WhatZap Desktop");
+            }
+        };
+        cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(identity.to_string(), *key);
+        Ok(key)
+    }
+}
+
+/// Returns the 32-byte OS-keyring HMAC pepper used to hash and verify MCP agent API keys.
+pub fn mcp_auth_pepper() -> Result<Zeroizing<[u8; 32]>> {
+    named_keyring_secret(
+        "mcp-auth-pepper",
+        "The OS keyring could not open WhatZap Desktop's MCP auth key",
+    )
+}
+
+/// Opens (or creates with `0o600` permissions) a SQLCipher-encrypted SQLite database
+/// keyed by a 32-byte secret stored in the OS keyring under `keyring_identity`.
+pub fn open_encrypted_db(path: &Path, keyring_identity: &str) -> Result<Connection> {
+    let key = named_keyring_secret(
+        keyring_identity,
+        "The OS keyring could not open WhatZap Desktop's encrypted database key",
+    )?;
+    open_encrypted_db_with_key(path, &key)
+}
+
+/// Opens (or creates) a SQLCipher-encrypted SQLite database with an explicit 32-byte key.
+pub fn open_encrypted_db_with_key(path: &Path, key: &[u8; 32]) -> Result<Connection> {
+    open(path, key)
+}
+
 pub(super) fn key_for(path: &Path) -> Result<Zeroizing<[u8; 32]>> {
     let parent = path.parent().context("Archive has no parent directory")?;
     fs::create_dir_all(parent)?;

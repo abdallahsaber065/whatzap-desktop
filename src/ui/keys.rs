@@ -354,6 +354,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         } else if app.page == Page::Settings
             || app.page == Page::Calls
             || app.page == Page::Files
+            || app.page == Page::McpQueue
             || app.page == Page::Status
         {
             actions.push(Action::Open(Page::Chats));

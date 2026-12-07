@@ -90,6 +90,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmResetInviteLink(_)
                 | Dialog::ConfirmRemoveMember { .. }
                 | Dialog::ConfirmJoinCallLink { .. } => 380.0,
+                Dialog::McpEditAgent(_) | Dialog::McpRevealSecret { .. } => 440.0,
+                Dialog::McpEditWebhook(_) => 480.0,
                 other => {
                     super::gb::dialog_width(other, ui.ctx().content_rect().width()).unwrap_or(420.0)
                 }
@@ -165,6 +167,23 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmJoinCallLink { token, video } => {
                     confirm_join_call_link(app, ui, token, video)
                 }
+                Dialog::McpEditAgent(_) => super::mcp::draw_agent_dialog(app, ui),
+                Dialog::McpEditWebhook(_) => super::mcp::draw_webhook_dialog(app, ui),
+                Dialog::McpRevealSecret {
+                    title,
+                    subtitle,
+                    secret,
+                    endpoint,
+                    is_webhook,
+                } => super::mcp::draw_secret_reveal_dialog(
+                    app,
+                    ui,
+                    &title,
+                    &subtitle,
+                    &secret,
+                    endpoint.as_deref(),
+                    is_webhook,
+                ),
                 other => {
                     let _ = super::gb::show_dialog(app, ui, &other);
                 }

@@ -24,6 +24,9 @@ pub mod locations;
 pub mod lock;
 pub mod lock_widgets;
 pub mod login;
+pub mod mcp;
+pub mod mcp_approval;
+pub mod mcp_queue;
 pub mod message_info;
 pub mod new_group;
 pub(crate) mod overlay;
@@ -69,6 +72,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && app.chat_view()
         && app.dialog.is_none()
         && !app.show_update
+        && !mcp_approval::is_open(app)
         && app.picker.is_none()
         && app.reaction_target.is_none()
         && app.recording.is_none()
@@ -131,6 +135,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     image_editor::show(app, ctx);
     overlay::finish(ctx);
     drop_target(app, ctx);
+    mcp_approval::show(app, ctx);
     update::show(app, ctx);
     toasts(app, ctx);
     focus_ring(app, ctx);
@@ -145,7 +150,7 @@ fn list_pane_only(app: &App) -> bool {
     match app.page {
         Page::Chats => app.current_chat().is_none(),
         Page::Calls => app.current_chat().is_none() || !app.call_picked(),
-        Page::Status | Page::Files | Page::Settings | Page::Wallpaper => false,
+        Page::Status | Page::Files | Page::McpQueue | Page::Settings | Page::Wallpaper => false,
     }
 }
 
@@ -166,13 +171,18 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     // conversation header's Back returns to the list, and the rail beside
     // it. The info panel takes a column of its own, and when the list leaves
     // too little room for it and the conversation, the list and the rail
-    // step aside while the panel is open. Calls, Status, Settings, and Files
-    // always show their left category/history pane beside their main view,
-    // matching Official WhatsApp Desktop.
+    // step aside while the panel is open. Calls, Status, Settings, Files, and
+    // Review Queue always show their left category/history pane beside their
+    // main view, matching Official WhatsApp Desktop.
     let full_list = app.sidebar_mode() == SidebarDisplayMode::Expanded
         || matches!(
             app.page,
-            Page::Calls | Page::Status | Page::Settings | Page::Wallpaper | Page::Files
+            Page::Calls
+                | Page::Status
+                | Page::Settings
+                | Page::Wallpaper
+                | Page::Files
+                | Page::McpQueue
         );
     let mut list_width = chats::compact_width(ui.ctx());
     if full_list {
@@ -191,6 +201,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
             match app.page {
                 Page::Settings | Page::Wallpaper => settings::sidebar(app, ui),
                 Page::Files => files::sidebar(app, ui),
+                Page::McpQueue => mcp_queue::sidebar(app, ui),
                 Page::Status => gb::statuses_sidebar(app, ui),
                 _ => chats::show(app, ui),
             }
@@ -202,7 +213,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
         .frame(central_frame(app))
         .show(ui, |ui| {
             // The top of every page drags the window, beneath its own
-            // widgets: the empty pane, Settings, Files, Status, and Calls.
+            // widgets: the empty pane, Settings, Files, Review Queue, Status, and Calls.
             let top = ui.max_rect();
             caption_drag(
                 ui,
@@ -214,6 +225,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
                 match app.page {
                     Page::Settings => settings::show(app, ui),
                     Page::Files => files::show(app, ui),
+                    Page::McpQueue => mcp_queue::show(app, ui),
                     Page::Status => gb::statuses_stage(app, ui),
                     Page::Chats => conversation::show(app, ui),
                     // The open chat stays beside the call history.

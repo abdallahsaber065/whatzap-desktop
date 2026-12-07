@@ -424,6 +424,7 @@ fn tab_icon(tab: crate::model::SettingsTab) -> Icon {
         SettingsTab::StorageFiles => Icon::FileText,
         SettingsTab::Shortcuts => Icon::Keyboard,
         SettingsTab::PlusTools => Icon::Shield,
+        SettingsTab::Mcp => Icon::Link,
         SettingsTab::About => Icon::Info,
     }
 }
@@ -536,22 +537,26 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     ui.add_space(12.0);
 
                     let active_tab = app.settings_tab;
-                    let mut found = false;
-                    for section in sections(app) {
-                        if filter.is_empty() && section.tab != active_tab {
-                            continue;
+                    if filter.is_empty() && active_tab == SettingsTab::Mcp {
+                        super::mcp::show(app, ui);
+                    } else {
+                        let mut found = false;
+                        for section in sections(app) {
+                            if filter.is_empty() && section.tab != active_tab {
+                                continue;
+                            }
+                            found |= section.show(ui, app, &filter);
                         }
-                        found |= section.show(ui, app, &filter);
-                    }
-                    if !found {
-                        ui.add_space(24.0);
-                        theme::paragraph(
-                            ui,
-                            crate::i18n::gettext(locale, "No settings match “{query}”.")
-                                .replace("{query}", app.settings_search.trim()),
-                            theme::regular(14.0),
-                            palette.secondary,
-                        );
+                        if !found {
+                            ui.add_space(24.0);
+                            theme::paragraph(
+                                ui,
+                                crate::i18n::gettext(locale, "No settings match “{query}”.")
+                                    .replace("{query}", app.settings_search.trim()),
+                                theme::regular(14.0),
+                                palette.secondary,
+                            );
+                        }
                     }
                 },
             );

@@ -22,7 +22,8 @@ mod drafts;
 mod encryption;
 pub use encryption::{
     archive_key_identity, copy_archive_key, decrypt_sensitive_text, encrypt_sensitive_text,
-    forget_archive_key, is_encrypted_blob,
+    forget_archive_key, is_encrypted_blob, mcp_auth_pepper, open_encrypted_db,
+    open_encrypted_db_with_key,
 };
 mod favorites;
 pub use favorites::Favorite;

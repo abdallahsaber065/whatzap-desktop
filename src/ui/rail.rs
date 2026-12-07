@@ -66,6 +66,7 @@ pub enum Destination {
     Calls,
     Status,
     Files,
+    McpQueue,
     Starred,
     Archived,
     Locked,
@@ -81,6 +82,7 @@ impl Destination {
             Self::Calls => app.page == Page::Calls,
             Self::Status => app.page == Page::Status,
             Self::Files => app.page == Page::Files,
+            Self::McpQueue => app.page == Page::McpQueue,
             Self::Starred => app.page == Page::Chats && app.show_starred,
             Self::Archived => chats && app.show_archived,
             Self::Locked => chats && app.locked_folder_open(),
@@ -89,9 +91,15 @@ impl Destination {
     }
 
     /// Whether the rail offers this destination: Archived while chats are
-    /// archived and Locked while chats are locked, as their chips used to.
+    /// archived, Locked while chats are locked, and MCP Review Queue while MCP
+    /// is enabled or queued requests are waiting.
     pub fn offered(self, app: &App) -> bool {
         match self {
+            Self::McpQueue => {
+                app.mcp.review_queue_len() > 0
+                    || app.mcp.config_snapshot().enabled
+                    || app.page == Page::McpQueue
+            }
             Self::Archived => app.archived_count() > 0 || app.show_archived,
             Self::Locked => app.locked_count() > 0 || app.locked_folder_open(),
             _ => true,
@@ -133,6 +141,11 @@ impl Destination {
             Self::Files => {
                 if app.page != Page::Files {
                     actions.push(Action::Open(Page::Files));
+                }
+            }
+            Self::McpQueue => {
+                if app.page != Page::McpQueue {
+                    actions.push(Action::Open(Page::McpQueue));
                 }
             }
             Self::Starred => {
@@ -197,6 +210,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         } else {
             ui.add_space(GAP);
         }
+        let top: Vec<Destination> = [
+            Destination::Chats,
+            Destination::Calls,
+            Destination::Status,
+            Destination::Files,
+            Destination::McpQueue,
+        ]
+        .into_iter()
+        .filter(|destination| destination.offered(app))
+        .collect();
         let bottom: Vec<Destination> = [
             Destination::Starred,
             Destination::Archived,
@@ -213,7 +236,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
             + GAP
             + AVATAR
             + GAP;
-        let minimum = 4.0 * CELL
+        let minimum = top.len() as f32 * CELL
             + foot
             + if hidden {
                 CELL + GAP + MIN_AVATARS
@@ -230,12 +253,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 // the content keeps its minimum height and scrolls instead
                 // of leaving the bottom buttons beyond the window.
                 ui.set_height(height);
-                for destination in [
-                    Destination::Chats,
-                    Destination::Calls,
-                    Destination::Status,
-                    Destination::Files,
-                ] {
+                for destination in top {
                     destination_button(app, ui, &palette, destination, CELL);
                 }
                 if hidden {
@@ -485,6 +503,16 @@ fn destination_button(
             Stop::Files,
             "Files & PDFs".to_owned(),
         ),
+        Destination::McpQueue => {
+            badge = app.mcp.review_queue_len() as u32;
+            let label = if badge > 0 {
+                gettext(app.locale, "MCP Review Queue ({count})")
+                    .replace("{count}", &badge.to_string())
+            } else {
+                gettext(app.locale, "MCP Review Queue").into_owned()
+            };
+            (Icon::ListChecks, Stop::McpQueue, label)
+        }
         Destination::Starred => (
             Icon::Star,
             Stop::Starred,

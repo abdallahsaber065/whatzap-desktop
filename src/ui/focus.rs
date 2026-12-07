@@ -39,6 +39,7 @@ pub enum Stop {
     Calls,
     Status,
     Files,
+    McpQueue,
     Starred,
     Archived,
     Locked,

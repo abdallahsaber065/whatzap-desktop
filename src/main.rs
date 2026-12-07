@@ -19,6 +19,15 @@ struct Cli {
     /// and ZapFast keeps running in the background. For login autostart.
     #[arg(long)]
     start_hidden: bool,
+    /// Run as a stdio-to-HTTP MCP bridge for stdio-only clients (such as Claude Desktop).
+    #[arg(long)]
+    mcp_stdio: bool,
+    /// Local WhatZap Desktop MCP HTTP URL used with `--mcp-stdio`.
+    #[arg(long, value_name = "URL")]
+    mcp_url: Option<String>,
+    /// Bearer token for `--mcp-stdio` (defaults to `WHATZAP_MCP_TOKEN` env var).
+    #[arg(long, value_name = "TOKEN")]
+    mcp_token: Option<String>,
 
     /// Start with offline sample chats.
     #[cfg(feature = "demo")]
@@ -206,6 +215,20 @@ fn run() -> eframe::Result<()> {
     // `--update-receipt` and `--update-error` off the command line.
     let launch = fastframe_update::intercept(&zapfast::updates::CONFIG);
     let cli = Cli::parse_from(&launch.arguments);
+    if cli.mcp_stdio {
+        let url = cli.mcp_url.unwrap_or_else(|| {
+            format!(
+                "http://127.0.0.1:{}/mcp",
+                zapfast::mcp::config::DEFAULT_MCP_PORT
+            )
+        });
+        if let Err(err) = zapfast::mcp::stdio_bridge::run_stdio_bridge(&url, cli.mcp_token.as_deref())
+        {
+            eprintln!("WhatZap Desktop MCP stdio bridge error: {err:#}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let discovered = paths::AppDirs::discover();
     // A control command only talks to the running copy: whatever the answer,
     // it never starts ZapFast and never stops a process itself.

@@ -2629,6 +2629,308 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.page = Page::Settings;
                 app.settings_tab = crate::model::SettingsTab::StorageFiles;
             }
+            mcp_choice @ (
+                "mcp"
+                | "mcp-agents"
+                | "mcp-chats"
+                | "mcp-webhooks"
+                | "mcp-log"
+                | "mcp-popup"
+                | "mcp-queue"
+                | "mcp-info"
+            ) => {
+                let mut cfg = crate::mcp::config::McpConfig {
+                    enabled: true,
+                    port: crate::mcp::config::DEFAULT_MCP_PORT,
+                    pause_when_locked: true,
+                    approval_timeout_secs: 60,
+                    log_message_previews: true,
+                    ..Default::default()
+                };
+                let acct = app.account().id.clone();
+                cfg.agents.push(crate::mcp::config::McpAgent {
+                    id: "ag_claude".into(),
+                    name: "Claude Desktop".into(),
+                    account_id: acct.clone(),
+                    enabled: true,
+                    key_prefix: "wzmcp_8f3a19c2".into(),
+                    key_hmac: "demo".into(),
+                    allow_read: true,
+                    allow_media_download: true,
+                    allow_write: true,
+                    write_policy: crate::mcp::config::WritePolicy::AlwaysAsk,
+                    chat_scope: crate::mcp::config::ChatScopeMode::AllExceptBlocked,
+                    allowed_chats: Default::default(),
+                    chat_overrides: Default::default(),
+                    auto_approved_chats: [SAMPLES[0].id.to_string()].into_iter().collect(),
+                    rate_limit: Default::default(),
+                    created_at: 1_765_000_000,
+                    last_used_at: Some(1_765_065_000),
+                    expires_at: None,
+                });
+                cfg.agents.push(crate::mcp::config::McpAgent {
+                    id: "ag_cursor".into(),
+                    name: "Cursor IDE".into(),
+                    account_id: acct.clone(),
+                    enabled: true,
+                    key_prefix: "wzmcp_4b71e205".into(),
+                    key_hmac: "demo2".into(),
+                    allow_read: true,
+                    allow_media_download: false,
+                    allow_write: false,
+                    write_policy: crate::mcp::config::WritePolicy::DenyAll,
+                    chat_scope: crate::mcp::config::ChatScopeMode::AllowlistOnly,
+                    allowed_chats: [SAMPLES[0].id.to_string()].into_iter().collect(),
+                    chat_overrides: Default::default(),
+                    auto_approved_chats: Default::default(),
+                    rate_limit: Default::default(),
+                    created_at: 1_765_000_000,
+                    last_used_at: None,
+                    expires_at: None,
+                });
+                cfg.set_global_chat_level(
+                    &acct,
+                    SAMPLES[1].id.to_string(),
+                    crate::mcp::config::ChatAccessLevel::ReadOnly,
+                );
+                cfg.set_global_chat_level(
+                    &acct,
+                    SAMPLES[2].id.to_string(),
+                    crate::mcp::config::ChatAccessLevel::Blocked,
+                );
+                cfg.webhooks.push(crate::mcp::config::WebhookConfig {
+                    id: "wh_local".into(),
+                    name: "Local Agent Wakeup".into(),
+                    account_id: acct.clone(),
+                    url: "http://127.0.0.1:8787/hooks/whatzap".into(),
+                    enabled: true,
+                    network_mode: crate::mcp::config::WebhookNetworkMode::LocalhostOnly,
+                    signing_secret: "whsec_demo_secret_only".into(),
+                    events: [
+                        crate::mcp::config::WebhookEventKind::MessageReceived,
+                        crate::mcp::config::WebhookEventKind::ReactionReceived,
+                        crate::mcp::config::WebhookEventKind::MentionReceived,
+                    ]
+                    .into_iter()
+                    .collect(),
+                    payload_mode: crate::mcp::config::WebhookPayloadMode::MetadataOnly,
+                    chat_scope: crate::mcp::config::WebhookChatScope::LinkedAgent {
+                        agent_id: "ag_claude".into(),
+                    },
+                    include_direct: true,
+                    include_groups: true,
+                    include_channels: false,
+                    trigger_prefix: "@ai".into(),
+                    trigger_keywords: Vec::new(),
+                    rate_limit_per_min: 60,
+                    consecutive_failures: 0,
+                    circuit_open_until: None,
+                    total_delivered: 48,
+                    total_failed: 1,
+                    last_status: Some(200),
+                    last_latency_ms: Some(12),
+                    last_delivered_at: Some(1_765_065_000),
+                    last_error: None,
+                    created_at: 1_765_000_000,
+                });
+
+                let audit = crate::mcp::audit::AuditLog::in_memory().expect("demo audit");
+                let _ = audit.record(&crate::mcp::audit::AuditEntry {
+                    id: 0,
+                    timestamp: 1_765_065_100,
+                    source: crate::mcp::audit::AuditSource::Mcp,
+                    actor_id: Some("ag_claude".into()),
+                    actor_name: "Claude Desktop".into(),
+                    account_id: Some(acct.as_str().to_string()),
+                    action: "send_message".into(),
+                    chat_id: Some(SAMPLES[0].id.to_string()),
+                    chat_title: Some(SAMPLES[0].name.to_string()),
+                    decision: crate::mcp::audit::AuditDecision::ApprovedOnce,
+                    detail: None,
+                    preview: Some("Sure, sending the contract PDF now!".into()),
+                    latency_ms: 34,
+                });
+                let _ = audit.record(&crate::mcp::audit::AuditEntry {
+                    id: 0,
+                    timestamp: 1_765_065_080,
+                    source: crate::mcp::audit::AuditSource::Webhook,
+                    actor_id: Some("wh_local".into()),
+                    actor_name: "Local Agent Wakeup".into(),
+                    account_id: Some(acct.as_str().to_string()),
+                    action: "mention.received".into(),
+                    chat_id: Some(SAMPLES[0].id.to_string()),
+                    chat_title: Some(SAMPLES[0].name.to_string()),
+                    decision: crate::mcp::audit::AuditDecision::Delivered,
+                    detail: Some("HTTP 200".into()),
+                    preview: None,
+                    latency_ms: 11,
+                });
+                let _ = audit.record(&crate::mcp::audit::AuditEntry {
+                    id: 0,
+                    timestamp: 1_765_065_020,
+                    source: crate::mcp::audit::AuditSource::Mcp,
+                    actor_id: Some("ag_cursor".into()),
+                    actor_name: "Cursor IDE".into(),
+                    account_id: Some(acct.as_str().to_string()),
+                    action: "get_messages".into(),
+                    chat_id: Some(SAMPLES[2].id.to_string()),
+                    chat_title: Some(SAMPLES[2].name.to_string()),
+                    decision: crate::mcp::audit::AuditDecision::BlockedByPolicy,
+                    detail: Some("Access to this chat is blocked by policy".into()),
+                    preview: None,
+                    latency_ms: 2,
+                });
+
+                app.mcp = crate::mcp::McpManager::in_memory(cfg, audit, crate::backend::Waker::default());
+                app.mcp.set_demo_status(crate::mcp::McpServerStatus::Listening {
+                    port: crate::mcp::config::DEFAULT_MCP_PORT,
+                });
+                app.mcp_ui.port_input = crate::mcp::config::DEFAULT_MCP_PORT.to_string();
+                app.mcp_ui.audit_loaded = false;
+
+                let now_unix = crate::mcp::webhooks::unix_now();
+                let is_ar = app.locale == crate::i18n::Locale::Arabic;
+                app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
+                    id: "q_demo_3".into(),
+                    agent_id: "ag_claude".into(),
+                    agent_name: "Claude Desktop".into(),
+                    agent_prefix: "wzmcp_8f3a19c2".into(),
+                    agent_color_index: 0,
+                    account_id: acct.clone(),
+                    chat_id: SAMPLES[1].id.to_string(),
+                    chat_title: SAMPLES[1].name.to_string(),
+                    preview: crate::mcp::approval::McpWritePreview::SendReaction {
+                        message_id: "msg_42".into(),
+                        emoji: "👍".into(),
+                        target_summary: Some(
+                            if is_ar {
+                                "تم إرسال التقرير الشهري للمراجعة."
+                            } else {
+                                "Sent the monthly report for review."
+                            }
+                            .into(),
+                        ),
+                    },
+                    reason: crate::mcp::approval::QueueReason::DeferredByUser,
+                    queued_at: now_unix - 12 * 60,
+                });
+                app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
+                    id: "q_demo_2".into(),
+                    agent_id: "ag_cursor".into(),
+                    agent_name: "Cursor IDE".into(),
+                    agent_prefix: "wzmcp_4b71e205".into(),
+                    agent_color_index: 1,
+                    account_id: acct.clone(),
+                    chat_id: SAMPLES[0].id.to_string(),
+                    chat_title: SAMPLES[0].name.to_string(),
+                    preview: crate::mcp::approval::McpWritePreview::SendMessage {
+                        text: if is_ar {
+                            "تم التحقق من بناء النسخة التجريبية وكل الاختبارات نجحت بدون أخطاء."
+                        } else {
+                            "Verified the release build: all checks and unit tests passed cleanly."
+                        }
+                        .into(),
+                        reply_to: None,
+                    },
+                    reason: crate::mcp::approval::QueueReason::PopupBusy,
+                    queued_at: now_unix - 5 * 60,
+                });
+                app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
+                    id: "q_demo_1".into(),
+                    agent_id: "ag_claude".into(),
+                    agent_name: "Claude Desktop".into(),
+                    agent_prefix: "wzmcp_8f3a19c2".into(),
+                    agent_color_index: 0,
+                    account_id: acct.clone(),
+                    chat_id: SAMPLES[0].id.to_string(),
+                    chat_title: SAMPLES[0].name.to_string(),
+                    preview: crate::mcp::approval::McpWritePreview::SendMessage {
+                        text: if is_ar {
+                            "مرحباً! راجعت ملف العقد contract_v2.pdf وكل شيء جاهز للتوقيع غداً الساعة 10:00 صباحاً."
+                        } else {
+                            "Hi! I reviewed the revised PDF contract and everything looks ready for signature tomorrow at 10:00 AM."
+                        }
+                        .into(),
+                        reply_to: Some(crate::mcp::approval::QuotedPreview {
+                            message_id: "msg_1".into(),
+                            sender_name: SAMPLES[0].name.to_string(),
+                            summary: "Document · contract_v2.pdf".into(),
+                        }),
+                    },
+                    reason: crate::mcp::approval::QueueReason::PopupTimedOut,
+                    queued_at: now_unix - 90,
+                });
+
+                match mcp_choice {
+                    "mcp" => {
+                        app.page = Page::Settings;
+                        app.settings_tab = crate::model::SettingsTab::Mcp;
+                        app.mcp_ui.sub_tab = crate::model::McpSubTab::Server;
+                    }
+                    "mcp-agents" => {
+                        app.page = Page::Settings;
+                        app.settings_tab = crate::model::SettingsTab::Mcp;
+                        app.mcp_ui.sub_tab = crate::model::McpSubTab::Agents;
+                    }
+                    "mcp-chats" => {
+                        app.page = Page::Settings;
+                        app.settings_tab = crate::model::SettingsTab::Mcp;
+                        app.mcp_ui.sub_tab = crate::model::McpSubTab::ChatAccess;
+                    }
+                    "mcp-webhooks" => {
+                        app.page = Page::Settings;
+                        app.settings_tab = crate::model::SettingsTab::Mcp;
+                        app.mcp_ui.sub_tab = crate::model::McpSubTab::Webhooks;
+                    }
+                    "mcp-log" => {
+                        app.page = Page::Settings;
+                        app.settings_tab = crate::model::SettingsTab::Mcp;
+                        app.mcp_ui.sub_tab = crate::model::McpSubTab::AccessLog;
+                    }
+                    "mcp-queue" => {
+                        app.page = Page::McpQueue;
+                    }
+                    "mcp-info" => {
+                        app.page = Page::Chats;
+                        app.info = Some(crate::model::InfoPanel {
+                            chat: SAMPLES[0].id.to_owned(),
+                            view: crate::model::InfoView::Overview,
+                        });
+                    }
+                    "mcp-popup" => {
+                        let (tx, _rx) = tokio::sync::oneshot::channel();
+                        let demo_text = if is_ar {
+                            "مرحباً! راجعت ملف العقد contract_v2.pdf وكل شيء جاهز للتوقيع غداً الساعة 10:00 صباحاً."
+                        } else {
+                            "Hi! I reviewed the revised PDF contract and everything looks ready for signature tomorrow at 10:00 AM."
+                        };
+                        app.mcp_ui.active_approval = Some(
+                            crate::mcp::approval::PendingWriteApproval {
+                                request_id: "req_demo_1".into(),
+                                agent_id: "ag_claude".into(),
+                                agent_name: "Claude Desktop".into(),
+                                agent_prefix: "wzmcp_8f3a19c2".into(),
+                                agent_color_index: 0,
+                                account_id: acct,
+                                chat_id: SAMPLES[0].id.to_string(),
+                                chat_title: SAMPLES[0].name.to_string(),
+                                preview: crate::mcp::approval::McpWritePreview::SendMessage {
+                                    text: demo_text.into(),
+                                    reply_to: Some(crate::mcp::approval::QuotedPreview {
+                                        message_id: "msg_1".into(),
+                                        sender_name: SAMPLES[0].name.to_string(),
+                                        summary: "Document · contract_v2.pdf".into(),
+                                    }),
+                                },
+                                created_at: std::time::Instant::now(),
+                                timeout: std::time::Duration::from_secs(60),
+                                responder: Some(tx),
+                            },
+                        );
+                    }
+                    _ => {}
+                }
+            }
             "downloads" => {
                 app.gb.active_downloads = vec![
                     crate::gb::DownloadItemSnapshot {

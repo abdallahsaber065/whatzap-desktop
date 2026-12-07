@@ -1,0 +1,269 @@
+//! Human-in-the-loop write-guard approval queue and persistent encrypted Review
+//! Queue between the MCP server and the WhatZap Desktop UI.
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
+
+use crate::model::{AccountId, ChatId};
+
+/// User or timeout decision on the single active write-confirmation popup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApprovalDecision {
+    /// Reject this write call permanently.
+    Deny,
+    /// Approve only this single write call.
+    AllowOnce,
+    /// Approve this write AND auto-approve future writes from THIS agent in THIS chat.
+    AllowAlwaysForChat,
+    /// Approve this write AND switch THIS agent's write policy to `AllowAlways`
+    /// (other agents still prompt; Read-only & Blocked chats remain enforced).
+    AllowAlwaysForAgent,
+    /// Save this message into the chat's WhatsApp draft composer instead of sending.
+    SaveAsDraft,
+    /// Defer into the persistent Review Queue (e.g., user clicked "Review later").
+    MoveToQueue,
+    /// Countdown expired while the user was away — move into the Review Queue.
+    TimedOutToQueue,
+}
+
+/// Why a write request landed in the Review Queue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueReason {
+    /// Live approval popup timed out while the user was away.
+    PopupTimedOut,
+    /// Another approval popup was already open on screen.
+    PopupBusy,
+    /// User explicitly clicked "Review later" on the popup.
+    DeferredByUser,
+}
+
+impl QueueReason {
+    pub const fn wire_code(self) -> &'static str {
+        match self {
+            Self::PopupTimedOut => "approval_timed_out",
+            Self::PopupBusy => "another_approval_open",
+            Self::DeferredByUser => "deferred_by_user",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::PopupTimedOut => "Timed out",
+            Self::PopupBusy => "Queued while busy",
+            Self::DeferredByUser => "Saved for later",
+        }
+    }
+}
+
+/// Quoted message details displayed inside the WhatsApp outgoing bubble preview.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuotedPreview {
+    pub message_id: String,
+    pub sender_name: String,
+    pub summary: String,
+}
+
+/// Concrete mutating action awaiting user confirmation or queued for review.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum McpWritePreview {
+    SendMessage {
+        text: String,
+        #[serde(default)]
+        reply_to: Option<QuotedPreview>,
+    },
+    SendReaction {
+        message_id: String,
+        emoji: String,
+        #[serde(default)]
+        target_summary: Option<String>,
+    },
+}
+
+impl McpWritePreview {
+    pub const fn tool_name(&self) -> &'static str {
+        match self {
+            Self::SendMessage { .. } => "send_message",
+            Self::SendReaction { .. } => "send_reaction",
+        }
+    }
+
+    pub const fn is_message(&self) -> bool {
+        matches!(self, Self::SendMessage { .. })
+    }
+
+    /// Short preview for notifications and audit logs.
+    pub fn short_summary(&self) -> String {
+        match self {
+            Self::SendMessage { text, .. } => {
+                let trimmed = text.trim();
+                let mut preview: String = trimmed.chars().take(120).collect();
+                if trimmed.chars().count() > 120 {
+                    preview.push('…');
+                }
+                preview
+            }
+            Self::SendReaction { emoji, .. } => {
+                if emoji.is_empty() {
+                    "Remove reaction".to_string()
+                } else {
+                    format!("React {emoji}")
+                }
+            }
+        }
+    }
+}
+
+/// One live pending write call displayed in the custom WhatsApp-themed popup.
+pub struct PendingWriteApproval {
+    pub request_id: String,
+    pub agent_id: String,
+    pub agent_name: String,
+    pub agent_prefix: String,
+    pub agent_color_index: usize,
+    pub account_id: AccountId,
+    pub chat_id: ChatId,
+    pub chat_title: String,
+    pub preview: McpWritePreview,
+    pub created_at: Instant,
+    pub timeout: Duration,
+    pub responder: Option<oneshot::Sender<ApprovalDecision>>,
+}
+
+impl PendingWriteApproval {
+    /// Seconds remaining before moving into the Review Queue.
+    pub fn remaining_secs(&self, now: Instant) -> f32 {
+        let elapsed = now.saturating_duration_since(self.created_at);
+        self.timeout
+            .saturating_sub(elapsed)
+            .as_secs_f32()
+            .max(0.0)
+    }
+
+    /// Fraction in `[0.0, 1.0]` remaining for the animated countdown bar.
+    pub fn remaining_fraction(&self, now: Instant) -> f32 {
+        let total = self.timeout.as_secs_f32().max(1.0);
+        (self.remaining_secs(now) / total).clamp(0.0, 1.0)
+    }
+
+    pub fn is_expired(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.created_at) >= self.timeout
+    }
+
+    /// Resolves the awaiting MCP server call if not already answered.
+    pub fn resolve(&mut self, decision: ApprovalDecision) {
+        if let Some(tx) = self.responder.take() {
+            let _ = tx.send(decision);
+        }
+    }
+}
+
+impl Drop for PendingWriteApproval {
+    fn drop(&mut self) {
+        if let Some(tx) = self.responder.take() {
+            let _ = tx.send(ApprovalDecision::Deny);
+        }
+    }
+}
+
+/// One persisted item waiting in the Review Queue for the user to send, save
+/// as a WhatsApp draft, or dismiss later.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueuedWriteItem {
+    pub id: String,
+    pub agent_id: String,
+    pub agent_name: String,
+    pub agent_prefix: String,
+    pub agent_color_index: usize,
+    pub account_id: AccountId,
+    pub chat_id: ChatId,
+    pub chat_title: String,
+    pub preview: McpWritePreview,
+    pub reason: QueueReason,
+    pub queued_at: i64,
+}
+
+/// Loads the encrypted Review Queue from disk, returning empty when absent.
+pub fn load_review_queue(path: &Path) -> Result<Vec<QueuedWriteItem>> {
+    let raw = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err).context("Could not read MCP review queue"),
+    };
+    let json = if crate::archive::is_encrypted_blob(&raw) {
+        crate::archive::decrypt_sensitive_text(&raw)
+            .context("Could not decrypt MCP review queue")?
+    } else {
+        raw
+    };
+    serde_json::from_str(&json).context("Invalid MCP review queue JSON")
+}
+
+/// Saves the Review Queue encrypted under the OS keyring with `0o600` permissions.
+pub fn save_review_queue(path: &Path, items: &[QueuedWriteItem]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string(items).context("Could not serialize MCP review queue")?;
+    let encrypted = crate::archive::encrypt_sensitive_text(&json)
+        .context("Could not encrypt MCP review queue")?;
+    let tmp = path.with_extension("enc.tmp");
+    {
+        use std::io::Write;
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&tmp)?;
+        file.write_all(encrypted.as_bytes())?;
+        file.sync_all()?;
+    }
+    fs::rename(&tmp, path).context("Could not atomically replace MCP review queue")?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encrypted_review_queue_round_trip_hides_message_bodies_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp_review_queue.enc");
+        let items = vec![QueuedWriteItem {
+            id: "rev_1".into(),
+            agent_id: "ag_1".into(),
+            agent_name: "Claude Desktop".into(),
+            agent_prefix: "wzmcp_12345678".into(),
+            agent_color_index: 0,
+            account_id: AccountId::first(),
+            chat_id: "201001234567@s.whatsapp.net".into(),
+            chat_title: "Ahmed".into(),
+            preview: McpWritePreview::SendMessage {
+                text: "Confidential salary update 42000".into(),
+                reply_to: Some(QuotedPreview {
+                    message_id: "m1".into(),
+                    sender_name: "Ahmed".into(),
+                    summary: "Let me know!".into(),
+                }),
+            },
+            reason: QueueReason::PopupTimedOut,
+            queued_at: 1_765_065_000,
+        }];
+        save_review_queue(&path, &items).unwrap();
+        let on_disk = fs::read_to_string(&path).unwrap();
+        assert!(crate::archive::is_encrypted_blob(&on_disk));
+        assert!(!on_disk.contains("Confidential salary update"));
+        let loaded = load_review_queue(&path).unwrap();
+        assert_eq!(loaded, items);
+    }
+}

@@ -846,6 +846,189 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
                 );
             }
         }
+        // Always-available MCP & Webhook Policy card, bidirectionally synced
+        // with Settings -> MCP & Webhooks -> Chat Access.
+        if shown.has_chat {
+            let mcp_cfg = app.mcp.config_snapshot();
+            let account_id = app.account().id.clone();
+            let is_locked = app
+                .chats
+                .iter()
+                .find(|c| c.id == id)
+                .is_some_and(|c| c.locked);
+            let current = mcp_cfg.global_chat_level(&account_id, id);
+            let account_agents: Vec<_> = mcp_cfg
+                .agents
+                .iter()
+                .filter(|a| a.account_id == account_id)
+                .cloned()
+                .collect();
+
+            ui.add_space(8.0);
+            Frame::new()
+                .fill(palette.surface)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(theme::RADIUS + 2))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.horizontal(|ui| {
+                            theme::icon(ui, Icon::Shield, 15.0, palette.accent);
+                            theme::text(
+                                ui,
+                                crate::i18n::gettext(app.locale, "MCP & Webhook Policy"),
+                                theme::semibold(12.5),
+                                palette.text,
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if !mcp_cfg.enabled && mcp_cfg.webhooks.is_empty() {
+                                        super::mcp_approval::pill_badge(
+                                            ui,
+                                            crate::i18n::gettext(app.locale, "Server off").as_ref(),
+                                            palette.panel,
+                                            palette.dim,
+                                        );
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(6.0);
+                        theme::text(
+                            ui,
+                            crate::i18n::gettext(app.locale, "All agents & webhooks"),
+                            theme::regular(11.0),
+                            palette.secondary,
+                        );
+                        ui.add_space(4.0);
+                        if let Some(level) = super::mcp::access_level_pills(
+                            ui,
+                            &palette,
+                            app.locale,
+                            current,
+                            is_locked,
+                        ) {
+                            app.actions.push(Action::McpSetGlobalChatRule {
+                                account_id: account_id.clone(),
+                                chat_id: id.to_owned(),
+                                level,
+                            });
+                        }
+
+                        if !account_agents.is_empty() && !is_locked {
+                            ui.add_space(10.0);
+                            let (sep, _) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 1.0),
+                                Sense::hover(),
+                            );
+                            ui.painter().rect_filled(sep, 0.0, palette.outline);
+                            ui.add_space(8.0);
+                            theme::text(
+                                ui,
+                                crate::i18n::gettext(app.locale, "Per-agent overrides"),
+                                theme::regular(11.0),
+                                palette.secondary,
+                            );
+                            ui.add_space(6.0);
+                            for (idx, agent) in account_agents.iter().enumerate() {
+                                let agent_level = agent
+                                    .chat_overrides
+                                    .get(id)
+                                    .copied()
+                                    .unwrap_or(crate::mcp::config::ChatAccessLevel::Full);
+                                let auto_approved = agent.auto_approved_chats.contains(id);
+                                ui.horizontal(|ui| {
+                                    theme::text(
+                                        ui,
+                                        &agent.name,
+                                        theme::semibold(12.0),
+                                        palette.text,
+                                    );
+                                    if auto_approved {
+                                        super::mcp_approval::pill_badge(
+                                            ui,
+                                            crate::i18n::gettext(app.locale, "Auto-send").as_ref(),
+                                            palette.accent.gamma_multiply(0.16),
+                                            palette.accent,
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                let link = ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            egui::RichText::new(
+                                                                crate::i18n::gettext(
+                                                                    app.locale,
+                                                                    "Revoke",
+                                                                )
+                                                                .as_ref(),
+                                                            )
+                                                            .font(theme::medium(11.0))
+                                                            .color(palette.danger),
+                                                        )
+                                                        .frame(false),
+                                                    )
+                                                    .on_hover_cursor(
+                                                        egui::CursorIcon::PointingHand,
+                                                    );
+                                                if link.clicked() {
+                                                    app.actions.push(
+                                                        Action::McpClearAgentChatAutoApprove {
+                                                            agent_id: agent.id.clone(),
+                                                            chat_id: id.to_owned(),
+                                                        },
+                                                    );
+                                                }
+                                            },
+                                        );
+                                    }
+                                });
+                                ui.add_space(3.0);
+                                if let Some(level) = super::mcp::access_level_pills(
+                                    ui,
+                                    &palette,
+                                    app.locale,
+                                    agent_level,
+                                    false,
+                                ) {
+                                    app.actions.push(Action::McpSetAgentChatRule {
+                                        agent_id: agent.id.clone(),
+                                        chat_id: id.to_owned(),
+                                        level,
+                                    });
+                                }
+                                if idx + 1 < account_agents.len() {
+                                    ui.add_space(8.0);
+                                }
+                            }
+                        }
+
+                        ui.add_space(8.0);
+                        let link = ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(
+                                        crate::i18n::gettext(
+                                            app.locale,
+                                            "Manage all chats in Settings →",
+                                        )
+                                        .as_ref(),
+                                    )
+                                    .font(theme::medium(11.5))
+                                    .color(palette.accent),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if link.clicked() {
+                            app.actions.push(Action::McpOpenChatAccessSettings);
+                        }
+                    });
+                });
+        }
     });
     if let Some((first, last)) = saved {
         editing = None;

@@ -61,6 +61,7 @@ mod interactive;
 mod link_preview;
 mod link_preview_setting;
 mod link_watch;
+mod mcp;
 mod new_group;
 mod poll_history;
 mod polls;
@@ -1425,6 +1426,7 @@ pub async fn run(
         stars_recovered,
         stars_recovering: false,
         downloads: DownloadManager::default(),
+        mcp_download_waiters: HashMap::new(),
         preview_downloads: HashSet::new(),
         preview_semaphore: Arc::new(tokio::sync::Semaphore::new(3)),
         send_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
@@ -2107,6 +2109,11 @@ enum AwaitingAck {
     Timer(disappearing::TimerAck),
 }
 
+type McpDownloadWaiters = HashMap<
+    (ChatId, String, Option<usize>),
+    Vec<oneshot::Sender<Result<serde_json::Value, String>>>,
+>;
+
 struct Worker {
     /// Cached files whose removal waits for the open archive batch to
     /// commit: should it roll back, their messages still point at them.
@@ -2364,6 +2371,8 @@ struct Worker {
     stars_recovering: bool,
     /// Active and queued attachment downloads with concurrency and cancellation control.
     downloads: DownloadManager,
+    /// Pending MCP `download_media` callers waiting for a download to finish.
+    mcp_download_waiters: McpDownloadWaiters,
     /// In-flight lightweight cached preview fetches for undownloaded photos.
     preview_downloads: HashSet<(ChatId, String)>,
     /// Bounds concurrent background preview fetches so scrolling stays light.
@@ -10869,6 +10878,11 @@ impl Worker {
                 approve,
             } => self.handle_group_join_request(chat, participant, approve),
             Command::RefreshGroupInfo(chat) => self.request_group_info(&chat, true),
+            Command::McpRead { request, reply } => self.handle_mcp_read(request, reply),
+            Command::McpDownloadMedia { request, reply } => {
+                self.handle_mcp_download_media(request, reply);
+            }
+            Command::McpWrite { request, reply } => self.handle_mcp_write(request, reply),
             Command::GifResults {
                 query,
                 offset,
@@ -13625,6 +13639,7 @@ impl Worker {
                 .insert((chat.clone(), id.clone()));
         }
         let result_ok = result.is_ok();
+        self.notify_mcp_download_waiters(&chat, &id, card, &result);
         self.emit(Event::Media {
             card,
             chat,
@@ -26300,6 +26315,7 @@ mod receipt_tests {
             stars_recovered: true,
             stars_recovering: false,
             downloads: DownloadManager::default(),
+            mcp_download_waiters: HashMap::new(),
             preview_downloads: HashSet::new(),
             preview_semaphore: Arc::new(tokio::sync::Semaphore::new(3)),
             send_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),

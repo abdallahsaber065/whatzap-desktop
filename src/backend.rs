@@ -1463,6 +1463,21 @@ pub enum Command {
     },
     /// Forces a fresh metadata fetch for a group chat.
     RefreshGroupInfo(ChatId),
+    /// Read-only archive query issued by the local MCP server.
+    McpRead {
+        request: crate::mcp::McpReadRequest,
+        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, String>>,
+    },
+    /// On-demand media download requested via the MCP `download_media` tool.
+    McpDownloadMedia {
+        request: crate::mcp::McpDownloadMediaRequest,
+        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, String>>,
+    },
+    /// Approved write action issued by the local MCP server.
+    McpWrite {
+        request: crate::mcp::McpWriteRequest,
+        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, String>>,
+    },
 }
 
 #[derive(Debug)]
@@ -2258,6 +2273,11 @@ impl Backend {
 
     pub fn is_offline(&self) -> bool {
         self.offline
+    }
+
+    /// Clones the raw command channel sender for local MCP account routing.
+    pub fn command_sender(&self) -> mpsc::UnboundedSender<Command> {
+        self.commands.clone()
     }
 
     /// Queue runtime work, or handle local preview work in an offline demo.

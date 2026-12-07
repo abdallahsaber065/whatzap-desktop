@@ -2180,6 +2180,8 @@ pub enum Page {
     Status,
     /// Global Files & PDFs overview across all non-locked chats.
     Files,
+    /// Dedicated 2-pane MCP Review Queue for deferred / timed-out agent write requests.
+    McpQueue,
     Settings,
     Wallpaper,
 }
@@ -2197,11 +2199,12 @@ pub enum SettingsTab {
     StorageFiles,
     Shortcuts,
     PlusTools,
+    Mcp,
     About,
 }
 
 impl SettingsTab {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::General,
         Self::Account,
         Self::Privacy,
@@ -2210,6 +2213,7 @@ impl SettingsTab {
         Self::StorageFiles,
         Self::Shortcuts,
         Self::PlusTools,
+        Self::Mcp,
         Self::About,
     ];
 
@@ -2223,6 +2227,7 @@ impl SettingsTab {
             Self::StorageFiles => "Storage & files",
             Self::Shortcuts => "Keyboard shortcuts",
             Self::PlusTools => "Plus tools",
+            Self::Mcp => "MCP & Webhooks",
             Self::About => "Help & about",
         }
     }
@@ -2237,9 +2242,72 @@ impl SettingsTab {
             Self::StorageFiles => "Downloads, PDF viewer, FFmpeg, cache",
             Self::Shortcuts => "Navigation and message hotkeys",
             Self::PlusTools => "Auto-reply, schedule, status, translate",
+            Self::Mcp => "Local AI agents, keys, chat rules, webhooks & logs",
             Self::About => "Version, signed releases, diagnostics",
         }
     }
+}
+
+/// Sub-tabs inside Settings -> MCP & Webhooks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum McpSubTab {
+    #[default]
+    Server,
+    Agents,
+    ChatAccess,
+    Webhooks,
+    AccessLog,
+}
+
+impl McpSubTab {
+    pub const ALL: [Self; 5] = [
+        Self::Server,
+        Self::Agents,
+        Self::ChatAccess,
+        Self::Webhooks,
+        Self::AccessLog,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Server => "Server",
+            Self::Agents => "Agents & Keys",
+            Self::ChatAccess => "Chat Access",
+            Self::Webhooks => "Webhooks",
+            Self::AccessLog => "Access Log",
+        }
+    }
+}
+
+/// Sidebar filter for the dedicated MCP Review Queue page (`Page::McpQueue`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum McpQueueFilter {
+    #[default]
+    All,
+    Messages,
+    Reactions,
+    TimedOut,
+}
+
+impl McpQueueFilter {
+    pub const ALL: [Self; 4] = [Self::All, Self::Messages, Self::Reactions, Self::TimedOut];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All queued",
+            Self::Messages => "Messages",
+            Self::Reactions => "Reactions",
+            Self::TimedOut => "Timed out",
+        }
+    }
+}
+
+/// Optional ongoing trust grant applied strictly to the originating agent when
+/// approving a queued write item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum McpQueueTrust {
+    AlwaysForChat,
+    AlwaysForAgent,
 }
 
 /// Category filter for the global Files Overview page (`Page::Files`).
@@ -3153,6 +3221,18 @@ pub enum Dialog {
     ConfirmJoinCallLink {
         token: String,
         video: bool,
+    },
+    /// Create or edit a local MCP agent (`None` = create new, `Some(id)` = edit existing).
+    McpEditAgent(Option<String>),
+    /// Create or edit an outbound webhook (`None` = create new, `Some(id)` = edit existing).
+    McpEditWebhook(Option<String>),
+    /// One-time reveal modal for a freshly generated MCP agent key or webhook signing secret.
+    McpRevealSecret {
+        title: String,
+        subtitle: String,
+        secret: String,
+        endpoint: Option<String>,
+        is_webhook: bool,
     },
 }
 
@@ -4362,6 +4442,109 @@ pub enum Action {
         method: crate::app_lock::LockMethod,
         code: Option<String>,
     },
+    /// Switches sub-tab inside Settings -> MCP & Webhooks.
+    McpSelectSubTab(McpSubTab),
+    /// Toggles the local MCP server on or off.
+    McpSetEnabled(bool),
+    /// Updates the local MCP server port (1024..=65535).
+    McpSetPort(u16),
+    /// Toggles pausing MCP & webhooks while App Lock is active.
+    McpSetPauseWhenLocked(bool),
+    /// Toggles storing redacted vs short previews in the encrypted audit log.
+    McpSetLogPreviews(bool),
+    /// Updates write-guard popup timeout seconds.
+    McpSetApprovalTimeout(u64),
+    /// Immediately disables the MCP server, pauses all webhooks, and denies pending popups.
+    McpKillSwitch,
+    /// Opens the Create/Edit Agent dialog (pre-populating draft state).
+    McpOpenAgentDialog(Option<String>),
+    /// Saves the agent currently being created/edited in `app.mcp_agent_draft`.
+    McpSaveAgentDraft,
+    /// Enables or disables a single MCP agent.
+    McpToggleAgentEnabled {
+        agent_id: String,
+        enabled: bool,
+    },
+    /// Rotates an agent's API key and opens the one-time secret reveal dialog.
+    McpRotateAgentKey(String),
+    /// Deletes an MCP agent permanently.
+    McpDeleteAgent(String),
+    /// Sets the global chat access level (`Full` / `ReadOnly` / `Blocked`) for `(account_id, chat_id)`.
+    McpSetGlobalChatRule {
+        account_id: AccountId,
+        chat_id: ChatId,
+        level: crate::mcp::config::ChatAccessLevel,
+    },
+    /// Sets a per-agent chat access override (`Full` / `ReadOnly` / `Blocked`).
+    McpSetAgentChatRule {
+        agent_id: String,
+        chat_id: ChatId,
+        level: crate::mcp::config::ChatAccessLevel,
+    },
+    /// Toggles whether a chat is in an agent's allowlist (`AllowlistOnly` mode).
+    McpToggleAgentAllowlistChat {
+        agent_id: String,
+        chat_id: ChatId,
+        allowed: bool,
+    },
+    /// Revokes a per-chat "Always allow" write grant for a specific agent.
+    McpClearAgentChatAutoApprove {
+        agent_id: String,
+        chat_id: ChatId,
+    },
+    /// Resolves a pending write-guard UI confirmation popup.
+    McpResolveApproval {
+        request_id: String,
+        decision: crate::mcp::approval::ApprovalDecision,
+    },
+    /// Opens the Create/Edit Webhook dialog (pre-populating draft state).
+    McpOpenWebhookDialog(Option<String>),
+    /// Saves the webhook currently being created/edited in `app.mcp_webhook_draft`.
+    McpSaveWebhookDraft,
+    /// Enables or disables a webhook (and resets any open circuit breaker when re-enabled).
+    McpToggleWebhookEnabled {
+        webhook_id: String,
+        enabled: bool,
+    },
+    /// Rotates a webhook's HMAC signing secret and opens the secret reveal dialog.
+    McpRotateWebhookSecret(String),
+    /// Sends a signed `webhook.test` event to a webhook.
+    McpTestWebhook(String),
+    /// Deletes a webhook permanently.
+    McpDeleteWebhook(String),
+    /// Refreshes the cached audit log rows in Settings -> MCP -> Access Log.
+    McpRefreshAuditLog,
+    /// Clears all entries from the encrypted audit log.
+    McpClearAuditLog,
+    /// Exports the audit log to a JSON file via file picker.
+    McpExportAuditLog,
+    /// Approves and sends a queued write item (optionally granting trust for THIS agent only).
+    McpQueueApprove {
+        item_id: String,
+        trust: Option<McpQueueTrust>,
+    },
+    /// Saves a queued `send_message` item into that chat's persistent WhatsApp draft.
+    McpQueueSaveDraft(String),
+    /// Dismisses a queued write item without sending.
+    McpQueueDismiss(String),
+    /// Persists inline text edits made to a queued `send_message` item.
+    McpQueueUpdateText {
+        item_id: String,
+        text: String,
+    },
+    /// Approves and sends every currently queued write item.
+    McpQueueApproveAll,
+    /// Saves every currently queued message item into its chat's persistent draft.
+    McpQueueSaveAllDrafts,
+    /// Dismisses every currently queued write item.
+    McpQueueDismissAll,
+    /// Jumps from the Review Queue directly into the target chat (switching accounts if needed).
+    McpQueueOpenChat {
+        account_id: AccountId,
+        chat_id: ChatId,
+    },
+    /// Opens Settings -> MCP & Webhooks -> Chat Access directly (e.g. from Chat Info).
+    McpOpenChatAccessSettings,
 }
 
 #[cfg(test)]
