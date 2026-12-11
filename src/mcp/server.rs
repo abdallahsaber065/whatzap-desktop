@@ -19,8 +19,8 @@ use crate::backend::{Command, Waker};
 use crate::model::{AccountId, ChatId};
 
 use super::approval::{
-    ApprovalDecision, McpWritePreview, PendingWriteApproval, QueueReason, QueuedWriteItem,
-    QuotedPreview,
+    AccessChatItem, ApprovalDecision, McpWritePreview, PendingWriteApproval, PhoneRelayRef,
+    QueueReason, QueuedWriteItem, QuotedPreview,
 };
 use super::audit::{AuditDecision, AuditEntry, AuditLog, AuditSource, format_preview};
 use super::auth::{
@@ -46,6 +46,7 @@ const MAX_MESSAGE_TEXT_CHARS: usize = 4096;
 pub struct ServerContext {
     pub config: Arc<RwLock<McpConfig>>,
     pub review_queue: Arc<RwLock<Vec<QueuedWriteItem>>>,
+    pub relay_sent_ids: Arc<RwLock<HashSet<String>>>,
     pub popup_active: Arc<AtomicBool>,
     pub app_locked: Arc<AtomicBool>,
     pub audit: Arc<AuditLog>,
@@ -538,7 +539,12 @@ async fn handle_tool_call(
     };
 
     match tool_name {
-        "list_chats" | "list_contacts" | "get_unread_summary" => {
+        "list_chats"
+        | "search_chats"
+        | "list_contacts"
+        | "get_unread_summary"
+        | "list_labels"
+        | "list_drafts" => {
             if let Err(denial) = check_account_read(&config, &fresh_agent, app_locked) {
                 return record_and_error(
                     ctx,
@@ -552,7 +558,11 @@ async fn handle_tool_call(
                     started,
                 );
             }
-            if !check_rate(ctx, RateBucket::AgentRead(fresh_agent.id.clone()), fresh_agent.rate_limit.read_per_min) {
+            if !check_rate(
+                ctx,
+                RateBucket::AgentRead(fresh_agent.id.clone()),
+                fresh_agent.rate_limit.read_per_min,
+            ) {
                 return record_and_error(
                     ctx,
                     &fresh_agent,
@@ -576,6 +586,21 @@ async fn handle_tool_call(
                         .and_then(Value::as_str)
                         .unwrap_or("all")
                         .to_string(),
+                    label_id: args
+                        .get("label_id")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from),
+                    include_archived: args
+                        .get("include_archived")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    sort: args
+                        .get("sort")
+                        .and_then(Value::as_str)
+                        .unwrap_or("activity")
+                        .to_string(),
                     query: args.get("query").and_then(Value::as_str).map(String::from),
                     limit: args
                         .get("limit")
@@ -587,13 +612,60 @@ async fn handle_tool_call(
                     allowed_only,
                     read_only_chats,
                 },
+                "search_chats" => {
+                    let Some(query) = args
+                        .get("query")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|q| !q.is_empty())
+                    else {
+                        return tool_result_json(
+                            &json!({ "error": "Missing non-empty 'query'" }),
+                            true,
+                        );
+                    };
+                    McpReadRequest::SearchChats {
+                        query: query.to_string(),
+                        include_restricted_metadata: args
+                            .get("include_restricted_metadata")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        limit: args
+                            .get("limit")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(30)
+                            .clamp(1, 100) as usize,
+                        blocked_chats,
+                        allowed_only,
+                        read_only_chats,
+                    }
+                }
                 "list_contacts" => McpReadRequest::ListContacts {
+                    scope: args
+                        .get("scope")
+                        .and_then(Value::as_str)
+                        .unwrap_or("all")
+                        .to_string(),
                     query: args.get("query").and_then(Value::as_str).map(String::from),
                     limit: args
                         .get("limit")
                         .and_then(Value::as_u64)
                         .unwrap_or(50)
-                        .clamp(1, 200) as usize,
+                        .clamp(1, 300) as usize,
+                    blocked_chats,
+                    allowed_only,
+                    read_only_chats,
+                },
+                "list_labels" => McpReadRequest::ListLabels {
+                    blocked_chats,
+                    allowed_only,
+                },
+                "list_drafts" => McpReadRequest::ListDrafts {
+                    limit: args
+                        .get("limit")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(30)
+                        .clamp(1, 100) as usize,
                     blocked_chats,
                     allowed_only,
                 },
@@ -612,15 +684,7 @@ async fn handle_tool_call(
                 .await
         }
 
-        "search_messages" => {
-            let Some(query) = args
-                .get("query")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|q| !q.is_empty())
-            else {
-                return tool_result_json(&json!({ "error": "Missing non-empty 'query'" }), true);
-            };
+        "search_messages" | "list_starred_messages" | "list_calls" => {
             let chat_id = args
                 .get("chat_id")
                 .and_then(Value::as_str)
@@ -663,7 +727,11 @@ async fn handle_tool_call(
                 );
             }
 
-            if !check_rate(ctx, RateBucket::AgentRead(fresh_agent.id.clone()), fresh_agent.rate_limit.read_per_min) {
+            if !check_rate(
+                ctx,
+                RateBucket::AgentRead(fresh_agent.id.clone()),
+                fresh_agent.rate_limit.read_per_min,
+            ) {
                 return record_and_error(
                     ctx,
                     &fresh_agent,
@@ -678,24 +746,74 @@ async fn handle_tool_call(
             }
 
             let (blocked_chats, allowed_only, _) = compute_chat_sets(&config, &fresh_agent);
-            let limit = args
-                .get("limit")
-                .and_then(Value::as_u64)
-                .unwrap_or(25)
-                .clamp(1, 100) as usize;
-            let request = McpReadRequest::SearchMessages {
-                query: query.to_string(),
-                chat_id: chat_id.clone(),
-                limit,
-                blocked_chats,
-                allowed_only,
-                expose_local_path: fresh_agent.allow_media_download,
+            let request = match tool_name {
+                "search_messages" => {
+                    let Some(query) = args
+                        .get("query")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|q| !q.is_empty())
+                    else {
+                        return tool_result_json(
+                            &json!({ "error": "Missing non-empty 'query'" }),
+                            true,
+                        );
+                    };
+                    McpReadRequest::SearchMessages {
+                        query: query.to_string(),
+                        chat_id: chat_id.clone(),
+                        from_timestamp: args.get("from_timestamp").and_then(Value::as_i64),
+                        until_timestamp: args.get("until_timestamp").and_then(Value::as_i64),
+                        sender_id: args
+                            .get("sender_id")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(String::from),
+                        has_media: args.get("has_media").and_then(Value::as_bool),
+                        limit: args
+                            .get("limit")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(25)
+                            .clamp(1, 100) as usize,
+                        blocked_chats,
+                        allowed_only,
+                        expose_local_path: fresh_agent.allow_media_download,
+                    }
+                }
+                "list_starred_messages" => McpReadRequest::ListStarredMessages {
+                    chat_id: chat_id.clone(),
+                    limit: args
+                        .get("limit")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(30)
+                        .clamp(1, 100) as usize,
+                    blocked_chats,
+                    allowed_only,
+                    expose_local_path: fresh_agent.allow_media_download,
+                },
+                _ => McpReadRequest::ListCalls {
+                    chat_id: chat_id.clone(),
+                    limit: args
+                        .get("limit")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(30)
+                        .clamp(1, 100) as usize,
+                    blocked_chats,
+                    allowed_only,
+                },
             };
             execute_read(ctx, &backend_tx, &fresh_agent, tool_name, chat_id, None, request, started)
                 .await
         }
 
-        "get_chat_info" | "get_messages" | "get_message" => {
+        "get_chat_info"
+        | "get_messages"
+        | "get_message"
+        | "list_pinned_messages"
+        | "get_chat_media_links"
+        | "get_poll_results"
+        | "get_group_participants" => {
             let Some(chat_id) = args
                 .get("chat_id")
                 .and_then(Value::as_str)
@@ -725,7 +843,11 @@ async fn handle_tool_call(
                     started,
                 );
             }
-            if !check_rate(ctx, RateBucket::AgentRead(fresh_agent.id.clone()), fresh_agent.rate_limit.read_per_min) {
+            if !check_rate(
+                ctx,
+                RateBucket::AgentRead(fresh_agent.id.clone()),
+                fresh_agent.rate_limit.read_per_min,
+            ) {
                 return record_and_error(
                     ctx,
                     &fresh_agent,
@@ -753,7 +875,53 @@ async fn handle_tool_call(
                         .unwrap_or(30)
                         .clamp(1, 100) as usize,
                     before_timestamp: args.get("before_timestamp").and_then(Value::as_i64),
+                    after_timestamp: args.get("after_timestamp").and_then(Value::as_i64),
+                    content_kind: args
+                        .get("content_kind")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from),
                     expose_local_path: fresh_agent.allow_media_download,
+                },
+                "list_pinned_messages" => McpReadRequest::ListPinnedMessages {
+                    chat_id: chat_id.clone(),
+                    expose_local_path: fresh_agent.allow_media_download,
+                },
+                "get_chat_media_links" => McpReadRequest::GetChatMediaLinks {
+                    chat_id: chat_id.clone(),
+                    kind: args
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("all")
+                        .to_string(),
+                    limit: args
+                        .get("limit")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(30)
+                        .clamp(1, 100) as usize,
+                    expose_local_path: fresh_agent.allow_media_download,
+                },
+                "get_poll_results" => {
+                    let Some(message_id) = args
+                        .get("message_id")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                    else {
+                        return tool_result_json(
+                            &json!({ "error": "Missing required 'message_id'" }),
+                            true,
+                        );
+                    };
+                    McpReadRequest::GetPollResults {
+                        chat_id: chat_id.clone(),
+                        message_id,
+                    }
+                }
+                "get_group_participants" => McpReadRequest::GetGroupParticipants {
+                    chat_id: chat_id.clone(),
                 },
                 _ => {
                     let Some(message_id) = args
@@ -784,6 +952,32 @@ async fn handle_tool_call(
                 Some(chat_id),
                 Some(preview_info.chat_title),
                 request,
+                started,
+            )
+            .await
+        }
+
+        "request_chat_access" => {
+            handle_request_chat_access(
+                args,
+                &config,
+                &fresh_agent,
+                app_locked,
+                &backend_tx,
+                ctx,
+                started,
+            )
+            .await
+        }
+
+        "save_draft" => {
+            handle_save_draft(
+                args,
+                &config,
+                &fresh_agent,
+                app_locked,
+                &backend_tx,
+                ctx,
                 started,
             )
             .await
@@ -1101,6 +1295,7 @@ async fn handle_write_tool(
                     emoji: emoji.clone(),
                     target_summary: preview_info.target_message_summary.clone(),
                 },
+                McpWriteRequest::SaveDraft { .. } => unreachable!(),
             };
 
             let enqueue_for_review = |reason: QueueReason| -> Value {
@@ -1117,12 +1312,14 @@ async fn handle_write_tool(
                     preview: write_preview.clone(),
                     reason,
                     queued_at: unix_now(),
+                    phone_relay: None,
                 };
                 ctx.review_queue
                     .write()
                     .unwrap_or_else(|p| p.into_inner())
-                    .insert(0, item);
+                    .insert(0, item.clone());
                 (ctx.on_queue_dirty)();
+                spawn_phone_relay_for_queued_item(ctx, &item);
                 let _ = ctx.audit.record(&AuditEntry {
                     id: 0,
                     timestamp: unix_now(),
@@ -1255,7 +1452,9 @@ async fn handle_write_tool(
                 Ok(Ok(ApprovalDecision::TimedOutToQueue)) | Err(_) => {
                     return enqueue_for_review(QueueReason::PopupTimedOut);
                 }
-                Ok(Ok(ApprovalDecision::Deny)) | Ok(Err(_)) => {
+                Ok(Ok(ApprovalDecision::Deny))
+                | Ok(Ok(ApprovalDecision::GrantChats(_)))
+                | Ok(Err(_)) => {
                     return record_and_error(
                         ctx,
                         agent,
@@ -1336,6 +1535,698 @@ async fn handle_write_tool(
             started,
         ),
     }
+}
+
+/// Saves a non-sending composer draft into a `Full`-access chat (requires write capability).
+async fn handle_save_draft(
+    args: Value,
+    config: &McpConfig,
+    agent: &McpAgent,
+    app_locked: bool,
+    backend_tx: &mpsc::UnboundedSender<Command>,
+    ctx: &ServerContext,
+    started: Instant,
+) -> Value {
+    let tool_name = "save_draft";
+    let Some(chat_id) = args
+        .get("chat_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+    else {
+        return tool_result_json(&json!({ "error": "Missing required 'chat_id'" }), true);
+    };
+    let Some(text) = args
+        .get("text")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string())
+        .filter(|s| !s.trim().is_empty())
+    else {
+        return tool_result_json(&json!({ "error": "Missing non-empty 'text'" }), true);
+    };
+    if text.chars().count() > MAX_MESSAGE_TEXT_CHARS {
+        return tool_result_json(
+            &json!({ "error": "Draft exceeds 4,096 character limit" }),
+            true,
+        );
+    }
+
+    let preview_info = resolve_chat_preview(backend_tx, chat_id.clone(), None, None).await;
+    let logged_preview = format_preview(Some(&text), config.log_message_previews);
+    if let WriteDecision::Deny(denial) =
+        check_write(config, agent, &chat_id, preview_info.is_locked, app_locked)
+    {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::BlockedByPolicy,
+            denial.message(),
+            logged_preview,
+            started,
+        );
+    }
+    if !check_rate(
+        ctx,
+        RateBucket::AgentWrite(agent.id.clone()),
+        agent.rate_limit.write_per_min,
+    ) {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::RateLimited,
+            "Write rate limit exceeded for this agent",
+            logged_preview,
+            started,
+        );
+    }
+
+    let (tx, rx) = oneshot::channel();
+    if backend_tx
+        .send(Command::McpWrite {
+            request: McpWriteRequest::SaveDraft {
+                chat_id: chat_id.clone(),
+                text,
+            },
+            reply: tx,
+        })
+        .is_err()
+    {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::Failed,
+            "Account worker is unavailable",
+            logged_preview,
+            started,
+        );
+    }
+
+    match tokio::time::timeout(Duration::from_secs(10), rx).await {
+        Ok(Ok(Ok(val))) => {
+            let _ = ctx.audit.record(&AuditEntry {
+                id: 0,
+                timestamp: unix_now(),
+                source: AuditSource::Mcp,
+                actor_id: Some(agent.id.clone()),
+                actor_name: agent.name.clone(),
+                account_id: Some(agent.account_id.as_str().to_string()),
+                action: tool_name.into(),
+                chat_id: Some(chat_id),
+                chat_title: Some(preview_info.chat_title),
+                decision: AuditDecision::SavedAsDraft,
+                detail: Some("Saved via save_draft tool".into()),
+                preview: logged_preview,
+                latency_ms: started.elapsed().as_millis() as u64,
+            });
+            tool_result_json(&val, false)
+        }
+        Ok(Ok(Err(err))) => record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::Failed,
+            &err,
+            logged_preview,
+            started,
+        ),
+        _ => record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::TimedOut,
+            "Timed out saving draft",
+            logged_preview,
+            started,
+        ),
+    }
+}
+
+/// Applies user-approved chat access grants for `agent_id` inside `McpConfig`.
+pub fn apply_granted_chat_access(
+    cfg: &mut McpConfig,
+    account_id: &AccountId,
+    agent_id: &str,
+    grants: &[(ChatId, ChatAccessLevel)],
+) {
+    let clamped: Vec<(ChatId, ChatAccessLevel)> = grants
+        .iter()
+        .map(|(chat_id, level)| {
+            let eff = if chat_id.ends_with("@newsletter") && *level == ChatAccessLevel::Full {
+                ChatAccessLevel::ReadOnly
+            } else {
+                *level
+            };
+            (chat_id.clone(), eff)
+        })
+        .collect();
+    for (chat_id, level) in &clamped {
+        // Relax global rule only as much as needed so the granted chat actually works.
+        let global = cfg.global_chat_level(account_id, chat_id);
+        let relaxed_global = match (global, *level) {
+            (ChatAccessLevel::Blocked, ChatAccessLevel::ReadOnly) => Some(ChatAccessLevel::ReadOnly),
+            (ChatAccessLevel::Blocked, ChatAccessLevel::Full) => Some(ChatAccessLevel::Full),
+            (ChatAccessLevel::ReadOnly, ChatAccessLevel::Full) => Some(ChatAccessLevel::Full),
+            _ => None,
+        };
+        if let Some(new_global) = relaxed_global {
+            cfg.set_global_chat_level(account_id, chat_id.clone(), new_global);
+        }
+    }
+    if let Some(agent) = cfg.agent_mut(agent_id) {
+        for (chat_id, level) in &clamped {
+            if agent.chat_scope == ChatScopeMode::AllowlistOnly {
+                agent.allowed_chats.insert(chat_id.clone());
+            }
+            if *level == ChatAccessLevel::Full {
+                agent.chat_overrides.remove(chat_id);
+            } else {
+                agent.chat_overrides.insert(chat_id.clone(), *level);
+            }
+        }
+    }
+}
+
+/// Handles bulk `request_chat_access`: resolves unlocked chats, opens the single
+/// live default-all bulk approval popup (or queues to Review Queue / Phone Relay),
+/// and applies only user-selected grants.
+async fn handle_request_chat_access(
+    args: Value,
+    config: &McpConfig,
+    agent: &McpAgent,
+    app_locked: bool,
+    backend_tx: &mpsc::UnboundedSender<Command>,
+    ctx: &ServerContext,
+    started: Instant,
+) -> Value {
+    let tool_name = "request_chat_access";
+    if let Err(denial) = check_account_read(config, agent, app_locked) {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            None,
+            None,
+            AuditDecision::BlockedByPolicy,
+            denial.message(),
+            None,
+            started,
+        );
+    }
+    if !check_rate(
+        ctx,
+        RateBucket::AgentWrite(agent.id.clone()),
+        agent.rate_limit.write_per_min,
+    ) {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            None,
+            None,
+            AuditDecision::RateLimited,
+            "Request rate limit exceeded for this agent",
+            None,
+            started,
+        );
+    }
+
+    let Some(raw_reqs) = args.get("requests").and_then(Value::as_array) else {
+        return tool_result_json(&json!({ "error": "Missing required 'requests' array" }), true);
+    };
+    if raw_reqs.is_empty() || raw_reqs.len() > 20 {
+        return tool_result_json(
+            &json!({ "error": "'requests' must contain between 1 and 20 items" }),
+            true,
+        );
+    }
+
+    let summary = args
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(300).collect::<String>());
+
+    let mut parsed_items = Vec::with_capacity(raw_reqs.len());
+    for req in raw_reqs {
+        let chat_id = req
+            .get("chat_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        let query = req
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        if chat_id.is_none() && query.is_none() {
+            return tool_result_json(
+                &json!({ "error": "Each request item must specify either 'chat_id' or 'query'" }),
+                true,
+            );
+        }
+        let requested_level = match req.get("requested_level").and_then(Value::as_str) {
+            Some("read_only") => ChatAccessLevel::ReadOnly,
+            Some("full") => ChatAccessLevel::Full,
+            _ => {
+                return tool_result_json(
+                    &json!({ "error": "Each item's 'requested_level' must be 'read_only' or 'full'" }),
+                    true,
+                );
+            }
+        };
+        let reason = req
+            .get("reason")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .chars()
+            .take(240)
+            .collect::<String>();
+        parsed_items.push((chat_id, query, requested_level, reason));
+    }
+
+    let (blocked_chats, allowed_only, read_only_chats) = compute_chat_sets(config, agent);
+    let global_rules = config
+        .global_chat_rules
+        .get(agent.account_id.as_str())
+        .cloned()
+        .unwrap_or_default();
+
+    let (tx, rx) = oneshot::channel();
+    if backend_tx
+        .send(Command::McpRead {
+            request: McpReadRequest::ResolveAccessCandidates {
+                items: parsed_items,
+                global_rules,
+                blocked_chats,
+                allowed_only,
+                read_only_chats,
+            },
+            reply: tx,
+        })
+        .is_err()
+    {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            None,
+            None,
+            AuditDecision::Failed,
+            "Account worker is unavailable",
+            None,
+            started,
+        );
+    }
+
+    let resolved_payload = match tokio::time::timeout(Duration::from_secs(10), rx).await {
+        Ok(Ok(Ok(val))) => val,
+        Ok(Ok(Err(err))) => {
+            return record_and_error(
+                ctx,
+                agent,
+                tool_name,
+                None,
+                None,
+                AuditDecision::Failed,
+                &err,
+                None,
+                started,
+            );
+        }
+        _ => {
+            return record_and_error(
+                ctx,
+                agent,
+                tool_name,
+                None,
+                None,
+                AuditDecision::TimedOut,
+                "Timed out resolving requested chats",
+                None,
+                started,
+            );
+        }
+    };
+
+    let already_allowed = resolved_payload
+        .get("already_allowed")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let unresolved = resolved_payload
+        .get("unresolved")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let candidates: Vec<AccessChatItem> = resolved_payload
+        .get("resolved")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+
+    if candidates.is_empty() {
+        return tool_result_json(
+            &json!({
+                "status": "no_new_access_needed",
+                "granted": [],
+                "denied": [],
+                "already_allowed": already_allowed,
+                "unresolved": unresolved,
+            }),
+            false,
+        );
+    }
+
+    let preview = McpWritePreview::AccessRequest {
+        summary: summary.clone(),
+        chats: candidates.clone(),
+    };
+    let header_title = format!("{} chat(s)", candidates.len());
+
+    let enqueue_for_review = |reason: QueueReason| -> Value {
+        let queue_id = random_id("rev");
+        let item = QueuedWriteItem {
+            id: queue_id.clone(),
+            agent_id: agent.id.clone(),
+            agent_name: agent.name.clone(),
+            agent_prefix: agent.key_prefix.clone(),
+            agent_color_index: agent.avatar_color_index(),
+            account_id: agent.account_id.clone(),
+            chat_id: candidates
+                .first()
+                .map(|c| c.chat_id.clone())
+                .unwrap_or_default(),
+            chat_title: header_title.clone(),
+            preview: preview.clone(),
+            reason,
+            queued_at: unix_now(),
+            phone_relay: None,
+        };
+        ctx.review_queue
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(0, item.clone());
+        (ctx.on_queue_dirty)();
+        spawn_phone_relay_for_queued_item(ctx, &item);
+        let _ = ctx.audit.record(&AuditEntry {
+            id: 0,
+            timestamp: unix_now(),
+            source: AuditSource::Mcp,
+            actor_id: Some(agent.id.clone()),
+            actor_name: agent.name.clone(),
+            account_id: Some(agent.account_id.as_str().to_string()),
+            action: tool_name.into(),
+            chat_id: None,
+            chat_title: Some(header_title.clone()),
+            decision: AuditDecision::QueuedForReview,
+            detail: Some(format!("{} (queue_id: {queue_id})", reason.label())),
+            preview: Some(preview.short_summary()),
+            latency_ms: started.elapsed().as_millis() as u64,
+        });
+        tool_result_json(
+            &json!({
+                "status": "queued_for_review",
+                "queue_id": queue_id,
+                "reason": reason.wire_code(),
+                "requested_count": candidates.len(),
+                "already_allowed": already_allowed,
+                "unresolved": unresolved,
+                "do_not_resend": true,
+                "message": "Your bulk chat access request has been placed in the WhatZap Desktop Review Queue for the user to approve. Do NOT resend this request; let the user know it is waiting for approval.",
+            }),
+            false,
+        )
+    };
+
+    if ctx
+        .popup_active
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return enqueue_for_review(QueueReason::PopupBusy);
+    }
+    let _popup_guard = PopupSlotGuard(&ctx.popup_active);
+
+    let timeout = Duration::from_secs(config.approval_timeout_secs.clamp(15, 300));
+    let (resp_tx, resp_rx) = oneshot::channel();
+    let pending = PendingWriteApproval {
+        request_id: random_id("req"),
+        agent_id: agent.id.clone(),
+        agent_name: agent.name.clone(),
+        agent_prefix: agent.key_prefix.clone(),
+        agent_color_index: agent.avatar_color_index(),
+        account_id: agent.account_id.clone(),
+        chat_id: candidates
+            .first()
+            .map(|c| c.chat_id.clone())
+            .unwrap_or_default(),
+        chat_title: header_title.clone(),
+        preview: preview.clone(),
+        created_at: Instant::now(),
+        timeout,
+        responder: Some(resp_tx),
+    };
+    if ctx.approval_tx.send(pending).is_err() {
+        return enqueue_for_review(QueueReason::PopupBusy);
+    }
+    ctx.waker.wake();
+
+    match tokio::time::timeout(timeout + Duration::from_secs(2), resp_rx).await {
+        Ok(Ok(ApprovalDecision::GrantChats(grants))) => {
+            if !grants.is_empty() {
+                {
+                    let mut cfg = ctx.config.write().unwrap_or_else(|p| p.into_inner());
+                    apply_granted_chat_access(&mut cfg, &agent.account_id, &agent.id, &grants);
+                }
+                (ctx.on_config_dirty)();
+            }
+            let granted_ids: HashSet<&str> = grants.iter().map(|(id, _)| id.as_str()).collect();
+            let granted_json: Vec<Value> = grants
+                .iter()
+                .map(|(id, lvl)| {
+                    json!({
+                        "chat_id": id,
+                        "access_level": lvl.label().to_lowercase(),
+                    })
+                })
+                .collect();
+            let denied_json: Vec<Value> = candidates
+                .iter()
+                .filter(|c| !granted_ids.contains(c.chat_id.as_str()))
+                .map(|c| json!({ "chat_id": c.chat_id, "chat_title": c.chat_title }))
+                .collect();
+
+            let _ = ctx.audit.record(&AuditEntry {
+                id: 0,
+                timestamp: unix_now(),
+                source: AuditSource::Mcp,
+                actor_id: Some(agent.id.clone()),
+                actor_name: agent.name.clone(),
+                account_id: Some(agent.account_id.as_str().to_string()),
+                action: tool_name.into(),
+                chat_id: None,
+                chat_title: Some(header_title),
+                decision: if grants.is_empty() {
+                    AuditDecision::DeniedByUser
+                } else {
+                    AuditDecision::Allowed
+                },
+                detail: Some(format!(
+                    "Granted {} of {} requested chat(s)",
+                    grants.len(),
+                    candidates.len()
+                )),
+                preview: Some(preview.short_summary()),
+                latency_ms: started.elapsed().as_millis() as u64,
+            });
+
+            tool_result_json(
+                &json!({
+                    "status": if grants.is_empty() { "denied" } else { "granted" },
+                    "granted": granted_json,
+                    "denied": denied_json,
+                    "already_allowed": already_allowed,
+                    "unresolved": unresolved,
+                }),
+                false,
+            )
+        }
+        Ok(Ok(ApprovalDecision::MoveToQueue)) => enqueue_for_review(QueueReason::DeferredByUser),
+        Ok(Ok(ApprovalDecision::TimedOutToQueue)) | Err(_) => {
+            enqueue_for_review(QueueReason::PopupTimedOut)
+        }
+        _ => record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            None,
+            Some(header_title),
+            AuditDecision::DeniedByUser,
+            "User denied the chat access request",
+            Some(preview.short_summary()),
+            started,
+        ),
+    }
+}
+
+/// Formats a rich, readable WhatsApp message for the Phone Approval Relay chat.
+pub fn format_phone_relay_message(item: &QueuedWriteItem, allow_reply_edit: bool) -> String {
+    let short_id: String = item.id.chars().take(12).collect();
+    let mut out = format!(
+        "🤖 *WhatZap MCP Approval* (`#{short_id}`)\n*Agent:* {}\n",
+        item.agent_name
+    );
+    match &item.preview {
+        McpWritePreview::SendMessage { text, reply_to } => {
+            out.push_str(&format!("*Target chat:* {}\n", item.chat_title));
+            if let Some(quoted) = reply_to {
+                out.push_str(&format!(
+                    "*Replying to:* {} — \"{}\"\n",
+                    quoted.sender_name, quoted.summary
+                ));
+            }
+            out.push_str("\n*Draft message:*\n");
+            for line in text.lines() {
+                out.push_str("> ");
+                out.push_str(line);
+                out.push('\n');
+            }
+            out.push_str("\nReact 👍/❤️/✅ to send · 📝/💾 to save draft · ❌/👎 to dismiss");
+            if allow_reply_edit {
+                out.push_str(
+                    "\nReply to this message with new text to edit & send (or `/draft <text>`, `/send`, `/cancel`)",
+                );
+            }
+        }
+        McpWritePreview::SendReaction {
+            emoji,
+            target_summary,
+            ..
+        } => {
+            out.push_str(&format!("*Target chat:* {}\n", item.chat_title));
+            if let Some(summary) = target_summary {
+                out.push_str(&format!("*On message:* \"{summary}\"\n"));
+            }
+            let act = if emoji.is_empty() {
+                "Remove reaction".to_string()
+            } else {
+                format!("React with {emoji}")
+            };
+            out.push_str(&format!("\n*Action:* {act}\n"));
+            out.push_str("\nReact 👍/❤️/✅ to send · ❌/👎 to dismiss");
+        }
+        McpWritePreview::AccessRequest { summary, chats } => {
+            if let Some(s) = summary.as_deref().filter(|s| !s.is_empty()) {
+                out.push_str(&format!("*Summary:* {s}\n"));
+            }
+            out.push_str(&format!("\n*Requested chats ({}):*\n", chats.len()));
+            for chat in chats.iter().take(10) {
+                out.push_str(&format!(
+                    "• {} ({}) — {}\n",
+                    chat.chat_title,
+                    chat.requested_level.label(),
+                    if chat.reason.is_empty() {
+                        "No reason given"
+                    } else {
+                        chat.reason.as_str()
+                    }
+                ));
+            }
+            if chats.len() > 10 {
+                out.push_str(&format!("…and {} more\n", chats.len() - 10));
+            }
+            out.push_str("\nReact 👍/❤️/✅ to approve all · ❌/👎 to deny");
+        }
+    }
+    out
+}
+
+/// Dispatches a queued MCP approval card to the configured Phone Approval Relay
+/// chat straight from the MCP runtime (works even when the app is minimized to tray).
+fn spawn_phone_relay_for_queued_item(ctx: &ServerContext, item: &QueuedWriteItem) {
+    let relay_cfg = {
+        let cfg = ctx.config.read().unwrap_or_else(|p| p.into_inner());
+        cfg.phone_relay.clone()
+    };
+    if !relay_cfg.enabled {
+        return;
+    }
+    let should_relay = match item.reason {
+        QueueReason::PopupTimedOut => relay_cfg.relay_on_timeout,
+        QueueReason::PopupBusy => relay_cfg.relay_on_busy,
+        QueueReason::DeferredByUser => relay_cfg.relay_on_defer,
+    };
+    if !should_relay {
+        return;
+    }
+    let sender = {
+        let map = ctx.accounts.read().unwrap_or_else(|p| p.into_inner());
+        map.get(&relay_cfg.account_id).cloned()
+    };
+    let Some(backend_tx) = sender else {
+        return;
+    };
+
+    let text = format_phone_relay_message(item, relay_cfg.allow_reply_edit);
+    let queue_id = item.id.clone();
+    let account_id = relay_cfg.account_id.clone();
+    let target_chat = relay_cfg.chat_id.clone();
+    let review_queue = Arc::clone(&ctx.review_queue);
+    let relay_sent_ids = Arc::clone(&ctx.relay_sent_ids);
+    let on_queue_dirty = Arc::clone(&ctx.on_queue_dirty);
+
+    tokio::spawn(async move {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        if backend_tx
+            .send(Command::McpSendRelay {
+                chat_id: target_chat,
+                text,
+                reply_to_message_id: None,
+                reply: reply_tx,
+            })
+            .is_err()
+        {
+            return;
+        }
+        if let Some(Ok((resolved_chat, msg_id))) = tokio::time::timeout(Duration::from_secs(15), reply_rx)
+            .await
+            .ok()
+            .and_then(Result::ok)
+        {
+            relay_sent_ids
+                .write()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(msg_id.clone());
+            {
+                let mut guard = review_queue.write().unwrap_or_else(|p| p.into_inner());
+                if let Some(entry) = guard.iter_mut().find(|q| q.id == queue_id) {
+                    entry.phone_relay = Some(PhoneRelayRef {
+                        account_id,
+                        chat_id: resolved_chat,
+                        message_id: msg_id,
+                        sent_at: unix_now(),
+                    });
+                }
+            }
+            on_queue_dirty();
+        }
+    });
 }
 
 #[derive(Default)]
@@ -1684,6 +2575,7 @@ mod tests {
         let ctx = Arc::new(ServerContext {
             config: Arc::new(RwLock::new(cfg)),
             review_queue: Arc::new(RwLock::new(Vec::new())),
+            relay_sent_ids: Arc::new(RwLock::new(HashSet::new())),
             popup_active: Arc::new(AtomicBool::new(false)),
             app_locked: Arc::new(AtomicBool::new(false)),
             audit: Arc::new(AuditLog::in_memory().unwrap()),
@@ -1853,5 +2745,88 @@ mod tests {
         assert_eq!(parsed["result"]["structuredContent"]["do_not_resend"], true);
 
         let _ = shutdown_tx.send(true);
+    }
+
+    #[test]
+    fn apply_granted_chat_access_updates_allowlist_and_relaxes_global_blocks() {
+        let mut cfg = McpConfig::default();
+        let acct = AccountId::first();
+        cfg.set_global_chat_level(&acct, "111@s.whatsapp.net".into(), ChatAccessLevel::Blocked);
+        cfg.set_global_chat_level(&acct, "222@newsletter".into(), ChatAccessLevel::Blocked);
+        cfg.agents.push(McpAgent {
+            id: "ag_1".into(),
+            name: "Claude".into(),
+            account_id: acct.clone(),
+            enabled: true,
+            key_prefix: "wzmcp_111".into(),
+            key_hmac: "hmac".into(),
+            allow_read: true,
+            allow_media_download: true,
+            allow_write: true,
+            write_policy: WritePolicy::AlwaysAsk,
+            chat_scope: ChatScopeMode::AllowlistOnly,
+            allowed_chats: Default::default(),
+            chat_overrides: Default::default(),
+            auto_approved_chats: Default::default(),
+            rate_limit: Default::default(),
+            created_at: 1,
+            last_used_at: None,
+            expires_at: None,
+        });
+
+        apply_granted_chat_access(
+            &mut cfg,
+            &acct,
+            "ag_1",
+            &[
+                ("111@s.whatsapp.net".into(), ChatAccessLevel::Full),
+                ("222@newsletter".into(), ChatAccessLevel::Full),
+            ],
+        );
+
+        assert_eq!(
+            cfg.global_chat_level(&acct, "111@s.whatsapp.net"),
+            ChatAccessLevel::Full
+        );
+        assert_eq!(
+            cfg.global_chat_level(&acct, "222@newsletter"),
+            ChatAccessLevel::ReadOnly
+        );
+        let agent = cfg.agent("ag_1").unwrap();
+        assert!(agent.allowed_chats.contains("111@s.whatsapp.net"));
+        assert!(agent.allowed_chats.contains("222@newsletter"));
+        assert_eq!(agent.chat_overrides.get("111@s.whatsapp.net").copied(), None);
+        // Channels must never be granted Full write access.
+        assert_eq!(
+            agent.chat_overrides.get("222@newsletter").copied(),
+            Some(ChatAccessLevel::ReadOnly)
+        );
+    }
+
+    #[test]
+    fn format_phone_relay_message_includes_context_and_instructions() {
+        let item = QueuedWriteItem {
+            id: "q_1".into(),
+            agent_id: "ag_1".into(),
+            agent_name: "Claude".into(),
+            agent_prefix: "wzmcp_1".into(),
+            agent_color_index: 0,
+            account_id: AccountId::first(),
+            chat_id: "123@s.whatsapp.net".into(),
+            chat_title: "Alice".into(),
+            reason: QueueReason::PopupTimedOut,
+            queued_at: 100,
+            preview: McpWritePreview::SendMessage {
+                text: "Hello Alice!".into(),
+                reply_to: None,
+            },
+            phone_relay: None,
+        };
+        let msg = format_phone_relay_message(&item, true);
+        assert!(msg.contains("Claude"));
+        assert!(msg.contains("Alice"));
+        assert!(msg.contains("Hello Alice!"));
+        assert!(msg.contains("/draft"));
+        assert!(msg.contains("👍"));
     }
 }

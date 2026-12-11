@@ -83,7 +83,7 @@ fn privacy_section(app: &App) -> Section {
         gettext(locale, "Freeze last seen").into_owned(),
         gettext(
             locale,
-            "Prevents ZapFast from announcing online presence while the app is open.",
+            "Prevents WhatZap Desktop from announcing online presence while the app is open.",
         )
         .into_owned(),
         |ui, app| {
@@ -219,12 +219,15 @@ fn privacy_section(app: &App) -> Section {
             move |ui, app| {
                 let current = app.settings.gb.effective_view_once_pairing_profile();
                 egui::ComboBox::from_id_salt("gb-view-once-pairing-profile")
-                    .selected_text(current.label())
+                    .selected_text(gettext(locale, current.label()))
                     .width(180.0)
                     .show_ui(ui, |ui| {
                         for profile in crate::gb::ViewOncePairingProfile::ALL {
                             let resp = ui
-                                .selectable_label(current == profile, profile.label())
+                                .selectable_label(
+                                    current == profile,
+                                    gettext(locale, profile.label()),
+                                )
                                 .on_hover_text(gettext(locale, profile.hint()));
                             if resp.clicked() && current != profile {
                                 app.settings.gb.set_view_once_pairing_profile(profile);
@@ -236,12 +239,12 @@ fn privacy_section(app: &App) -> Section {
         );
     }
 
-    // #7 Visualizar status anonimamente
+    // #7 View statuses anonymously
     s.row(
         gettext(locale, "View statuses anonymously").into_owned(),
         gettext(
             locale,
-            "Does not send a view receipt when opening statuses in ZapFast's viewer.",
+            "Does not send a view receipt when opening statuses in WhatZap Desktop's viewer.",
         )
         .into_owned(),
         |ui, app| {
@@ -755,7 +758,7 @@ fn productivity_section(app: &App) -> Section {
     s.block(
         vec![
             Text::from(gettext(locale, "Auto-reply rules").into_owned()),
-            Text::from("auto reply horario palavra-chave"),
+            Text::from("auto reply schedule keyword"),
         ],
         move |ui, app| {
             let mut remove_id = None;
@@ -874,7 +877,7 @@ fn productivity_section(app: &App) -> Section {
     s.block(
         vec![
             Text::from(gettext(locale, "Scheduled messages").into_owned()),
-            Text::from("Lembretes agendadas"),
+            Text::from(gettext(locale, "Scheduled reminders").into_owned()),
         ],
         move |ui, app| {
             theme::text(
@@ -885,7 +888,7 @@ fn productivity_section(app: &App) -> Section {
             );
             theme::text(
                 ui,
-                gettext(app.locale, "Sent automatically at the scheduled time while ZapFast is open (also available in the chat menu)."),
+                gettext(app.locale, "Sent automatically at the scheduled time while WhatZap Desktop is open (also available in the chat menu)."),
                 theme::regular(12.0),
                 palette.secondary,
             );
@@ -1532,7 +1535,7 @@ fn interface_section(app: &App) -> Section {
     s.block(
         vec![
             Text::from(gettext(locale, "Contact online alerts").into_owned()),
-            Text::from("notificacao personalizada contato online"),
+            Text::from("custom notification contact online"),
         ],
         move |ui, app| {
             theme::text(
@@ -2224,6 +2227,8 @@ fn select_status_entry(app: &mut App, id: String) {
     app.gb.status_video_failed = None;
     app.gb.status_selected = Some(id.clone());
     app.gb.status_story_started = Some(std::time::Instant::now());
+    app.gb.status_story_elapsed = 0.0;
+    app.gb.status_story_last_tick = Some(std::time::Instant::now());
     app.gb.status_story_paused = false;
     app.gb.status_viewers_open = false;
     app.gb.status_creator = crate::gb::StatusCreatorMode::Closed;
@@ -2320,16 +2325,23 @@ pub fn statuses_sidebar(app: &mut App, ui: &mut egui::Ui) {
                 let add_menu_id = ui.make_persistent_id("status-add-menu");
                 if let Some(add_btn) = add_btn_resp {
                     let busy = app.gb.status_publish_busy;
+                    let photos_label = gettext(locale, "Photos & videos");
+                    let text_label = gettext(locale, "Text");
+                    let add_menu_width = super::widgets::menu_width(
+                        ui,
+                        &[photos_label.as_ref(), text_label.as_ref()],
+                        true,
+                    );
                     egui::Popup::menu(&add_btn)
                         .id(add_menu_id)
-                        .width(204.0)
+                        .width(add_menu_width)
                         .frame(super::widgets::menu_frame(&palette))
                         .show(|ui| {
                             if super::widgets::menu_item_enabled(
                                 ui,
                                 &palette,
                                 Some(Icon::Image),
-                                &gettext(locale, "Photos & videos"),
+                                photos_label.as_ref(),
                                 !busy,
                             ) {
                                 app.actions.push(Action::GbPickStatusMediaDraft);
@@ -2339,7 +2351,7 @@ pub fn statuses_sidebar(app: &mut App, ui: &mut egui::Ui) {
                                 ui,
                                 &palette,
                                 Some(Icon::Pencil),
-                                &gettext(locale, "Text"),
+                                text_label.as_ref(),
                                 !busy,
                             ) {
                                 app.video.stop();
@@ -2696,22 +2708,44 @@ fn status_font_id(font: crate::gb::StatusTextFont, size: f32) -> egui::FontId {
 
 fn status_audience_pill_label(app: &App) -> String {
     let locale = app.locale;
-    match app.gb.status_audience_mode {
+    let effective_mode = match app.gb.status_audience_mode {
+        crate::gb::StatusAudienceMode::Default => app
+            .gb
+            .synced_status_privacy
+            .as_ref()
+            .map(|p| p.mode)
+            .unwrap_or(crate::gb::StatusAudienceMode::Contacts),
+        other => other,
+    };
+    let effective_count = match app.gb.status_audience_mode {
+        crate::gb::StatusAudienceMode::Default => app
+            .gb
+            .synced_status_privacy
+            .as_ref()
+            .map(|p| p.user_jids.len())
+            .unwrap_or(0),
+        _ => app.gb.status_audience_selected.len(),
+    };
+    match effective_mode {
         crate::gb::StatusAudienceMode::Default | crate::gb::StatusAudienceMode::Contacts => {
             gettext(locale, "My contacts").into_owned()
         }
         crate::gb::StatusAudienceMode::Exclude => {
-            let n = app.gb.status_audience_selected.len();
-            gettext(locale, "Excluded contacts: {count}").replace("{count}", &n.to_string())
+            if effective_count == 0 {
+                gettext(locale, "My contacts").into_owned()
+            } else {
+                gettext(locale, "Excluded: {count}").replace("{count}", &effective_count.to_string())
+            }
         }
         crate::gb::StatusAudienceMode::OnlyShareWith => {
-            let n = app.gb.status_audience_selected.len();
-            gettext(locale, "Selected contacts: {count}").replace("{count}", &n.to_string())
+            gettext(locale, "Selected: {count}").replace("{count}", &effective_count.to_string())
         }
     }
 }
 
 /// Floating Privacy Audience popover card rendered inside the Status Studio when open.
+/// Uses a viewport-clamped foreground `Area` with explicit max-width and vertical
+/// scrolling so localized LTR/RTL labels never overflow off any screen edge.
 fn status_privacy_popover(
     app: &mut App,
     ui: &mut egui::Ui,
@@ -2723,60 +2757,111 @@ fn status_privacy_popover(
     if !app.gb.status_privacy_open {
         return;
     }
-    let pop_w = 340.0_f32.min((stage_rect.width() - 32.0).max(240.0));
-    let pop_h = 310.0_f32.min((stage_rect.height() - 140.0).max(200.0));
-    let pop_rect = Rect::from_min_size(
-        pos2(stage_rect.right() - pop_w - 18.0, stage_rect.top() + 62.0),
-        vec2(pop_w, pop_h),
-    );
-    let mut pop_ui = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(pop_rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
-    Frame::new()
-        .fill(palette.surface)
-        .stroke(Stroke::new(1.0, palette.outline))
-        .corner_radius(CornerRadius::same(12))
-        .shadow(egui::Shadow {
-            offset: [0, 8],
-            blur: 24,
-            spread: 0,
-            color: Color32::from_black_alpha(120),
-        })
-        .inner_margin(Margin::same(12))
-        .show(&mut pop_ui, |ui| {
-            ui.set_min_size(vec2((pop_w - 24.0).max(160.0), (pop_h - 24.0).max(140.0)));
-            ui.horizontal(|ui| {
-                theme::text(
-                    ui,
-                    gettext(locale, "Status privacy"),
-                    theme::semibold(14.0),
-                    palette.text,
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if theme::icon_button(
-                        ui,
-                        Icon::X,
-                        15.0,
-                        palette.secondary,
-                        palette.text,
-                        &gettext(locale, "Close"),
-                    )
-                    .clicked()
-                    {
-                        app.gb.status_privacy_open = false;
-                    }
+    let ctx = ui.ctx().clone();
+    let screen = ctx.content_rect();
+    let margin = 12.0;
+    let max_avail_w = (screen.width() - margin * 2.0).max(220.0);
+    let pop_w = 356.0_f32.min((stage_rect.width() - 28.0).max(240.0)).min(max_avail_w);
+    let max_body_h = (screen.height() - 130.0).clamp(180.0, 420.0);
+
+    // Clamp anchor strictly inside the visible viewport in both LTR and RTL.
+    let anchor_x = (stage_rect.right() - pop_w - 16.0)
+        .clamp(screen.left() + margin, (screen.right() - pop_w - margin).max(screen.left() + margin));
+    let anchor_y = (stage_rect.top() + 58.0)
+        .clamp(screen.top() + margin, (screen.bottom() - 200.0).max(screen.top() + margin));
+
+    let inner_w = (pop_w - 24.0).max(180.0);
+    egui::Area::new(egui::Id::unique("whatzap-status-privacy-popover"))
+        .order(egui::Order::Foreground)
+        .constrain(true)
+        .fixed_pos(pos2(anchor_x, anchor_y))
+        .show(&ctx, |ui| {
+            Frame::new()
+                .fill(palette.surface)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(12))
+                .shadow(egui::Shadow {
+                    offset: [0, 8],
+                    blur: 24,
+                    spread: 0,
+                    color: Color32::from_black_alpha(120),
+                })
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(inner_w);
+                    ui.set_max_width(inner_w);
+                    ui.horizontal(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "Status privacy"),
+                            theme::semibold(14.0),
+                            palette.text,
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::icon_button(
+                                ui,
+                                Icon::X,
+                                15.0,
+                                palette.secondary,
+                                palette.text,
+                                &gettext(locale, "Close"),
+                            )
+                            .clicked()
+                            {
+                                app.gb.status_privacy_open = false;
+                            }
+                            if theme::icon_button(
+                                ui,
+                                Icon::Refresh,
+                                14.0,
+                                palette.secondary,
+                                palette.text,
+                                &gettext(locale, "Sync hidden contacts from phone"),
+                            )
+                            .clicked()
+                            {
+                                app.actions.push(Action::GbRefreshStatusPrivacy);
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("whatzap-status-privacy-body")
+                        .max_height(max_body_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_max_width(inner_w);
+                            status_audience_controls(app, ui, locale, palette, busy);
+                        });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if theme::soft_button(
+                            ui,
+                            palette,
+                            Some(Icon::Smartphone),
+                            &gettext(locale, "Sync to phone"),
+                            false,
+                        )
+                        .on_hover_text(
+                            gettext(
+                                locale,
+                                "Save this privacy audience to your phone as your default",
+                            )
+                            .as_ref(),
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::GbSyncStatusPrivacyToPhone);
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::pill_button(ui, palette, &gettext(locale, "Done"), true)
+                                .clicked()
+                            {
+                                app.gb.status_privacy_open = false;
+                            }
+                        });
+                    });
                 });
-            });
-            ui.add_space(6.0);
-            status_audience_controls(app, ui, locale, palette, busy);
-            ui.add_space(6.0);
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                if theme::pill_button(ui, palette, &gettext(locale, "Done"), true).clicked() {
-                    app.gb.status_privacy_open = false;
-                }
-            });
         });
 }
 
@@ -3605,6 +3690,13 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
             .any(|id| id == sender);
 
     const STORY_SECS: f32 = 6.0;
+    let image_loading = entry.kind == StatusKind::Image
+        && entry.media_path.as_ref().is_some_and(|p| p.exists())
+        && matches!(
+            super::widgets::file_image(ui, entry.media_path.as_ref().unwrap())
+                .load_for_size(&ctx, vec2(400.0, 400.0)),
+            Ok(egui::load::TexturePoll::Pending { .. })
+        );
     let story_progress = if entry.kind == StatusKind::Video {
         let video_key = format!("status-video-{}", entry.id);
         app.video
@@ -3615,25 +3707,30 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
             })
             .unwrap_or(0.0)
     } else {
-        let started = *app
-            .gb
-            .status_story_started
-            .get_or_insert_with(std::time::Instant::now);
-        if app.gb.status_story_paused
+        let now = std::time::Instant::now();
+        let effectively_paused = app.gb.status_story_paused
             || reply_focused
             || (is_own && app.gb.status_viewers_open)
-        {
-            (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0)
+            || image_loading;
+        if effectively_paused {
+            app.gb.status_story_last_tick = None;
         } else {
-            let frac = (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0);
-            if frac >= 1.0 {
+            if let Some(prev) = app.gb.status_story_last_tick {
+                let dt = now.saturating_duration_since(prev).as_secs_f32().min(0.25);
+                app.gb.status_story_elapsed = (app.gb.status_story_elapsed + dt).min(STORY_SECS);
+            }
+            app.gb.status_story_last_tick = Some(now);
+            if app.gb.status_story_elapsed >= STORY_SECS {
                 step_next = true;
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
             }
-            frac
         }
+        (app.gb.status_story_elapsed / STORY_SECS).clamp(0.0, 1.0)
     };
+    if !reply_focused && ctx.input(|i| i.key_pressed(egui::Key::Space) && !i.modifiers.any()) {
+        toggle_pause = true;
+    }
 
     let content_w = (stage_rect.width() - 120.0).clamp(280.0, 620.0);
     let content_x = stage_rect.center().x - content_w / 2.0;
@@ -3754,6 +3851,23 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
         {
             toggle_pause = true;
         }
+        let resharing_now =
+            app.gb.pending_reshare_status_id.as_deref() == Some(entry.id.as_str());
+        if resharing_now {
+            let (sr, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+            theme::paint_spinner(ui, sr, 15.0, palette.accent);
+        } else if theme::icon_button(
+            ui,
+            Icon::Forward,
+            17.0,
+            Color32::from_white_alpha(200),
+            palette.accent,
+            &gettext(locale, "Reshare to my status"),
+        )
+        .clicked()
+        {
+            app.actions.push(Action::GbReshareStatus(entry.id.clone()));
+        }
         if entry.media_path.is_some()
             && theme::icon_button(
                 ui,
@@ -3821,6 +3935,26 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
                             .min(media_rect.height() / texture.size.y);
                         let fit = Rect::from_center_size(media_rect.center(), texture.size * scale);
                         img.corner_radius(CornerRadius::same(10)).paint_at(ui, fit);
+                        if ui
+                            .interact(
+                                fit,
+                                ui.scope_id().with(("status-pane-img", &entry.id)),
+                                Sense::click(),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            toggle_pause = true;
+                        }
+                        if app.gb.status_story_paused {
+                            let badge = Rect::from_center_size(fit.center(), Vec2::splat(52.0));
+                            ui.painter().circle_filled(
+                                badge.center(),
+                                26.0,
+                                Color32::from_black_alpha(145),
+                            );
+                            theme::paint_icon(ui, Icon::Pause, badge, 22.0, Color32::WHITE);
+                        }
                     }
                     Ok(egui::load::TexturePoll::Pending { .. }) => {
                         theme::paint_spinner(
@@ -4317,8 +4451,10 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
         {
             let video_key = format!("status-video-{}", entry.id);
             app.video.toggle(&video_key, path);
-        } else if !app.gb.status_story_paused {
-            app.gb.status_story_started = Some(std::time::Instant::now());
+        } else if app.gb.status_story_paused {
+            app.gb.status_story_last_tick = None;
+        } else {
+            app.gb.status_story_last_tick = Some(std::time::Instant::now());
         }
     }
     if step_prev && f_idx > 0 {
@@ -4371,10 +4507,35 @@ fn status_audience_controls(
             ui.add_enabled_ui(!busy, |ui| {
                 if theme::soft_button(ui, palette, None, &label, active).clicked() {
                     app.gb.status_audience_mode = mode;
+                    app.gb.status_audience_dirty = mode != StatusAudienceMode::Default;
+                    if mode == StatusAudienceMode::Default
+                        && let Some(ref synced) = app.gb.synced_status_privacy
+                    {
+                        app.gb.status_audience_selected =
+                            synced.user_jids.iter().cloned().collect();
+                    }
                 }
             });
         }
     });
+
+    if app.gb.status_audience_mode == StatusAudienceMode::Default
+        && let Some(ref synced) = app.gb.synced_status_privacy
+    {
+        ui.add_space(4.0);
+        let synced_summary = match synced.mode {
+            StatusAudienceMode::Exclude if !synced.user_jids.is_empty() => {
+                gettext(locale, "Synced from phone: My contacts except {count} hidden")
+                    .replace("{count}", &synced.user_jids.len().to_string())
+            }
+            StatusAudienceMode::OnlyShareWith => {
+                gettext(locale, "Synced from phone: Only share with {count} contacts")
+                    .replace("{count}", &synced.user_jids.len().to_string())
+            }
+            _ => gettext(locale, "Synced from phone: My contacts").into_owned(),
+        };
+        theme::paragraph(ui, &synced_summary, theme::regular(11.0), palette.accent);
+    }
 
     if matches!(
         app.gb.status_audience_mode,
@@ -4404,6 +4565,7 @@ fn status_audience_controls(
                         .clicked()
                     {
                         app.gb.status_audience_selected.clear();
+                        app.gb.status_audience_dirty = true;
                     }
                 });
             }
@@ -4428,6 +4590,12 @@ fn status_audience_controls(
         let mut seen = std::collections::HashSet::new();
         let me = app.me.clone();
         let me_lid = app.me_lid.clone();
+        for jid in &app.gb.status_audience_selected {
+            if seen.insert(jid.clone()) {
+                let name = app.display_name(jid);
+                candidates.push((jid.clone(), name));
+            }
+        }
         for chat in &app.chats {
             if crate::blocking::eligible(&chat.id, me.as_deref(), me_lid.as_deref())
                 && seen.insert(chat.id.clone())
@@ -4449,7 +4617,14 @@ fn status_audience_controls(
                 name.to_lowercase().contains(&query) || id.to_lowercase().contains(&query)
             });
         }
-        candidates.sort_by_key(|a| a.1.to_lowercase());
+        // Keep checked (hidden/selected) contacts pinned at the top for effortless inspection.
+        candidates.sort_by(|a, b| {
+            let a_sel = app.gb.status_audience_selected.contains(&a.0);
+            let b_sel = app.gb.status_audience_selected.contains(&b.0);
+            b_sel
+                .cmp(&a_sel)
+                .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+        });
         Frame::new()
             .fill(palette.panel)
             .stroke(Stroke::new(1.0, palette.outline))
@@ -4458,7 +4633,7 @@ fn status_audience_controls(
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("gb-status-audience-list")
-                    .max_height(130.0)
+                    .max_height(148.0)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         if candidates.is_empty() {
@@ -4475,6 +4650,7 @@ fn status_audience_controls(
                                     .add_enabled(!busy, egui::Checkbox::new(&mut checked, name))
                                     .changed()
                                 {
+                                    app.gb.status_audience_dirty = true;
                                     if checked {
                                         app.gb.status_audience_selected.insert(jid.clone());
                                     } else {
@@ -4562,6 +4738,8 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
         app.gb.status_video_failed = None;
         app.gb.status_selected = Some(id.clone());
         app.gb.status_story_started = Some(std::time::Instant::now());
+        app.gb.status_story_elapsed = 0.0;
+        app.gb.status_story_last_tick = Some(std::time::Instant::now());
         app.gb.status_story_paused = false;
         app.gb.status_viewers_open = false;
         app.actions.push(Action::GbMarkStatusViewed(id));
@@ -4994,6 +5172,13 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
 
                     // Auto-advance timer for photo and text stories (6 seconds).
                     const STORY_SECS: f32 = 6.0;
+                    let image_loading = entry.kind == StatusKind::Image
+                        && entry.media_path.as_ref().is_some_and(|p| p.exists())
+                        && matches!(
+                            super::widgets::file_image(ui, entry.media_path.as_ref().unwrap())
+                                .load_for_size(ctx, vec2(400.0, 400.0)),
+                            Ok(egui::load::TexturePoll::Pending { .. })
+                        );
                     let story_progress = if entry.kind == StatusKind::Video {
                         let video_key = format!("status-video-{}", entry.id);
                         app.video
@@ -5005,25 +5190,33 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                             })
                             .unwrap_or(0.0)
                     } else {
-                        let started = *app
-                            .gb
-                            .status_story_started
-                            .get_or_insert_with(std::time::Instant::now);
-                        if app.gb.status_story_paused
+                        let now = std::time::Instant::now();
+                        let effectively_paused = app.gb.status_story_paused
                             || reply_focused
                             || (is_own && app.gb.status_viewers_open)
-                        {
-                            (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0)
+                            || image_loading;
+                        if effectively_paused {
+                            app.gb.status_story_last_tick = None;
                         } else {
-                            let frac = (started.elapsed().as_secs_f32() / STORY_SECS).clamp(0.0, 1.0);
-                            if frac >= 1.0 {
+                            if let Some(prev) = app.gb.status_story_last_tick {
+                                let dt = now.saturating_duration_since(prev).as_secs_f32().min(0.25);
+                                app.gb.status_story_elapsed =
+                                    (app.gb.status_story_elapsed + dt).min(STORY_SECS);
+                            }
+                            app.gb.status_story_last_tick = Some(now);
+                            if app.gb.status_story_elapsed >= STORY_SECS {
                                 step_next = true;
                             } else {
                                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
                             }
-                            frac
                         }
+                        (app.gb.status_story_elapsed / STORY_SECS).clamp(0.0, 1.0)
                     };
+                    if !reply_focused
+                        && ctx.input(|i| i.key_pressed(egui::Key::Space) && !i.modifiers.any())
+                    {
+                        toggle_pause = true;
+                    }
 
                     let content_w = (stage_rect.width() - 120.0).clamp(280.0, 620.0);
                     let content_x = stage_rect.center().x - content_w / 2.0;
@@ -5171,6 +5364,23 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                         {
                             toggle_pause = true;
                         }
+                        let resharing_now =
+                            app.gb.pending_reshare_status_id.as_deref() == Some(entry.id.as_str());
+                        if resharing_now {
+                            let (sr, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+                            theme::paint_spinner(ui, sr, 15.0, palette.accent);
+                        } else if theme::icon_button(
+                            ui,
+                            Icon::Forward,
+                            17.0,
+                            Color32::from_white_alpha(200),
+                            palette.accent,
+                            &gettext(locale, "Reshare to my status"),
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::GbReshareStatus(entry.id.clone()));
+                        }
                         if entry.media_path.is_some()
                             && theme::icon_button(
                                 ui,
@@ -5253,6 +5463,35 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                         );
                                         img.corner_radius(CornerRadius::same(10))
                                             .paint_at(ui, fit);
+                                        if ui
+                                            .interact(
+                                                fit,
+                                                ui.scope_id().with(("status-dlg-img", &entry.id)),
+                                                Sense::click(),
+                                            )
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .clicked()
+                                        {
+                                            toggle_pause = true;
+                                        }
+                                        if app.gb.status_story_paused {
+                                            let badge = Rect::from_center_size(
+                                                fit.center(),
+                                                Vec2::splat(52.0),
+                                            );
+                                            ui.painter().circle_filled(
+                                                badge.center(),
+                                                26.0,
+                                                Color32::from_black_alpha(145),
+                                            );
+                                            theme::paint_icon(
+                                                ui,
+                                                Icon::Pause,
+                                                badge,
+                                                22.0,
+                                                Color32::WHITE,
+                                            );
+                                        }
                                     }
                                     Ok(egui::load::TexturePoll::Pending { .. }) => {
                                         theme::paint_spinner(
@@ -5848,8 +6087,10 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
             {
                 let video_key = format!("status-video-{}", entry.id);
                 app.video.toggle(&video_key, path);
-            } else if !app.gb.status_story_paused {
-                app.gb.status_story_started = Some(std::time::Instant::now());
+            } else if app.gb.status_story_paused {
+                app.gb.status_story_last_tick = None;
+            } else {
+                app.gb.status_story_last_tick = Some(std::time::Instant::now());
             }
         }
     }
@@ -6020,7 +6261,7 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
         ui,
         gettext(
             locale,
-            "New statuses received while ZapFast is connected appear here automatically.",
+            "New statuses received while WhatZap Desktop is connected appear here automatically.",
         ),
         theme::regular(12.0),
         palette.secondary,

@@ -10,7 +10,8 @@ use egui::{
 use crate::app::App;
 use crate::i18n::gettext;
 use crate::mcp::approval::{ApprovalDecision, McpWritePreview};
-use crate::model::Action;
+use crate::mcp::config::ChatAccessLevel;
+use crate::model::{Action, ChatId};
 use crate::theme::{self, Icon, Palette};
 
 /// Distinct WhatsApp-harmonized accent tones for agent monogram badges.
@@ -55,12 +56,37 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let remaining_secs = active.remaining_secs(now);
     let remaining_frac = active.remaining_fraction(now);
 
-    // Keyboard shortcuts: Esc = Deny, Enter = Allow once.
+    // Sync default-all draft choices if this is a bulk AccessRequest.
+    if let McpWritePreview::AccessRequest { ref chats, .. } = preview
+        && app.mcp_ui.access_draft_choices.len() != chats.len()
+    {
+        app.mcp_ui.access_draft_choices = chats
+            .iter()
+            .map(|c| (c.chat_id.clone(), true, c.requested_level))
+            .collect();
+    }
+
+    // Keyboard shortcuts: Esc = Deny, Enter = Allow once / Grant Selected.
     let mut chosen: Option<ApprovalDecision> = None;
     if ctx.input(|i| i.key_pressed(Key::Escape)) {
         chosen = Some(ApprovalDecision::Deny);
     } else if ctx.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.any()) {
-        chosen = Some(ApprovalDecision::AllowOnce);
+        if preview.is_access_request() {
+            let grants: Vec<(ChatId, ChatAccessLevel)> = app
+                .mcp_ui
+                .access_draft_choices
+                .iter()
+                .filter(|(_, selected, _)| *selected)
+                .map(|(id, _, lvl)| (id.clone(), *lvl))
+                .collect();
+            chosen = Some(if grants.is_empty() {
+                ApprovalDecision::Deny
+            } else {
+                ApprovalDecision::GrantChats(grants)
+            });
+        } else {
+            chosen = Some(ApprovalDecision::AllowOnce);
+        }
     }
 
     // Fullscreen frosted-glass backdrop matching WhatZap's native modal feel.
@@ -74,7 +100,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 .rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(0, 0, 0, 165));
         });
 
-    let card_width = 500.0_f32.min((screen.width() - 48.0).max(280.0));
+    let card_width = if preview.is_access_request() {
+        560.0_f32.min((screen.width() - 48.0).max(300.0))
+    } else {
+        500.0_f32.min((screen.width() - 48.0).max(280.0))
+    };
     let frame = Frame::new()
         .fill(palette.overlay)
         .stroke(Stroke::new(1.2, palette.accent.gamma_multiply(0.75)))
@@ -110,26 +140,28 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 let header_icon = match preview {
                     McpWritePreview::SendMessage { .. } => Icon::Send,
                     McpWritePreview::SendReaction { .. } => Icon::Smile,
+                    McpWritePreview::AccessRequest { .. } => Icon::Shield,
                 };
                 theme::paint_icon(ui, header_icon, badge_rect, 18.0, palette.accent);
 
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
-                    let heading = match preview {
-                        McpWritePreview::SendMessage { .. } => {
-                            gettext(locale, "Agent wants to send a message")
-                        }
-                        McpWritePreview::SendReaction { .. } => {
-                            gettext(locale, "Agent wants to react to a message")
-                        }
+                    let (heading, subheading) = match preview {
+                        McpWritePreview::SendMessage { .. } => (
+                            gettext(locale, "Agent wants to send a message"),
+                            gettext(locale, "Review before WhatZap Desktop sends this to WhatsApp"),
+                        ),
+                        McpWritePreview::SendReaction { .. } => (
+                            gettext(locale, "Agent wants to react to a message"),
+                            gettext(locale, "Review before WhatZap Desktop sends this to WhatsApp"),
+                        ),
+                        McpWritePreview::AccessRequest { .. } => (
+                            gettext(locale, "Agent requests access to chats"),
+                            gettext(locale, "Select which chats to allow for this agent"),
+                        ),
                     };
                     theme::text(ui, heading, theme::bold(17.0), palette.text);
-                    theme::text(
-                        ui,
-                        gettext(locale, "Review before WhatZap Desktop sends this to WhatsApp"),
-                        theme::regular(12.0),
-                        palette.secondary,
-                    );
+                    theme::text(ui, subheading, theme::regular(12.0), palette.secondary);
                 });
 
                 if queued_waiting > 0 {
@@ -337,115 +369,324 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                     });
                                 });
                         }
+                        McpWritePreview::AccessRequest { summary, chats } => {
+                            if let Some(summary_text) =
+                                summary.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                            {
+                                theme::paragraph(
+                                    ui,
+                                    summary_text,
+                                    theme::regular(13.0),
+                                    palette.text,
+                                );
+                                ui.add_space(8.0);
+                            }
+
+                            let total_count = chats.len();
+                            let selected_count = app
+                                .mcp_ui
+                                .access_draft_choices
+                                .iter()
+                                .filter(|(_, s, _)| *s)
+                                .count();
+
+                            ui.horizontal(|ui| {
+                                theme::text(
+                                    ui,
+                                    gettext(locale, "{selected} of {total} selected")
+                                        .replace("{selected}", &selected_count.to_string())
+                                        .replace("{total}", &total_count.to_string()),
+                                    theme::semibold(12.0),
+                                    palette.accent,
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let all_selected = selected_count == total_count && total_count > 0;
+                                    let toggle_label = if all_selected {
+                                        gettext(locale, "Clear all")
+                                    } else {
+                                        gettext(locale, "Select all")
+                                    };
+                                    if pill_button(
+                                        ui,
+                                        toggle_label.as_ref(),
+                                        11.5,
+                                        palette.surface,
+                                        palette.accent,
+                                        Some(palette.outline),
+                                    )
+                                    .clicked()
+                                    {
+                                        let next = !all_selected;
+                                        for (_, selected, _) in &mut app.mcp_ui.access_draft_choices {
+                                            *selected = next;
+                                        }
+                                    }
+                                });
+                            });
+
+                            ui.add_space(8.0);
+
+                            egui::ScrollArea::vertical()
+                                .id_salt(("mcp-access-req-list", &request_id))
+                                .min_scrolled_height(0.0)
+                                .max_height(210.0)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 6.0;
+                                    for (idx, item) in chats.iter().enumerate() {
+                                        let Some((_, selected, level)) =
+                                            app.mcp_ui.access_draft_choices.get_mut(idx)
+                                        else {
+                                            continue;
+                                        };
+                                        let is_channel = item.chat_kind == "channel";
+                                        if is_channel && *level == ChatAccessLevel::Full {
+                                            *level = ChatAccessLevel::ReadOnly;
+                                        }
+                                        Frame::new()
+                                            .fill(palette.surface)
+                                            .stroke(Stroke::new(
+                                                1.0,
+                                                if *selected {
+                                                    palette.accent.gamma_multiply(0.45)
+                                                } else {
+                                                    palette.outline
+                                                },
+                                            ))
+                                            .corner_radius(CornerRadius::same(theme::RADIUS))
+                                            .inner_margin(Margin::symmetric(10, 8))
+                                            .show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                ui.horizontal(|ui| {
+                                                    ui.checkbox(selected, "");
+                                                    paint_monogram_circle(
+                                                        ui,
+                                                        &item.chat_title,
+                                                        if item.chat_kind == "group" {
+                                                            palette.accent
+                                                        } else {
+                                                            palette.secondary
+                                                        },
+                                                        24.0,
+                                                    );
+                                                    ui.vertical(|ui| {
+                                                        ui.horizontal_wrapped(|ui| {
+                                                            theme::text(
+                                                                ui,
+                                                                &item.chat_title,
+                                                                theme::semibold(13.0),
+                                                                palette.text,
+                                                            );
+                                                            if item.chat_kind == "group" {
+                                                                pill_badge(
+                                                                    ui,
+                                                                    &gettext(locale, "Group"),
+                                                                    palette.panel,
+                                                                    palette.dim,
+                                                                );
+                                                            } else if is_channel {
+                                                                pill_badge(
+                                                                    ui,
+                                                                    &gettext(locale, "Channel"),
+                                                                    palette.panel,
+                                                                    palette.dim,
+                                                                );
+                                                            }
+                                                            if item.relaxes_global_rule {
+                                                                pill_badge(
+                                                                    ui,
+                                                                    &gettext(locale, "Global override"),
+                                                                    palette.warning.gamma_multiply(0.20),
+                                                                    palette.warning,
+                                                                );
+                                                            }
+                                                        });
+                                                        if !item.reason.trim().is_empty() {
+                                                            theme::text(
+                                                                ui,
+                                                                item.reason.trim(),
+                                                                theme::regular(11.0),
+                                                                palette.secondary,
+                                                            );
+                                                        }
+                                                    });
+
+                                                    ui.with_layout(
+                                                        Layout::right_to_left(Align::Center),
+                                                        |ui| {
+                                                            if is_channel {
+                                                                pill_badge(
+                                                                    ui,
+                                                                    &gettext(locale, "Read-only"),
+                                                                    palette.warning.gamma_multiply(0.18),
+                                                                    palette.warning,
+                                                                );
+                                                            } else {
+                                                                for candidate in [
+                                                                    ChatAccessLevel::Full,
+                                                                    ChatAccessLevel::ReadOnly,
+                                                                ] {
+                                                                    let active = *level == candidate;
+                                                                    let (bg, fg) = if active {
+                                                                        match candidate {
+                                                                            ChatAccessLevel::Full => (
+                                                                                palette.accent,
+                                                                                palette.on_accent,
+                                                                            ),
+                                                                            ChatAccessLevel::ReadOnly => (
+                                                                                palette.warning,
+                                                                                Color32::from_rgb(20, 20, 20),
+                                                                            ),
+                                                                            ChatAccessLevel::Blocked => {
+                                                                                (palette.danger, Color32::WHITE)
+                                                                            }
+                                                                        }
+                                                                    } else {
+                                                                        (palette.panel, palette.secondary)
+                                                                    };
+                                                                    if pill_button(
+                                                                        ui,
+                                                                        gettext(
+                                                                            locale,
+                                                                            candidate.label(),
+                                                                        )
+                                                                        .as_ref(),
+                                                                        11.0,
+                                                                        bg,
+                                                                        fg,
+                                                                        None,
+                                                                    )
+                                                                    .clicked()
+                                                                    {
+                                                                        *level = candidate;
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                    );
+                                                });
+                                            });
+                                    }
+                                });
+                        }
                     }
                 });
 
             ui.add_space(14.0);
 
-            // 5. Primary decision row: Deny (Esc) | Allow once (Enter)
-            ui.columns(2, |cols| {
-                if styled_action_button(
-                    &mut cols[0],
-                    &gettext(locale, "Deny (Esc)"),
-                    Icon::X,
-                    palette.danger.gamma_multiply(0.16),
-                    palette.danger.gamma_multiply(0.28),
-                    palette.danger,
-                    Some(palette.danger.gamma_multiply(0.5)),
-                )
-                .clicked()
-                {
-                    chosen = Some(ApprovalDecision::Deny);
-                }
+            if preview.is_access_request() {
+                let grants: Vec<(ChatId, ChatAccessLevel)> = app
+                    .mcp_ui
+                    .access_draft_choices
+                    .iter()
+                    .filter(|(_, selected, _)| *selected)
+                    .map(|(id, _, lvl)| (id.clone(), *lvl))
+                    .collect();
+                let selected_count = grants.len();
+                let grant_label = if selected_count > 0 {
+                    gettext(locale, "Grant Selected ({count}) (Enter)")
+                        .replace("{count}", &selected_count.to_string())
+                } else {
+                    gettext(locale, "Select at least 1 chat").into_owned()
+                };
 
-                if styled_action_button(
-                    &mut cols[1],
-                    &gettext(locale, "Allow once (Enter)"),
-                    Icon::Check,
-                    palette.accent,
-                    palette.accent_hover,
-                    palette.on_accent,
-                    None,
-                )
-                .clicked()
-                {
-                    chosen = Some(ApprovalDecision::AllowOnce);
-                }
-            });
-
-            ui.add_space(8.0);
-
-            // 6. Secondary non-blocking actions: Save as Draft | Review later
-            if preview.is_message() {
                 ui.columns(2, |cols| {
                     if styled_action_button(
                         &mut cols[0],
-                        &gettext(locale, "Save as Draft"),
-                        Icon::SquarePen,
-                        palette.surface,
-                        palette.surface_hover,
-                        palette.text,
-                        Some(palette.outline),
+                        &gettext(locale, "Deny all (Esc)"),
+                        Icon::X,
+                        palette.danger.gamma_multiply(0.16),
+                        palette.danger.gamma_multiply(0.28),
+                        palette.danger,
+                        Some(palette.danger.gamma_multiply(0.5)),
                     )
                     .clicked()
                     {
-                        chosen = Some(ApprovalDecision::SaveAsDraft);
+                        chosen = Some(ApprovalDecision::Deny);
+                    }
+
+                    let btn = styled_action_button(
+                        &mut cols[1],
+                        &grant_label,
+                        Icon::Check,
+                        if selected_count > 0 {
+                            palette.accent
+                        } else {
+                            palette.surface
+                        },
+                        if selected_count > 0 {
+                            palette.accent_hover
+                        } else {
+                            palette.surface
+                        },
+                        if selected_count > 0 {
+                            palette.on_accent
+                        } else {
+                            palette.dim
+                        },
+                        (selected_count == 0).then_some(palette.outline),
+                    );
+                    if btn.clicked() && selected_count > 0 {
+                        chosen = Some(ApprovalDecision::GrantChats(grants));
+                    }
+                });
+
+                ui.add_space(8.0);
+
+                if styled_action_button(
+                    ui,
+                    &gettext(locale, "Review later (Move to Queue)"),
+                    Icon::Clock,
+                    palette.surface,
+                    palette.surface_hover,
+                    palette.text,
+                    Some(palette.outline),
+                )
+                .clicked()
+                {
+                    chosen = Some(ApprovalDecision::MoveToQueue);
+                }
+            } else {
+                // 5. Primary decision row: Deny (Esc) | Allow once (Enter)
+                ui.columns(2, |cols| {
+                    if styled_action_button(
+                        &mut cols[0],
+                        &gettext(locale, "Deny (Esc)"),
+                        Icon::X,
+                        palette.danger.gamma_multiply(0.16),
+                        palette.danger.gamma_multiply(0.28),
+                        palette.danger,
+                        Some(palette.danger.gamma_multiply(0.5)),
+                    )
+                    .clicked()
+                    {
+                        chosen = Some(ApprovalDecision::Deny);
                     }
 
                     if styled_action_button(
                         &mut cols[1],
-                        &gettext(locale, "Review later"),
-                        Icon::Clock,
-                        palette.surface,
-                        palette.surface_hover,
-                        palette.text,
-                        Some(palette.outline),
+                        &gettext(locale, "Allow once (Enter)"),
+                        Icon::Check,
+                        palette.accent,
+                        palette.accent_hover,
+                        palette.on_accent,
+                        None,
                     )
                     .clicked()
                     {
-                        chosen = Some(ApprovalDecision::MoveToQueue);
+                        chosen = Some(ApprovalDecision::AllowOnce);
                     }
                 });
-            } else if styled_action_button(
-                ui,
-                &gettext(locale, "Review later (Move to Queue)"),
-                Icon::Clock,
-                palette.surface,
-                palette.surface_hover,
-                palette.text,
-                Some(palette.outline),
-            )
-            .clicked()
-            {
-                chosen = Some(ApprovalDecision::MoveToQueue);
-            }
 
-            ui.add_space(12.0);
+                ui.add_space(8.0);
 
-            // 7. Scoped Trust Strip (strictly for THIS agent, never global).
-            Frame::new()
-                .fill(palette.panel)
-                .stroke(Stroke::new(1.0, palette.outline))
-                .corner_radius(CornerRadius::same(theme::RADIUS + 2))
-                .inner_margin(Margin::same(12))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        theme::icon(ui, Icon::Shield, 14.0, palette.accent);
-                        theme::text(
-                            ui,
-                            gettext(locale, "Always allow (for {agent} only)")
-                                .replace("{agent}", &agent_name),
-                            theme::semibold(12.0),
-                            palette.text,
-                        );
-                    });
-                    ui.add_space(8.0);
+                // 6. Secondary non-blocking actions: Save as Draft | Review later
+                if preview.is_message() {
                     ui.columns(2, |cols| {
                         if styled_action_button(
                             &mut cols[0],
-                            &gettext(locale, "Always in this chat"),
-                            Icon::MessageCircle,
+                            &gettext(locale, "Save as Draft"),
+                            Icon::SquarePen,
                             palette.surface,
                             palette.surface_hover,
                             palette.text,
@@ -453,13 +694,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         )
                         .clicked()
                         {
-                            chosen = Some(ApprovalDecision::AllowAlwaysForChat);
+                            chosen = Some(ApprovalDecision::SaveAsDraft);
                         }
 
                         if styled_action_button(
                             &mut cols[1],
-                            &gettext(locale, "Always for {agent}").replace("{agent}", &agent_name),
-                            Icon::Shield,
+                            &gettext(locale, "Review later"),
+                            Icon::Clock,
                             palette.surface,
                             palette.surface_hover,
                             palette.text,
@@ -467,20 +708,85 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         )
                         .clicked()
                         {
-                            chosen = Some(ApprovalDecision::AllowAlwaysForAgent);
+                            chosen = Some(ApprovalDecision::MoveToQueue);
                         }
                     });
-                    ui.add_space(6.0);
-                    theme::paragraph(
-                        ui,
-                        gettext(
-                            locale,
-                            "Scoped strictly to this agent. Other agents still ask for confirmation, and Read-only, Blocked, and Locked chats stay protected.",
-                        ),
-                        theme::regular(11.0),
-                        palette.dim,
-                    );
-                });
+                } else if styled_action_button(
+                    ui,
+                    &gettext(locale, "Review later (Move to Queue)"),
+                    Icon::Clock,
+                    palette.surface,
+                    palette.surface_hover,
+                    palette.text,
+                    Some(palette.outline),
+                )
+                .clicked()
+                {
+                    chosen = Some(ApprovalDecision::MoveToQueue);
+                }
+
+                ui.add_space(12.0);
+
+                // 7. Scoped Trust Strip (strictly for THIS agent, never global).
+                Frame::new()
+                    .fill(palette.panel)
+                    .stroke(Stroke::new(1.0, palette.outline))
+                    .corner_radius(CornerRadius::same(theme::RADIUS + 2))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            theme::icon(ui, Icon::Shield, 14.0, palette.accent);
+                            theme::text(
+                                ui,
+                                gettext(locale, "Always allow (for {agent} only)")
+                                    .replace("{agent}", &agent_name),
+                                theme::semibold(12.0),
+                                palette.text,
+                            );
+                        });
+                        ui.add_space(8.0);
+                        ui.columns(2, |cols| {
+                            if styled_action_button(
+                                &mut cols[0],
+                                &gettext(locale, "Always in this chat"),
+                                Icon::MessageCircle,
+                                palette.surface,
+                                palette.surface_hover,
+                                palette.text,
+                                Some(palette.outline),
+                            )
+                            .clicked()
+                            {
+                                chosen = Some(ApprovalDecision::AllowAlwaysForChat);
+                            }
+
+                            if styled_action_button(
+                                &mut cols[1],
+                                &gettext(locale, "Always for {agent}").replace("{agent}", &agent_name),
+                                Icon::Shield,
+                                palette.surface,
+                                palette.surface_hover,
+                                palette.text,
+                                Some(palette.outline),
+                            )
+                            .clicked()
+                            {
+                                chosen = Some(ApprovalDecision::AllowAlwaysForAgent);
+                            }
+                        });
+                        ui.add_space(6.0);
+                        theme::paragraph(
+                            ui,
+                            gettext(
+                                locale,
+                                "Scoped strictly to this agent. Other agents still ask for confirmation, and Read-only, Blocked, and Locked chats stay protected.",
+                            ),
+                            theme::regular(11.0),
+                            palette.dim,
+                        );
+                    });
+            }
         });
 
     if let Some(decision) = chosen {
@@ -559,6 +865,45 @@ pub(super) fn pill_badge(ui: &mut egui::Ui, label: &str, bg: Color32, fg: Color3
         });
 }
 
+pub(super) fn pill_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    size: f32,
+    fill: Color32,
+    fg: Color32,
+    border: Option<Color32>,
+) -> egui::Response {
+    let font = theme::medium(size);
+    let galley = if label.chars().any(crate::bidi::is_rtl) {
+        crate::bidi::layout_job(
+            ui,
+            egui::text::LayoutJob::simple_singleline(label.to_string(), font, fg),
+        )
+    } else {
+        ui.painter().layout_no_wrap(label.to_string(), font, fg)
+    };
+    let desired = galley.size() + vec2(16.0, 8.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    ui.painter().rect_filled(rect, CornerRadius::same(99), fill);
+    if let Some(stroke_color) = border {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(99),
+            Stroke::new(1.0, stroke_color),
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().galley(
+        pos2(
+            rect.center().x - galley.size().x / 2.0,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        fg,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 fn styled_action_button(
     ui: &mut egui::Ui,
     label: &str,
@@ -584,12 +929,22 @@ fn styled_action_button(
     let icon_rect = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(15.0, 15.0));
     theme::paint_icon(ui, icon, icon_rect, 15.0, text_color);
     let text_rect = Rect::from_min_max(pos2(rect.left() + 34.0, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
-    let galley = ui.painter().layout(
-        label.to_string(),
-        theme::semibold(13.0),
-        text_color,
-        text_rect.width(),
-    );
+    let galley = if label.chars().any(crate::bidi::is_rtl) {
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            label.to_string(),
+            theme::semibold(13.0),
+            text_color,
+        );
+        job.wrap.max_width = text_rect.width();
+        crate::bidi::layout_job(ui, job)
+    } else {
+        ui.painter().layout(
+            label.to_string(),
+            theme::semibold(13.0),
+            text_color,
+            text_rect.width(),
+        )
+    };
     let text_pos = pos2(
         (rect.center().x + 6.0 - galley.size().x / 2.0).max(text_rect.left()),
         rect.center().y - galley.size().y / 2.0,

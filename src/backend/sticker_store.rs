@@ -193,6 +193,8 @@ pub fn save(dir: &Path, path: &Path) -> Result<String, String> {
     let target = dir.join(format!("{hash}.webp"));
     if !target.exists() {
         std::fs::write(&target, &bytes).map_err(|error| error.to_string())?;
+    } else if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&target) {
+        let _ = file.set_modified(std::time::SystemTime::now());
     }
     Ok(hash)
 }

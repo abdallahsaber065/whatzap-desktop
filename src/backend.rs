@@ -21,7 +21,7 @@ pub(crate) mod picture_edit;
 mod read_sync;
 pub(crate) mod status_publisher;
 pub(crate) mod sticker_import;
-mod sticker_maker;
+pub(crate) mod sticker_maker;
 pub(crate) mod sticker_store;
 pub(crate) mod video_edit;
 mod worker;
@@ -626,6 +626,11 @@ pub enum Command {
     /// Saves a sticker file.
     SaveSticker {
         path: PathBuf,
+    },
+    SaveChatSticker {
+        path: PathBuf,
+        chat: ChatId,
+        message: String,
     },
     /// Internal: the phone received one favorite change, or refused it.
     FavoritePushed {
@@ -1389,6 +1394,15 @@ pub enum Command {
     },
     /// Aborts any in-flight Status publish task.
     CancelStatusPublish,
+    /// Forces a refresh of the phone's synced Status privacy audience (`RegularHigh`).
+    RefreshStatusPrivacy,
+    /// Pushes updated Status privacy audience (`My contacts` / `Except...` / `Only with...`) to the phone.
+    SaveStatusPrivacy {
+        mode: crate::gb::StatusAudienceMode,
+        user_jids: Vec<ChatId>,
+    },
+    /// Downloads an incoming Status attachment on demand (e.g. before resharing).
+    DownloadStatusMedia(Box<crate::gb::StatusEntry>),
     /// Sends a direct reply quoting a contact's WhatsApp Status (`status@broadcast`).
     ReplyStatus {
         sender: ChatId,
@@ -1477,6 +1491,13 @@ pub enum Command {
     McpWrite {
         request: crate::mcp::McpWriteRequest,
         reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, String>>,
+    },
+    /// Sends a Phone Approval Relay card or confirmation reply and returns `(resolved_chat_id, message_id)`.
+    McpSendRelay {
+        chat_id: Option<ChatId>,
+        text: String,
+        reply_to_message_id: Option<String>,
+        reply: tokio::sync::oneshot::Sender<Result<(ChatId, String), String>>,
     },
 }
 
@@ -1979,6 +2000,10 @@ pub enum Event {
         status_id: String,
         viewer: crate::gb::StatusViewer,
     },
+    /// Phone-synced Status privacy audience (`RegularHigh` `status_privacy`).
+    StatusPrivacy(crate::gb::SyncedStatusPrivacy),
+    /// Result of pushing updated Status privacy settings back to the phone.
+    StatusPrivacySaved(Result<(), String>),
     /// Dry-run counts for a selective cleanup filter.
     SelectiveCleanupPreview(Result<crate::archive::cleanup::SelectiveCleanupPreview, String>),
     /// Completed selective cleanup summary.

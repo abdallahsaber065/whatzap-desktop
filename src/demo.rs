@@ -2636,6 +2636,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 | "mcp-webhooks"
                 | "mcp-log"
                 | "mcp-popup"
+                | "mcp-access-popup"
                 | "mcp-queue"
                 | "mcp-info"
             ) => {
@@ -2790,6 +2791,49 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
 
                 let now_unix = crate::mcp::webhooks::unix_now();
                 let is_ar = app.locale == crate::i18n::Locale::Arabic;
+                app.mcp.update_config(|cfg| {
+                    cfg.phone_relay.enabled = true;
+                });
+                app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
+                    id: "q_demo_4".into(),
+                    agent_id: "ag_claude".into(),
+                    agent_name: "Claude Desktop".into(),
+                    agent_prefix: "wzmcp_8f3a19c2".into(),
+                    agent_color_index: 0,
+                    account_id: acct.clone(),
+                    chat_id: SAMPLES[0].id.to_string(),
+                    chat_title: "2 chats requested".into(),
+                    preview: crate::mcp::approval::McpWritePreview::AccessRequest {
+                        summary: Some(if is_ar {
+                            "يحتاج الوكيل لقراءة هذه المحادثات لتلخيص المشروع."
+                        } else {
+                            "Agent needs read access to summarize project updates."
+                        }.into()),
+                        chats: vec![
+                            crate::mcp::approval::AccessChatItem {
+                                chat_id: SAMPLES[0].id.to_string(),
+                                chat_title: SAMPLES[0].name.to_string(),
+                                chat_kind: "direct".into(),
+                                requested_level: crate::mcp::config::ChatAccessLevel::ReadOnly,
+                                reason: "Summarize recent notes".into(),
+                                relaxes_global_rule: false,
+                                current_status: "not_in_allowlist".into(),
+                            },
+                            crate::mcp::approval::AccessChatItem {
+                                chat_id: SAMPLES[1].id.to_string(),
+                                chat_title: SAMPLES[1].name.to_string(),
+                                chat_kind: "group".into(),
+                                requested_level: crate::mcp::config::ChatAccessLevel::Full,
+                                reason: "Post daily standup".into(),
+                                relaxes_global_rule: true,
+                                current_status: "blocked".into(),
+                            },
+                        ],
+                    },
+                    reason: crate::mcp::approval::QueueReason::DeferredByUser,
+                    queued_at: now_unix - 18 * 60,
+                    phone_relay: None,
+                });
                 app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
                     id: "q_demo_3".into(),
                     agent_id: "ag_claude".into(),
@@ -2813,6 +2857,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     },
                     reason: crate::mcp::approval::QueueReason::DeferredByUser,
                     queued_at: now_unix - 12 * 60,
+                    phone_relay: None,
                 });
                 app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
                     id: "q_demo_2".into(),
@@ -2834,6 +2879,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     },
                     reason: crate::mcp::approval::QueueReason::PopupBusy,
                     queued_at: now_unix - 5 * 60,
+                    phone_relay: None,
                 });
                 app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
                     id: "q_demo_1".into(),
@@ -2859,6 +2905,12 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     },
                     reason: crate::mcp::approval::QueueReason::PopupTimedOut,
                     queued_at: now_unix - 90,
+                    phone_relay: Some(crate::mcp::approval::PhoneRelayRef {
+                        account_id: acct.clone(),
+                        chat_id: SAMPLES[0].id.to_string(),
+                        message_id: "relay_demo_1".into(),
+                        sent_at: now_unix - 85,
+                    }),
                 });
 
                 match mcp_choice {
@@ -2921,6 +2973,73 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                                         sender_name: SAMPLES[0].name.to_string(),
                                         summary: "Document · contract_v2.pdf".into(),
                                     }),
+                                },
+                                created_at: std::time::Instant::now(),
+                                timeout: std::time::Duration::from_secs(60),
+                                responder: Some(tx),
+                            },
+                        );
+                    }
+                    "mcp-access-popup" => {
+                        let (tx, _rx) = tokio::sync::oneshot::channel();
+                        let req_chats = vec![
+                            crate::mcp::approval::AccessChatItem {
+                                chat_id: SAMPLES[0].id.to_string(),
+                                chat_title: SAMPLES[0].name.to_string(),
+                                chat_kind: "direct".into(),
+                                requested_level: crate::mcp::config::ChatAccessLevel::Full,
+                                reason: if is_ar {
+                                    "متابعة رسائل العميل والرد عليها"
+                                } else {
+                                    "Follow up on client messages"
+                                }.into(),
+                                relaxes_global_rule: false,
+                                current_status: "not_in_allowlist".into(),
+                            },
+                            crate::mcp::approval::AccessChatItem {
+                                chat_id: SAMPLES[1].id.to_string(),
+                                chat_title: SAMPLES[1].name.to_string(),
+                                chat_kind: "group".into(),
+                                requested_level: crate::mcp::config::ChatAccessLevel::ReadOnly,
+                                reason: if is_ar {
+                                    "تلخيص تحديثات الفريق اليومية"
+                                } else {
+                                    "Summarize daily team standup"
+                                }.into(),
+                                relaxes_global_rule: true,
+                                current_status: "blocked".into(),
+                            },
+                            crate::mcp::approval::AccessChatItem {
+                                chat_id: "120363000000000@newsletter".into(),
+                                chat_title: if is_ar { "قناة الأخبار التقنية" } else { "Tech News Channel" }.into(),
+                                chat_kind: "channel".into(),
+                                requested_level: crate::mcp::config::ChatAccessLevel::ReadOnly,
+                                reason: if is_ar { "قراءة آخر المنشورات" } else { "Read latest announcements" }.into(),
+                                relaxes_global_rule: false,
+                                current_status: "not_in_allowlist".into(),
+                            },
+                        ];
+                        app.mcp_ui.access_draft_choices = req_chats
+                            .iter()
+                            .map(|c| (c.chat_id.clone(), true, c.requested_level))
+                            .collect();
+                        app.mcp_ui.active_approval = Some(
+                            crate::mcp::approval::PendingWriteApproval {
+                                request_id: "req_demo_access".into(),
+                                agent_id: "ag_claude".into(),
+                                agent_name: "Claude Desktop".into(),
+                                agent_prefix: "wzmcp_8f3a19c2".into(),
+                                agent_color_index: 0,
+                                account_id: acct,
+                                chat_id: SAMPLES[0].id.to_string(),
+                                chat_title: if is_ar { "3 دردشات مطلوبة" } else { "3 chats requested" }.into(),
+                                preview: crate::mcp::approval::McpWritePreview::AccessRequest {
+                                    summary: Some(if is_ar {
+                                        "يحتاج الوكيل إلى هذه المحادثات لإعداد ملخص الصباح."
+                                    } else {
+                                        "Claude Desktop needs access to these chats to prepare your morning brief."
+                                    }.into()),
+                                    chats: req_chats,
                                 },
                                 created_at: std::time::Instant::now(),
                                 timeout: std::time::Duration::from_secs(60),
@@ -23234,15 +23353,16 @@ mod tests {
         );
         app.chats[0].locked = true;
         render(&mut app, &ctx);
-        let locked = ctx
-            .read_response(destination_id(Destination::Locked))
-            .expect("Locked joins the rail's bottom group")
-            .rect;
+        assert!(
+            ctx.read_response(destination_id(Destination::Locked))
+                .is_none(),
+            "Locked moved into the sidebar Plus quick menu rather than the rail"
+        );
         let settings = ctx
             .read_response(destination_id(Destination::Settings))
             .unwrap()
             .rect;
-        assert!(locked.bottom() <= settings.top());
+        assert!(settings.is_positive());
         let chips: Vec<_> = crate::model::ChatFilter::EVERY
             .into_iter()
             .map(|filter| {
@@ -24357,7 +24477,6 @@ mod tests {
                 Stop::Calls,
                 Stop::Starred,
                 Stop::Archived,
-                Stop::Locked,
                 Stop::Settings,
                 Stop::Profile,
                 Stop::NewChat,
@@ -24474,7 +24593,6 @@ mod tests {
                         Stop::Calls,
                         Stop::Starred,
                         Stop::Archived,
-                        Stop::Locked,
                         Stop::Settings,
                         Stop::Profile,
                         Stop::Sidebar
@@ -27500,7 +27618,6 @@ mod rail_tests {
                         Stop::Calls,
                         Stop::Starred,
                         Stop::Archived,
-                        Stop::Locked,
                         Stop::Settings,
                         Stop::Profile,
                     ];

@@ -1,14 +1,16 @@
-//! Account-scoped MCP archive reads, on-demand media downloads, and approved
-//! write execution on the backend worker thread.
+//! Account-scoped MCP archive reads, on-demand media downloads, Phone Approval
+//! Relay dispatch, and approved write execution on the backend worker thread.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use crate::backend::Event;
+use crate::mcp::config::ChatAccessLevel;
 use crate::mcp::protocol::{serialize_chat, serialize_media, serialize_message};
 use crate::mcp::{McpDownloadMediaRequest, McpReadRequest, McpWriteRequest};
-use crate::model::{ChatId, ChatKind, Content, ReplyTarget};
+use crate::model::{Chat, ChatId, ChatKind, Content, Message, ReplyTarget};
 
 use super::Worker;
 
@@ -32,6 +34,9 @@ impl Worker {
         let result = match request {
             McpReadRequest::ListChats {
                 filter,
+                label_id,
+                include_archived,
+                sort,
                 query,
                 limit,
                 offset,
@@ -40,9 +45,40 @@ impl Worker {
                 read_only_chats,
             } => self.mcp_list_chats(
                 &filter,
+                label_id.as_deref(),
+                include_archived,
+                &sort,
                 query.as_deref(),
                 limit,
                 offset,
+                &blocked_chats,
+                allowed_only.as_ref(),
+                &read_only_chats,
+            ),
+            McpReadRequest::SearchChats {
+                query,
+                include_restricted_metadata,
+                limit,
+                blocked_chats,
+                allowed_only,
+                read_only_chats,
+            } => self.mcp_search_chats(
+                &query,
+                include_restricted_metadata,
+                limit,
+                &blocked_chats,
+                allowed_only.as_ref(),
+                &read_only_chats,
+            ),
+            McpReadRequest::ResolveAccessCandidates {
+                items,
+                global_rules,
+                blocked_chats,
+                allowed_only,
+                read_only_chats,
+            } => self.mcp_resolve_access_candidates(
+                &items,
+                &global_rules,
                 &blocked_chats,
                 allowed_only.as_ref(),
                 &read_only_chats,
@@ -55,8 +91,17 @@ impl Worker {
                 chat_id,
                 limit,
                 before_timestamp,
+                after_timestamp,
+                content_kind,
                 expose_local_path,
-            } => self.mcp_get_messages(&chat_id, limit, before_timestamp, expose_local_path),
+            } => self.mcp_get_messages(
+                &chat_id,
+                limit,
+                before_timestamp,
+                after_timestamp,
+                content_kind.as_deref(),
+                expose_local_path,
+            ),
             McpReadRequest::GetMessage {
                 chat_id,
                 message_id,
@@ -65,6 +110,10 @@ impl Worker {
             McpReadRequest::SearchMessages {
                 query,
                 chat_id,
+                from_timestamp,
+                until_timestamp,
+                sender_id,
+                has_media,
                 limit,
                 blocked_chats,
                 allowed_only,
@@ -72,27 +121,80 @@ impl Worker {
             } => self.mcp_search_messages(
                 &query,
                 chat_id.as_deref(),
+                from_timestamp,
+                until_timestamp,
+                sender_id.as_deref(),
+                has_media,
                 limit,
                 &blocked_chats,
                 allowed_only.as_ref(),
                 expose_local_path,
             ),
             McpReadRequest::ListContacts {
+                scope,
                 query,
                 limit,
                 blocked_chats,
                 allowed_only,
+                read_only_chats,
             } => self.mcp_list_contacts(
+                &scope,
                 query.as_deref(),
                 limit,
                 &blocked_chats,
                 allowed_only.as_ref(),
+                &read_only_chats,
             ),
             McpReadRequest::GetUnreadSummary {
                 limit,
                 blocked_chats,
                 allowed_only,
             } => self.mcp_unread_summary(limit, &blocked_chats, allowed_only.as_ref()),
+            McpReadRequest::ListLabels {
+                blocked_chats,
+                allowed_only,
+            } => self.mcp_list_labels(&blocked_chats, allowed_only.as_ref()),
+            McpReadRequest::ListStarredMessages {
+                chat_id,
+                limit,
+                blocked_chats,
+                allowed_only,
+                expose_local_path,
+            } => self.mcp_list_starred_messages(
+                chat_id.as_deref(),
+                limit,
+                &blocked_chats,
+                allowed_only.as_ref(),
+                expose_local_path,
+            ),
+            McpReadRequest::ListPinnedMessages {
+                chat_id,
+                expose_local_path,
+            } => self.mcp_list_pinned_messages(&chat_id, expose_local_path),
+            McpReadRequest::ListDrafts {
+                limit,
+                blocked_chats,
+                allowed_only,
+            } => self.mcp_list_drafts(limit, &blocked_chats, allowed_only.as_ref()),
+            McpReadRequest::GetChatMediaLinks {
+                chat_id,
+                kind,
+                limit,
+                expose_local_path,
+            } => self.mcp_get_chat_media_links(&chat_id, &kind, limit, expose_local_path),
+            McpReadRequest::GetPollResults {
+                chat_id,
+                message_id,
+            } => self.mcp_get_poll_results(&chat_id, &message_id),
+            McpReadRequest::ListCalls {
+                chat_id,
+                limit,
+                blocked_chats,
+                allowed_only,
+            } => self.mcp_list_calls(chat_id.as_deref(), limit, &blocked_chats, allowed_only.as_ref()),
+            McpReadRequest::GetGroupParticipants { chat_id } => {
+                self.mcp_get_group_participants(&chat_id)
+            }
             McpReadRequest::ResolvePreview {
                 chat_id,
                 reply_to_message_id,
@@ -106,10 +208,60 @@ impl Worker {
         let _ = reply.send(result);
     }
 
+    fn chat_allowed(
+        chat_id: &str,
+        locked: bool,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+    ) -> bool {
+        if locked || blocked_chats.contains(chat_id) {
+            return false;
+        }
+        if let Some(allowed) = allowed_only
+            && !allowed.contains(chat_id)
+        {
+            return false;
+        }
+        true
+    }
+
+    fn access_label_for(
+        chat_id: &str,
+        chat_kind: ChatKind,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+        read_only_chats: &HashSet<ChatId>,
+    ) -> &'static str {
+        if blocked_chats.contains(chat_id) {
+            return "blocked";
+        }
+        if let Some(allowed) = allowed_only
+            && !allowed.contains(chat_id)
+        {
+            return "not_in_allowlist";
+        }
+        if chat_kind == ChatKind::Broadcast || read_only_chats.contains(chat_id) {
+            "read_only"
+        } else {
+            "full"
+        }
+    }
+
+    fn kind_str(kind: ChatKind) -> &'static str {
+        match kind {
+            ChatKind::Direct => "direct",
+            ChatKind::Group => "group",
+            ChatKind::Broadcast => "channel",
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn mcp_list_chats(
         &self,
         filter: &str,
+        label_id: Option<&str>,
+        include_archived: bool,
+        sort: &str,
         query: Option<&str>,
         limit: usize,
         offset: usize,
@@ -131,27 +283,36 @@ impl Worker {
         } else {
             HashSet::new()
         };
-        let needle = query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty());
+        let needle = query
+            .map(|q| q.trim().to_lowercase())
+            .filter(|q| !q.is_empty());
 
-        let filtered: Vec<_> = chats
+        let mut filtered: Vec<Chat> = chats
             .into_iter()
             .filter(|chat| {
-                if chat.locked || blocked_chats.contains(&chat.id) {
+                if !Self::chat_allowed(&chat.id, chat.locked, blocked_chats, allowed_only) {
                     return false;
                 }
-                if let Some(allowed) = allowed_only
-                    && !allowed.contains(&chat.id)
-                {
+                if filter != "archived" && !include_archived && chat.archived {
                     return false;
                 }
                 let kind_match = match filter {
-                    "unread" => chat.unread > 0,
+                    "unread" => chat.unread > 0 || chat.marked_unread,
                     "groups" => chat.kind == ChatKind::Group,
                     "direct" => chat.kind == ChatKind::Direct,
+                    "channels" => chat.kind == ChatKind::Broadcast,
                     "favorites" => favorites.contains(&chat.id),
+                    "archived" => chat.archived,
+                    "pinned" => chat.pinned,
+                    "labeled" => !chat.labels.is_empty(),
                     _ => true,
                 };
                 if !kind_match {
+                    return false;
+                }
+                if let Some(lid) = label_id.filter(|s| !s.trim().is_empty())
+                    && !chat.labels.iter().any(|l| l == lid)
+                {
                     return false;
                 }
                 if let Some(ref q) = needle {
@@ -162,13 +323,34 @@ impl Worker {
             })
             .collect();
 
+        match sort {
+            "name" => filtered.sort_by(|a, b| {
+                a.name
+                    .to_lowercase()
+                    .cmp(&b.name.to_lowercase())
+                    .then_with(|| b.last_activity.cmp(&a.last_activity))
+            }),
+            "unread" => filtered.sort_by(|a, b| {
+                b.unread
+                    .cmp(&a.unread)
+                    .then_with(|| b.last_activity.cmp(&a.last_activity))
+            }),
+            _ => filtered.sort_by(|a, b| {
+                b.pinned
+                    .cmp(&a.pinned)
+                    .then_with(|| b.last_activity.cmp(&a.last_activity))
+            }),
+        }
+
         let total = filtered.len();
         let page: Vec<Value> = filtered
             .into_iter()
             .skip(offset)
             .take(limit)
             .map(|chat| {
-                let access = if read_only_chats.contains(&chat.id) {
+                let access = if chat.kind == ChatKind::Broadcast
+                    || read_only_chats.contains(&chat.id)
+                {
                     "read-only"
                 } else {
                     "full"
@@ -182,6 +364,226 @@ impl Worker {
             "offset": offset,
             "count": page.len(),
             "chats": page,
+        }))
+    }
+
+    fn mcp_search_chats(
+        &self,
+        query: &str,
+        include_restricted_metadata: bool,
+        limit: usize,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+        read_only_chats: &HashSet<ChatId>,
+    ) -> Result<Value, String> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Err("Query cannot be empty".to_string());
+        }
+        let chats = self
+            .archive
+            .chats()
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let contacts = self.archive.contacts().unwrap_or_default();
+        let contact_names: HashMap<String, String> = contacts
+            .into_iter()
+            .filter_map(|c| c.display_name().map(|n| (c.id.clone(), n.to_string())))
+            .collect();
+
+        let mut results: Vec<Value> = Vec::new();
+        for chat in chats {
+            // Locked chats are strictly invisible even in discovery mode.
+            if chat.locked {
+                continue;
+            }
+            let alt_name = contact_names.get(&chat.id).map(String::as_str).unwrap_or("");
+            let matched = chat.name.to_lowercase().contains(&needle)
+                || chat.id.to_lowercase().contains(&needle)
+                || alt_name.to_lowercase().contains(&needle);
+            if !matched {
+                continue;
+            }
+            let is_allowed = Self::chat_allowed(&chat.id, false, blocked_chats, allowed_only);
+            if is_allowed {
+                let access = if chat.kind == ChatKind::Broadcast
+                    || read_only_chats.contains(&chat.id)
+                {
+                    "read-only"
+                } else {
+                    "full"
+                };
+                let mut val = serialize_chat(&chat, access);
+                if let Some(obj) = val.as_object_mut() {
+                    obj.insert("restricted".to_string(), json!(false));
+                }
+                results.push(val);
+            } else if include_restricted_metadata {
+                // Return metadata ONLY — never messages, previews, or unread counts.
+                let access_level = Self::access_label_for(
+                    &chat.id,
+                    chat.kind,
+                    blocked_chats,
+                    allowed_only,
+                    read_only_chats,
+                );
+                let title = if !chat.name.is_empty() {
+                    chat.name.clone()
+                } else if !alt_name.is_empty() {
+                    alt_name.to_string()
+                } else {
+                    chat.id.clone()
+                };
+                results.push(json!({
+                    "chat_id": chat.id,
+                    "title": title,
+                    "kind": Self::kind_str(chat.kind),
+                    "access_level": access_level,
+                    "restricted": true,
+                }));
+            }
+            if results.len() >= limit {
+                break;
+            }
+        }
+
+        Ok(json!({
+            "query": query,
+            "count": results.len(),
+            "chats": results,
+        }))
+    }
+
+    fn mcp_resolve_access_candidates(
+        &self,
+        items: &[(Option<ChatId>, Option<String>, ChatAccessLevel, String)],
+        global_rules: &BTreeMap<ChatId, ChatAccessLevel>,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+        read_only_chats: &HashSet<ChatId>,
+    ) -> Result<Value, String> {
+        let chats = self
+            .archive
+            .chats()
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let contacts = self.archive.contacts().unwrap_or_default();
+        let contact_names: HashMap<String, String> = contacts
+            .into_iter()
+            .filter_map(|c| c.display_name().map(|n| (c.id.clone(), n.to_string())))
+            .collect();
+
+        // Only unlocked chats are ever visible to resolution.
+        let unlocked: Vec<&Chat> = chats.iter().filter(|c| !c.locked).collect();
+
+        let mut seen = HashSet::new();
+        let mut resolved = Vec::new();
+        let mut already_allowed = Vec::new();
+        let mut unresolved = Vec::new();
+
+        for (chat_id, query, requested_level, reason) in items {
+            let found: Option<&Chat> = if let Some(cid) = chat_id.as_deref() {
+                unlocked.iter().copied().find(|c| c.id == cid)
+            } else if let Some(q) = query.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                let needle = q.to_lowercase();
+                unlocked
+                    .iter()
+                    .copied()
+                    .find(|c| {
+                        c.id.eq_ignore_ascii_case(q)
+                            || c.name.eq_ignore_ascii_case(q)
+                            || contact_names
+                                .get(&c.id)
+                                .is_some_and(|n| n.eq_ignore_ascii_case(q))
+                    })
+                    .or_else(|| {
+                        unlocked.iter().copied().find(|c| {
+                            c.name.to_lowercase().contains(&needle)
+                                || c.id.to_lowercase().contains(&needle)
+                                || contact_names
+                                    .get(&c.id)
+                                    .is_some_and(|n| n.to_lowercase().contains(&needle))
+                        })
+                    })
+            } else {
+                None
+            };
+
+            let Some(chat) = found else {
+                // Report locked chats identically as "not_found" so lock state never leaks.
+                unresolved.push(json!({
+                    "chat_id": chat_id,
+                    "query": query,
+                    "status": "not_found",
+                }));
+                continue;
+            };
+
+            if !seen.insert(chat.id.clone()) {
+                continue;
+            }
+
+            // Channels are read-only on WhatsApp.
+            let effective_requested = if chat.kind == ChatKind::Broadcast {
+                ChatAccessLevel::ReadOnly
+            } else {
+                *requested_level
+            };
+
+            let current_status = Self::access_label_for(
+                &chat.id,
+                chat.kind,
+                blocked_chats,
+                allowed_only,
+                read_only_chats,
+            );
+
+            let already_satisfied = matches!(
+                (current_status, effective_requested),
+                ("full", _) | ("read_only", ChatAccessLevel::ReadOnly)
+            );
+
+            let title = if !chat.name.is_empty() {
+                chat.name.clone()
+            } else {
+                contact_names
+                    .get(&chat.id)
+                    .cloned()
+                    .unwrap_or_else(|| chat.id.clone())
+            };
+
+            if already_satisfied {
+                already_allowed.push(json!({
+                    "chat_id": chat.id,
+                    "chat_title": title,
+                    "access_level": current_status,
+                }));
+                continue;
+            }
+
+            let global = global_rules
+                .get(&chat.id)
+                .copied()
+                .unwrap_or(ChatAccessLevel::Full);
+            let relaxes_global_rule = matches!(
+                (global, effective_requested),
+                (ChatAccessLevel::Blocked, _)
+                    | (ChatAccessLevel::ReadOnly, ChatAccessLevel::Full)
+            );
+
+            resolved.push(json!({
+                "chat_id": chat.id,
+                "chat_title": title,
+                "chat_kind": Self::kind_str(chat.kind),
+                "requested_level": effective_requested,
+                "reason": reason,
+                "relaxes_global_rule": relaxes_global_rule,
+                "current_status": current_status,
+            }));
+        }
+
+        Ok(json!({
+            "resolved": resolved,
+            "already_allowed": already_allowed,
+            "unresolved": unresolved,
         }))
     }
 
@@ -202,8 +604,26 @@ impl Worker {
             "participants": chat.participants,
             "is_admin": chat.admin,
             "left_group": chat.left,
+            "labels": chat.labels,
+            "is_community": chat.is_community,
+            "community_parent": chat.community_parent,
+            "community_name": chat.community_name,
             "disappearing_timer_secs": chat.disappearing_timer(),
         }))
+    }
+
+    fn content_kind_matches(content: &Content, wanted: &str) -> bool {
+        match wanted {
+            "text" => matches!(content, Content::Text { .. } | Content::Interactive { .. }),
+            "image" => matches!(content, Content::Image { .. }),
+            "video" => matches!(content, Content::Video { .. }),
+            "audio" => matches!(content, Content::Audio { .. }),
+            "document" => matches!(content, Content::Document { .. }),
+            "sticker" => matches!(content, Content::Sticker { .. } | Content::StickerPack { .. }),
+            "poll" => matches!(content, Content::Poll { .. }),
+            "location" => matches!(content, Content::Location { .. }),
+            _ => true,
+        }
     }
 
     fn mcp_get_messages(
@@ -211,21 +631,49 @@ impl Worker {
         chat_id: &str,
         limit: usize,
         before_timestamp: Option<i64>,
+        after_timestamp: Option<i64>,
+        content_kind: Option<&str>,
         expose_local_path: bool,
     ) -> Result<Value, String> {
         let before = before_timestamp.map(|ts| (ts, ""));
+        let fetch_limit = if after_timestamp.is_some() || content_kind.is_some() {
+            limit.saturating_mul(4).min(400)
+        } else {
+            limit
+        };
         let messages = self
             .archive
-            .messages(chat_id, before, limit)
+            .messages(chat_id, before, fetch_limit)
             .map_err(|e| format!("Archive error: {e}"))?;
-        let items: Vec<Value> = messages
+        let filtered: Vec<&Message> = messages
+            .iter()
+            .filter(|m| {
+                if let Some(after) = after_timestamp
+                    && m.timestamp < after
+                {
+                    return false;
+                }
+                if let Some(kind) = content_kind
+                    && !Self::content_kind_matches(&m.content, kind)
+                {
+                    return false;
+                }
+                true
+            })
+            .collect();
+        let trimmed: Vec<&Message> = if filtered.len() > limit {
+            filtered[filtered.len() - limit..].to_vec()
+        } else {
+            filtered
+        };
+        let items: Vec<Value> = trimmed
             .iter()
             .map(|m| {
                 let dl = self.is_media_downloading(chat_id, &m.id, None);
                 serialize_message(m, dl, expose_local_path)
             })
             .collect();
-        let oldest_timestamp = messages.first().map(|m| m.timestamp);
+        let oldest_timestamp = trimmed.first().map(|m| m.timestamp);
         Ok(json!({
             "chat_id": chat_id,
             "count": items.len(),
@@ -253,10 +701,15 @@ impl Worker {
         }))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn mcp_search_messages(
         &self,
         query: &str,
         chat_id: Option<&str>,
+        from_timestamp: Option<i64>,
+        until_timestamp: Option<i64>,
+        sender_id: Option<&str>,
+        has_media: Option<bool>,
         limit: usize,
         blocked_chats: &HashSet<ChatId>,
         allowed_only: Option<&HashSet<ChatId>>,
@@ -271,27 +724,75 @@ impl Worker {
             .map(|c| c.id)
             .collect();
 
-        let raw_hits = if let Some(cid) = chat_id {
-            if locked_chats.contains(cid) || blocked_chats.contains(cid) {
+        let extra_filters = from_timestamp.is_some()
+            || until_timestamp.is_some()
+            || sender_id.is_some()
+            || has_media.is_some();
+        let per_chat_cap = if extra_filters {
+            limit.saturating_mul(4).min(300)
+        } else {
+            limit
+        };
+
+        let raw_hits: Vec<Message> = if let Some(cid) = chat_id {
+            if !Self::chat_allowed(cid, locked_chats.contains(cid), blocked_chats, allowed_only) {
                 return Err("Access to this chat is blocked".to_string());
             }
             self.archive
-                .search_chat_messages(cid, query, None, None, limit)
+                .search_chat_messages(cid, query, None, None, per_chat_cap)
                 .map_err(|e| format!("Archive error: {e}"))?
+        } else if let Some(allowed) = allowed_only {
+            // Query strictly inside each allowed chat so hits from disallowed chats
+            // can never crowd out allowed results.
+            let mut merged = Vec::new();
+            for cid in allowed {
+                if locked_chats.contains(cid) || blocked_chats.contains(cid) {
+                    continue;
+                }
+                if let Ok(hits) = self
+                    .archive
+                    .search_chat_messages(cid, query, None, None, per_chat_cap)
+                {
+                    merged.extend(hits);
+                }
+            }
+            merged.sort_by_key(|a| std::cmp::Reverse(a.timestamp));
+            merged
         } else {
+            let cap = limit.saturating_mul(8).max(200);
             self.archive
-                .search_messages(query, limit.saturating_mul(3).max(50))
+                .search_messages(query, cap)
                 .map_err(|e| format!("Archive error: {e}"))?
         };
 
         let items: Vec<Value> = raw_hits
             .into_iter()
             .filter(|m| {
-                if locked_chats.contains(&m.chat) || blocked_chats.contains(&m.chat) {
+                if !Self::chat_allowed(
+                    &m.chat,
+                    locked_chats.contains(&m.chat),
+                    blocked_chats,
+                    allowed_only,
+                ) {
                     return false;
                 }
-                if let Some(allowed) = allowed_only
-                    && !allowed.contains(&m.chat)
+                if let Some(from_ts) = from_timestamp
+                    && m.timestamp < from_ts
+                {
+                    return false;
+                }
+                if let Some(until_ts) = until_timestamp
+                    && m.timestamp > until_ts
+                {
+                    return false;
+                }
+                if let Some(sender) = sender_id
+                    && m.sender != sender
+                {
+                    return false;
+                }
+                if let Some(want_media) = has_media
+                    && m.content.media().is_some() != want_media
                 {
                     return false;
                 }
@@ -313,54 +814,109 @@ impl Worker {
 
     fn mcp_list_contacts(
         &self,
+        scope: &str,
         query: Option<&str>,
         limit: usize,
         blocked_chats: &HashSet<ChatId>,
         allowed_only: Option<&HashSet<ChatId>>,
+        read_only_chats: &HashSet<ChatId>,
     ) -> Result<Value, String> {
-        let locked_chats: HashSet<ChatId> = self
-            .archive
-            .chats()
-            .unwrap_or_default()
-            .into_iter()
+        let chats = self.archive.chats().unwrap_or_default();
+        let locked_chats: HashSet<ChatId> = chats
+            .iter()
             .filter(|c| c.locked)
-            .map(|c| c.id)
+            .map(|c| c.id.clone())
             .collect();
+        let direct_chats: HashMap<ChatId, &Chat> = chats
+            .iter()
+            .filter(|c| !c.locked && c.kind == ChatKind::Direct)
+            .map(|c| (c.id.clone(), c))
+            .collect();
+
         let contacts = self
             .archive
             .contacts()
             .map_err(|e| format!("Archive error: {e}"))?;
-        let needle = query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty());
+        let needle = query
+            .map(|q| q.trim().to_lowercase())
+            .filter(|q| !q.is_empty());
 
-        let items: Vec<Value> = contacts
-            .into_iter()
-            .filter(|c| {
-                if locked_chats.contains(&c.id) || blocked_chats.contains(&c.id) {
-                    return false;
-                }
-                if let Some(allowed) = allowed_only
-                    && !allowed.contains(&c.id)
-                {
-                    return false;
-                }
-                if let Some(ref q) = needle {
-                    let display = c.display_name().unwrap_or("").to_lowercase();
-                    return display.contains(q) || c.id.to_lowercase().contains(q);
-                }
-                true
-            })
-            .take(limit)
-            .map(|c| {
+        type ContactMergeEntry = (Option<String>, Option<String>, Option<String>, bool, i64);
+        let mut merged: BTreeMap<ChatId, ContactMergeEntry> = BTreeMap::new();
+        for c in contacts {
+            if locked_chats.contains(&c.id) {
+                continue;
+            }
+            let chat_info = direct_chats.get(&c.id).copied();
+            let activity = chat_info.map_or(0, |ch| ch.last_activity);
+            merged.insert(
+                c.id.clone(),
+                (
+                    c.display_name().map(String::from),
+                    c.full_name,
+                    c.push_name,
+                    chat_info.is_some(),
+                    activity,
+                ),
+            );
+        }
+        // Include direct chats that may not have a saved contact row yet.
+        for (cid, chat) in &direct_chats {
+            merged.entry(cid.clone()).or_insert_with(|| {
+                (
+                    (!chat.name.is_empty()).then(|| chat.name.clone()),
+                    None,
+                    None,
+                    true,
+                    chat.last_activity,
+                )
+            });
+        }
+
+        let mut rows: Vec<(i64, String, Value)> = Vec::new();
+        for (jid, (display_name, full_name, push_name, has_chat, activity)) in merged {
+            let access = Self::access_label_for(
+                &jid,
+                ChatKind::Direct,
+                blocked_chats,
+                allowed_only,
+                read_only_chats,
+            );
+            if scope == "allowed" && (access == "blocked" || access == "not_in_allowlist") {
+                continue;
+            }
+            let shown_name = display_name
+                .as_deref()
+                .or(full_name.as_deref())
+                .or(push_name.as_deref())
+                .unwrap_or(&jid);
+            if let Some(ref q) = needle
+                && !shown_name.to_lowercase().contains(q)
+                && !jid.to_lowercase().contains(q)
+            {
+                continue;
+            }
+            rows.push((
+                activity,
+                shown_name.to_lowercase(),
                 json!({
-                    "jid": c.id,
-                    "display_name": c.display_name(),
-                    "full_name": c.full_name,
-                    "push_name": c.push_name,
-                })
-            })
-            .collect();
+                    "jid": jid,
+                    "display_name": display_name,
+                    "full_name": full_name,
+                    "push_name": push_name,
+                    "has_chat": has_chat,
+                    "access_level": access,
+                }),
+            ));
+        }
+
+        rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let total = rows.len();
+        let items: Vec<Value> = rows.into_iter().take(limit).map(|(_, _, v)| v).collect();
 
         Ok(json!({
+            "scope": scope,
+            "total": total,
             "count": items.len(),
             "contacts": items,
         }))
@@ -379,10 +935,8 @@ impl Worker {
         let unread_chats: Vec<_> = chats
             .into_iter()
             .filter(|c| {
-                !c.locked
-                    && c.unread > 0
-                    && !blocked_chats.contains(&c.id)
-                    && allowed_only.is_none_or(|a| a.contains(&c.id))
+                c.unread > 0
+                    && Self::chat_allowed(&c.id, c.locked, blocked_chats, allowed_only)
             })
             .collect();
         let total_unread_messages: u32 = unread_chats.iter().map(|c| c.unread).sum();
@@ -404,6 +958,423 @@ impl Worker {
             "total_unread_messages": total_unread_messages,
             "total_unread_chats": total_unread_chats,
             "chats": items,
+        }))
+    }
+
+    fn mcp_list_labels(
+        &self,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+    ) -> Result<Value, String> {
+        let labels = self
+            .archive
+            .labels()
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let chats = self.archive.chats().unwrap_or_default();
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for chat in chats {
+            if !Self::chat_allowed(&chat.id, chat.locked, blocked_chats, allowed_only) {
+                continue;
+            }
+            for lid in chat.labels {
+                *counts.entry(lid).or_insert(0) += 1;
+            }
+        }
+        let items: Vec<Value> = labels
+            .into_iter()
+            .map(|l| {
+                let chat_count = counts.get(&l.id).copied().unwrap_or(0);
+                json!({
+                    "label_id": l.id,
+                    "name": l.name,
+                    "color_hex": l.color_hex,
+                    "chat_count": chat_count,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "count": items.len(),
+            "labels": items,
+        }))
+    }
+
+    fn mcp_list_starred_messages(
+        &self,
+        chat_id: Option<&str>,
+        limit: usize,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+        expose_local_path: bool,
+    ) -> Result<Value, String> {
+        let locked_chats: HashSet<ChatId> = self
+            .archive
+            .chats()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.locked)
+            .map(|c| c.id)
+            .collect();
+        if let Some(cid) = chat_id
+            && !Self::chat_allowed(cid, locked_chats.contains(cid), blocked_chats, allowed_only)
+        {
+            return Err("Access to this chat is blocked".to_string());
+        }
+        let starred = self
+            .archive
+            .starred(limit.saturating_mul(6).max(200))
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let items: Vec<Value> = starred
+            .into_iter()
+            .filter(|s| {
+                if let Some(cid) = chat_id
+                    && s.message.chat != cid
+                {
+                    return false;
+                }
+                Self::chat_allowed(
+                    &s.message.chat,
+                    locked_chats.contains(&s.message.chat),
+                    blocked_chats,
+                    allowed_only,
+                )
+            })
+            .take(limit)
+            .map(|s| {
+                let dl = self.is_media_downloading(&s.message.chat, &s.message.id, None);
+                let mut val = serialize_message(&s.message, dl, expose_local_path);
+                if let Some(obj) = val.as_object_mut() {
+                    obj.insert("starred_at".to_string(), json!(s.starred_at));
+                }
+                val
+            })
+            .collect();
+        Ok(json!({
+            "count": items.len(),
+            "messages": items,
+        }))
+    }
+
+    fn mcp_list_pinned_messages(
+        &self,
+        chat_id: &str,
+        expose_local_path: bool,
+    ) -> Result<Value, String> {
+        let now = crate::util::now();
+        let pins = self
+            .archive
+            .chat_pins(chat_id, now)
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let items: Vec<Value> = pins
+            .into_iter()
+            .map(|p| {
+                let message = self
+                    .archive
+                    .message(&p.chat, &p.id)
+                    .ok()
+                    .flatten()
+                    .map(|m| {
+                        let dl = self.is_media_downloading(&m.chat, &m.id, None);
+                        serialize_message(&m, dl, expose_local_path)
+                    });
+                json!({
+                    "message_id": p.id,
+                    "chat_id": p.chat,
+                    "pinned_at": p.pinned_at,
+                    "expires_at": p.expires_at,
+                    "text": p.text,
+                    "from_me": p.from_me,
+                    "sent_at": p.sent_at,
+                    "message": message,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "chat_id": chat_id,
+            "count": items.len(),
+            "pinned_messages": items,
+        }))
+    }
+
+    fn mcp_list_drafts(
+        &self,
+        limit: usize,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+    ) -> Result<Value, String> {
+        let chats = self.archive.chats().unwrap_or_default();
+        let chat_map: HashMap<ChatId, Chat> = chats.into_iter().map(|c| (c.id.clone(), c)).collect();
+        let drafts = self
+            .archive
+            .drafts()
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let items: Vec<Value> = drafts
+            .into_iter()
+            .filter(|(cid, text)| {
+                !text.trim().is_empty()
+                    && Self::chat_allowed(
+                        cid,
+                        chat_map.get(cid).is_some_and(|c| c.locked),
+                        blocked_chats,
+                        allowed_only,
+                    )
+            })
+            .take(limit)
+            .map(|(cid, text)| {
+                let title = chat_map
+                    .get(&cid)
+                    .map(|c| c.name.clone())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| cid.clone());
+                json!({
+                    "chat_id": cid,
+                    "chat_title": title,
+                    "text": text,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "count": items.len(),
+            "drafts": items,
+        }))
+    }
+
+    fn mcp_get_chat_media_links(
+        &self,
+        chat_id: &str,
+        kind: &str,
+        limit: usize,
+        expose_local_path: bool,
+    ) -> Result<Value, String> {
+        let rows = self
+            .archive
+            .media_docs_links(chat_id, limit.saturating_mul(4).max(120))
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let mut media_items = Vec::new();
+        let mut doc_items = Vec::new();
+        let mut link_items = Vec::new();
+
+        for m in rows {
+            match &m.content {
+                Content::Image { .. } | Content::Video { .. } => {
+                    if (kind == "all" || kind == "media") && media_items.len() < limit {
+                        let dl = self.is_media_downloading(chat_id, &m.id, None);
+                        media_items.push(serialize_message(&m, dl, expose_local_path));
+                    }
+                }
+                Content::Document { .. } => {
+                    if (kind == "all" || kind == "docs") && doc_items.len() < limit {
+                        let dl = self.is_media_downloading(chat_id, &m.id, None);
+                        doc_items.push(serialize_message(&m, dl, expose_local_path));
+                    }
+                }
+                Content::Text { text, preview }
+                    if (kind == "all" || kind == "links") && link_items.len() < limit =>
+                {
+                    let urls: Vec<String> = text
+                        .split_whitespace()
+                        .filter(|w| {
+                            w.starts_with("http://")
+                                || w.starts_with("https://")
+                                || w.starts_with("www.")
+                        })
+                        .map(|w| w.trim_end_matches(&[',', '.', ')', ']', ';'][..]).to_string())
+                        .collect();
+                    if !urls.is_empty() || preview.is_some() {
+                        link_items.push(json!({
+                            "message_id": m.id,
+                            "timestamp": m.timestamp,
+                            "sender": m.sender,
+                            "urls": urls,
+                            "preview_url": preview.as_ref().map(|p| &p.url),
+                            "preview_title": preview.as_ref().and_then(|p| p.title.as_ref()),
+                        }));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        Ok(json!({
+            "chat_id": chat_id,
+            "kind": kind,
+            "media": media_items,
+            "docs": doc_items,
+            "links": link_items,
+        }))
+    }
+
+    fn mcp_get_poll_results(&self, chat_id: &str, message_id: &str) -> Result<Value, String> {
+        let Some(msg) = self
+            .archive
+            .message(chat_id, message_id)
+            .map_err(|e| format!("Archive error: {e}"))?
+        else {
+            return Err(format!("Message not found: {message_id}"));
+        };
+        let Content::Poll {
+            question,
+            options,
+            state,
+        } = msg.content
+        else {
+            return Err("Specified message is not a poll".to_string());
+        };
+        let votes = self
+            .archive
+            .poll_votes(chat_id, message_id)
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let mut counts = vec![0usize; options.len()];
+        let mut voters_per_opt: Vec<Vec<String>> = vec![Vec::new(); options.len()];
+        let mut total_voters = 0usize;
+        for v in votes {
+            if let Some(choices) = v.choices {
+                if !choices.is_empty() {
+                    total_voters += 1;
+                }
+                for idx in choices {
+                    if idx < options.len() {
+                        counts[idx] += 1;
+                        voters_per_opt[idx].push(v.voter.clone());
+                    }
+                }
+            }
+        }
+        let option_rows: Vec<Value> = options
+            .into_iter()
+            .enumerate()
+            .map(|(idx, text)| {
+                json!({
+                    "index": idx,
+                    "text": text,
+                    "votes": counts[idx],
+                    "voters": voters_per_opt[idx],
+                })
+            })
+            .collect();
+        Ok(json!({
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "question": question,
+            "selectable_limit": state.selectable,
+            "total_voters": total_voters,
+            "options": option_rows,
+        }))
+    }
+
+    fn mcp_list_calls(
+        &self,
+        chat_id: Option<&str>,
+        limit: usize,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+    ) -> Result<Value, String> {
+        let locked_chats: HashSet<ChatId> = self
+            .archive
+            .chats()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.locked)
+            .map(|c| c.id)
+            .collect();
+        if let Some(cid) = chat_id
+            && !Self::chat_allowed(cid, locked_chats.contains(cid), blocked_chats, allowed_only)
+        {
+            return Err("Access to this chat is blocked".to_string());
+        }
+        let calls = self
+            .archive
+            .call_log(limit.saturating_mul(4).max(100))
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let items: Vec<Value> = calls
+            .into_iter()
+            .filter(|m| {
+                if let Some(cid) = chat_id
+                    && m.chat != cid
+                {
+                    return false;
+                }
+                Self::chat_allowed(
+                    &m.chat,
+                    locked_chats.contains(&m.chat),
+                    blocked_chats,
+                    allowed_only,
+                )
+            })
+            .take(limit)
+            .map(|m| serialize_message(&m, false, false))
+            .collect();
+        Ok(json!({
+            "count": items.len(),
+            "calls": items,
+        }))
+    }
+
+    fn mcp_get_group_participants(&self, chat_id: &str) -> Result<Value, String> {
+        let Some(chat) = self
+            .archive
+            .chat(chat_id)
+            .map_err(|e| format!("Archive error: {e}"))?
+        else {
+            return Err(format!("Chat not found: {chat_id}"));
+        };
+        if chat.locked {
+            return Err("This chat is locked and inaccessible to agents".to_string());
+        }
+        if !chat.is_group() {
+            return Err("Chat is not a group".to_string());
+        }
+        let contacts: HashMap<String, String> = self
+            .archive
+            .contacts()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|c| c.display_name().map(|n| (c.id.clone(), n.to_string())))
+            .collect();
+        let super_admins: HashSet<&str> = chat
+            .group_settings
+            .as_ref()
+            .map(|gs| gs.super_admins.iter().map(String::as_str).collect())
+            .unwrap_or_default();
+        let admins: HashSet<&str> = chat
+            .group_settings
+            .as_ref()
+            .map(|gs| gs.admins.iter().map(String::as_str).collect())
+            .unwrap_or_default();
+
+        let mut rows: Vec<(u8, String, Value)> = chat
+            .participants
+            .iter()
+            .map(|jid| {
+                let (rank, role) = if super_admins.contains(jid.as_str()) {
+                    (0u8, "owner")
+                } else if admins.contains(jid.as_str()) {
+                    (1u8, "admin")
+                } else {
+                    (2u8, "member")
+                };
+                let name = contacts
+                    .get(jid)
+                    .cloned()
+                    .unwrap_or_else(|| jid.clone());
+                (
+                    rank,
+                    name.to_lowercase(),
+                    json!({
+                        "jid": jid,
+                        "name": name,
+                        "role": role,
+                    }),
+                )
+            })
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let participants: Vec<Value> = rows.into_iter().map(|(_, _, v)| v).collect();
+
+        Ok(json!({
+            "chat_id": chat_id,
+            "chat_title": chat.name,
+            "count": participants.len(),
+            "participants": participants,
         }))
     }
 
@@ -472,7 +1443,6 @@ impl Worker {
             }
         };
 
-        // Check whether this message actually holds downloadable media (or carousel card).
         let existing_media = match (&msg.content, request.card_index) {
             (Content::Interactive { card: Some(card), .. }, Some(idx)) => {
                 card.carousel.get(idx).and_then(|c| c.image.as_ref())
@@ -488,7 +1458,6 @@ impl Worker {
             return;
         };
 
-        // Already downloaded on disk? Return immediately!
         if let Some(ref path) = media.path
             && path.exists()
         {
@@ -533,11 +1502,7 @@ impl Worker {
         }
     }
 
-    fn build_media_download_result(
-        &self,
-        msg: &crate::model::Message,
-        card_index: Option<usize>,
-    ) -> Value {
+    fn build_media_download_result(&self, msg: &Message, card_index: Option<usize>) -> Value {
         if let Some(idx) = card_index
             && let Content::Interactive { card: Some(c), .. } = &msg.content
             && let Some(item) = c.carousel.get(idx)
@@ -569,12 +1534,30 @@ impl Worker {
         })
     }
 
-    /// Executes an approved write command via the standard WhatsApp send/react paths.
+    /// Executes an approved write command via the standard WhatsApp send/react/draft paths.
     pub(super) fn handle_mcp_write(
         &mut self,
         request: McpWriteRequest,
         reply: oneshot::Sender<Result<Value, String>>,
     ) {
+        if let McpWriteRequest::SaveDraft { chat_id, text } = request {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                let _ = reply.send(Err("Draft text cannot be empty".to_string()));
+                return;
+            }
+            if let Err(err) = self.archive.set_draft(&chat_id, trimmed, crate::util::now()) {
+                let _ = reply.send(Err(format!("Archive error: {err}")));
+                return;
+            }
+            self.emit(Event::Drafts(self.archive.drafts().unwrap_or_default()));
+            let _ = reply.send(Ok(json!({
+                "status": "saved_as_draft",
+                "chat_id": chat_id,
+                "text": trimmed,
+            })));
+            return;
+        }
         if self.connected_client().is_none() {
             let _ = reply.send(Err("WhatZap Desktop is not connected to WhatsApp".to_string()));
             return;
@@ -599,10 +1582,11 @@ impl Worker {
                     return;
                 }
                 let quoting = reply_to_message_id.clone().map(ReplyTarget::from);
-                self.send_text(chat_id.clone(), text, quoting, Vec::new(), None);
+                let msg_id = self.send_text(chat_id.clone(), text, quoting, Vec::new(), None);
                 let _ = reply.send(Ok(json!({
                     "status": "queued_for_send",
                     "chat_id": chat_id,
+                    "message_id": msg_id,
                     "reply_to_message_id": reply_to_message_id,
                 })));
             }
@@ -630,6 +1614,52 @@ impl Worker {
                     "message_id": message_id,
                     "emoji": emoji,
                 })));
+            }
+            McpWriteRequest::SaveDraft { .. } => unreachable!(),
+        }
+    }
+
+    /// Sends a Phone Approval Relay card or confirmation message to the configured
+    /// self-chat (when `chat_id` is `None`) or dedicated group, returning `(chat_id, msg_id)`.
+    pub(super) fn handle_mcp_send_relay(
+        &mut self,
+        chat_id: Option<ChatId>,
+        text: String,
+        reply_to_message_id: Option<String>,
+        reply: oneshot::Sender<Result<(ChatId, String), String>>,
+    ) {
+        if self.connected_client().is_none() {
+            let _ = reply.send(Err("Account is not connected to WhatsApp".to_string()));
+            return;
+        }
+        let target_chat = match chat_id {
+            Some(cid) if !cid.trim().is_empty() => cid,
+            _ => {
+                let me = self.me();
+                if me.is_empty() {
+                    let _ = reply.send(Err(
+                        "Self-chat JID is not known yet; connect to WhatsApp first".to_string(),
+                    ));
+                    return;
+                }
+                me
+            }
+        };
+        let quoting = reply_to_message_id
+            .filter(|mid| {
+                self.archive
+                    .message(&target_chat, mid)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            })
+            .map(ReplyTarget::from);
+        match self.send_text(target_chat.clone(), text, quoting, Vec::new(), None) {
+            Some(msg_id) => {
+                let _ = reply.send(Ok((target_chat, msg_id)));
+            }
+            None => {
+                let _ = reply.send(Err("Failed to dispatch Phone Relay message".to_string()));
             }
         }
     }

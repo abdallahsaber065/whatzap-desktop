@@ -9,12 +9,13 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+use crate::mcp::config::ChatAccessLevel;
 use crate::model::{AccountId, ChatId};
 
-/// User or timeout decision on the single active write-confirmation popup.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// User or timeout decision on the single active write/access confirmation popup.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApprovalDecision {
-    /// Reject this write call permanently.
+    /// Reject this call permanently.
     Deny,
     /// Approve only this single write call.
     AllowOnce,
@@ -25,13 +26,15 @@ pub enum ApprovalDecision {
     AllowAlwaysForAgent,
     /// Save this message into the chat's WhatsApp draft composer instead of sending.
     SaveAsDraft,
+    /// Grant the user-selected subset of chats (with chosen levels) for a bulk `request_chat_access` call.
+    GrantChats(Vec<(ChatId, ChatAccessLevel)>),
     /// Defer into the persistent Review Queue (e.g., user clicked "Review later").
     MoveToQueue,
     /// Countdown expired while the user was away — move into the Review Queue.
     TimedOutToQueue,
 }
 
-/// Why a write request landed in the Review Queue.
+/// Why a request landed in the Review Queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QueueReason {
@@ -69,7 +72,34 @@ pub struct QuotedPreview {
     pub summary: String,
 }
 
-/// Concrete mutating action awaiting user confirmation or queued for review.
+/// One chat requested by an agent in a bulk `request_chat_access` call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessChatItem {
+    pub chat_id: ChatId,
+    pub chat_title: String,
+    /// `"direct"`, `"group"`, or `"channel"`.
+    pub chat_kind: String,
+    pub requested_level: ChatAccessLevel,
+    #[serde(default)]
+    pub reason: String,
+    /// True when granting this chat also relaxes a global block/read-only rule.
+    #[serde(default)]
+    pub relaxes_global_rule: bool,
+    /// Current effective access status before granting (e.g. `"blocked"`, `"not_in_allowlist"`).
+    #[serde(default)]
+    pub current_status: String,
+}
+
+/// Persistent correlation linking a queued item to its forwarded Phone Approval Relay message.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneRelayRef {
+    pub account_id: AccountId,
+    pub chat_id: ChatId,
+    pub message_id: String,
+    pub sent_at: i64,
+}
+
+/// Concrete mutating or access-elevation action awaiting user confirmation or queued for review.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum McpWritePreview {
@@ -84,6 +114,11 @@ pub enum McpWritePreview {
         #[serde(default)]
         target_summary: Option<String>,
     },
+    AccessRequest {
+        #[serde(default)]
+        summary: Option<String>,
+        chats: Vec<AccessChatItem>,
+    },
 }
 
 impl McpWritePreview {
@@ -91,11 +126,16 @@ impl McpWritePreview {
         match self {
             Self::SendMessage { .. } => "send_message",
             Self::SendReaction { .. } => "send_reaction",
+            Self::AccessRequest { .. } => "request_chat_access",
         }
     }
 
     pub const fn is_message(&self) -> bool {
         matches!(self, Self::SendMessage { .. })
+    }
+
+    pub const fn is_access_request(&self) -> bool {
+        matches!(self, Self::AccessRequest { .. })
     }
 
     /// Short preview for notifications and audit logs.
@@ -116,11 +156,22 @@ impl McpWritePreview {
                     format!("React {emoji}")
                 }
             }
+            Self::AccessRequest { summary, chats } => {
+                if let Some(text) = summary.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    let mut preview: String = text.chars().take(90).collect();
+                    if text.chars().count() > 90 {
+                        preview.push('…');
+                    }
+                    format!("Access to {} chat(s): {preview}", chats.len())
+                } else {
+                    format!("Requesting access to {} chat(s)", chats.len())
+                }
+            }
         }
     }
 }
 
-/// One live pending write call displayed in the custom WhatsApp-themed popup.
+/// One live pending write/access call displayed in the custom WhatsApp-themed popup.
 pub struct PendingWriteApproval {
     pub request_id: String,
     pub agent_id: String,
@@ -173,7 +224,7 @@ impl Drop for PendingWriteApproval {
 }
 
 /// One persisted item waiting in the Review Queue for the user to send, save
-/// as a WhatsApp draft, or dismiss later.
+/// as a WhatsApp draft, grant access, or dismiss later.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueuedWriteItem {
     pub id: String,
@@ -187,6 +238,8 @@ pub struct QueuedWriteItem {
     pub preview: McpWritePreview,
     pub reason: QueueReason,
     pub queued_at: i64,
+    #[serde(default)]
+    pub phone_relay: Option<PhoneRelayRef>,
 }
 
 /// Loads the encrypted Review Queue from disk, returning empty when absent.
@@ -258,6 +311,7 @@ mod tests {
             },
             reason: QueueReason::PopupTimedOut,
             queued_at: 1_765_065_000,
+            phone_relay: None,
         }];
         save_review_queue(&path, &items).unwrap();
         let on_disk = fs::read_to_string(&path).unwrap();

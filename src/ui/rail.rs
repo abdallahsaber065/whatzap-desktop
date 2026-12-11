@@ -223,7 +223,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         let bottom: Vec<Destination> = [
             Destination::Starred,
             Destination::Archived,
-            Destination::Locked,
             Destination::Settings,
         ]
         .into_iter()
@@ -306,7 +305,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                     });
                 }
 
-                // Clean single Plus Quick Tools popover (replaces 4-5 stacked rail buttons).
+                // Clean single Plus Quick Tools popover (replaces stacked rail buttons,
+                // including Locked chats).
                 ui.add_space(GAP);
                 plus_quick_menu_button(app, ui, &palette);
 
@@ -353,12 +353,13 @@ fn show_list_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
 }
 
 /// Single compact rail button that opens a clean popover containing the
-/// WhatZap Desktop quick toggles (Ghost Mode, Privacy Blur, DND, Sticker Maker,
-/// and Plus Settings) without crowding the navigation rail.
+/// WhatZap Desktop quick toggles (Ghost Mode, Privacy Blur, DND, Locked Chats,
+/// Sticker Maker, and Plus Settings) without crowding the navigation rail.
 fn plus_quick_menu_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     let any_active = app.settings.gb.ghost_mode
         || app.settings.gb.privacy_blur_mode
-        || app.settings.gb.dnd_mode;
+        || app.settings.gb.dnd_mode
+        || app.locked_folder_open();
     let (cell, _) = ui.allocate_exact_size(vec2(ui.available_width(), PLATE), Sense::hover());
     let plate = Rect::from_center_size(cell.center(), Vec2::splat(PLATE));
     let id = egui::Id::unique("rail-plus-tools-btn");
@@ -403,6 +404,15 @@ fn plus_quick_menu_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     } else {
         crate::i18n::gettext(app.locale, "Do Not Disturb: Off")
     };
+    let locked_count = app.locked_count();
+    let locked_open = app.locked_folder_open();
+    let show_locked = locked_count > 0 || locked_open;
+    let locked_label = if locked_open {
+        crate::i18n::gettext(app.locale, "Close locked chats").into_owned()
+    } else {
+        crate::i18n::gettext(app.locale, "Locked chats ({count})")
+            .replace("{count}", &locked_count.to_string())
+    };
     let sticker_label = crate::i18n::gettext(app.locale, "Sticker maker");
     let settings_label = crate::i18n::gettext(app.locale, "All Plus settings…");
     let menu_w = widgets::menu_width(
@@ -411,42 +421,65 @@ fn plus_quick_menu_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             ghost_label.as_ref(),
             blur_label.as_ref(),
             dnd_label.as_ref(),
+            locked_label.as_str(),
             sticker_label.as_ref(),
             settings_label.as_ref(),
         ],
         true,
     )
-    .clamp(215.0, 285.0);
+    .clamp(215.0, 295.0);
     egui::Popup::menu(&response)
         .align(egui::RectAlign::RIGHT_END)
         .width(menu_w)
         .frame(widgets::menu_frame(palette))
         .show(|ui| {
             ui.set_max_width(menu_w);
-            if widgets::menu_item(ui, palette, Some(Icon::ShieldOff), ghost_label.as_ref()) {
-                app.actions.push(Action::GbToggleGhostMode);
-                ui.close();
-            }
-            if widgets::menu_item(ui, palette, Some(Icon::EyeOff), blur_label.as_ref()) {
-                app.actions.push(Action::GbTogglePrivacyBlur);
-                ui.close();
-            }
-            if widgets::menu_item(ui, palette, Some(Icon::BellOff), dnd_label.as_ref()) {
-                app.actions.push(Action::GbToggleDnd);
-                ui.close();
-            }
-            widgets::menu_separator(ui, palette);
-            if widgets::menu_item(ui, palette, Some(Icon::Sticker), sticker_label.as_ref()) {
-                app.actions.push(Action::OpenStickerMaker);
-                ui.close();
-            }
-            if widgets::menu_item(ui, palette, Some(Icon::Settings), settings_label.as_ref()) {
-                app.actions.push(Action::SelectSettingsTab(
-                    crate::model::SettingsTab::PlusTools,
-                ));
-                app.actions.push(Action::Open(Page::Settings));
-                ui.close();
-            }
+            widgets::scrollable_menu_body(ui, "rail-plus-menu-scroll", |ui| {
+                if widgets::menu_item(ui, palette, Some(Icon::ShieldOff), ghost_label.as_ref()) {
+                    app.actions.push(Action::GbToggleGhostMode);
+                    ui.close();
+                }
+                if widgets::menu_item(ui, palette, Some(Icon::EyeOff), blur_label.as_ref()) {
+                    app.actions.push(Action::GbTogglePrivacyBlur);
+                    ui.close();
+                }
+                if widgets::menu_item(ui, palette, Some(Icon::BellOff), dnd_label.as_ref()) {
+                    app.actions.push(Action::GbToggleDnd);
+                    ui.close();
+                }
+                if show_locked {
+                    widgets::menu_separator(ui, palette);
+                    if widgets::menu_item(
+                        ui,
+                        palette,
+                        Some(if locked_open {
+                            Icon::LockOpen
+                        } else {
+                            Icon::Lock
+                        }),
+                        &locked_label,
+                    ) {
+                        if locked_open {
+                            app.actions.push(Action::CloseLockedFolder);
+                        } else {
+                            app.actions.extend(Destination::Locked.actions(app));
+                        }
+                        ui.close();
+                    }
+                }
+                widgets::menu_separator(ui, palette);
+                if widgets::menu_item(ui, palette, Some(Icon::Sticker), sticker_label.as_ref()) {
+                    app.actions.push(Action::OpenStickerMaker);
+                    ui.close();
+                }
+                if widgets::menu_item(ui, palette, Some(Icon::Settings), settings_label.as_ref()) {
+                    app.actions.push(Action::SelectSettingsTab(
+                        crate::model::SettingsTab::PlusTools,
+                    ));
+                    app.actions.push(Action::Open(Page::Settings));
+                    ui.close();
+                }
+            });
         });
 }
 

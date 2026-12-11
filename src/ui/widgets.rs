@@ -527,7 +527,7 @@ pub fn dialog_scroll_height(ui: &Ui) -> f32 {
         .max(100.0)
 }
 
-/// Minimum width needed for menu labels.
+/// Minimum width needed for menu labels, clamped safely inside the viewport.
 pub fn menu_width(ui: &Ui, labels: &[&str], icons: bool) -> f32 {
     let widest = labels
         .iter()
@@ -540,7 +540,26 @@ pub fn menu_width(ui: &Ui, labels: &[&str], icons: bool) -> f32 {
         .fold(0.0, f32::max);
     // Text padding, then `menu_frame`'s margin and its 1-point stroke on each
     // side: without the stroke the widest label lost its last letters.
-    widest + if icons { 26.0 } else { 0.0 } + 20.0 + MENU_FRAME_EXTRA
+    let raw = widest + if icons { 26.0 } else { 0.0 } + 20.0 + MENU_FRAME_EXTRA;
+    let max_fit = (ui.ctx().content_rect().width() - 24.0).max(160.0);
+    raw.min(max_fit)
+}
+
+/// Wraps tall popup menu contents in a vertical scroll area capped to the
+/// visible window height so menus never clip off the bottom edge.
+pub fn scrollable_menu_body(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    add_contents: impl FnOnce(&mut Ui),
+) {
+    let max_h = (ui.ctx().content_rect().height() - 32.0).max(180.0);
+    egui::ScrollArea::vertical()
+        .id_salt(id_salt)
+        .max_height(max_h)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            add_contents(ui);
+        });
 }
 
 /// What `menu_frame` adds to a menu's width: its 6-point margin and its

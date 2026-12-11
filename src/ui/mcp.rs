@@ -9,7 +9,7 @@ use egui::{
 };
 
 use crate::app::App;
-use crate::app::mcp::{McpChatListFilter, McpSnippetMode};
+use crate::app::mcp::{McpChatKindFilter, McpChatListFilter, McpSnippetMode};
 use crate::i18n::{Locale, gettext};
 use crate::mcp::audit::{AuditDecisionFilter, AuditSource};
 use crate::mcp::config::{
@@ -18,7 +18,7 @@ use crate::mcp::config::{
 };
 use crate::mcp::webhooks::{unix_now, validate_webhook_url_syntax};
 use crate::mcp::{McpManager, McpServerStatus};
-use crate::model::{Action, McpSubTab};
+use crate::model::{Action, ChatKind, McpSubTab};
 use crate::theme::{self, Icon, Palette};
 
 use super::mcp_approval::{AGENT_AVATAR_COLORS, paint_monogram_circle, pill_badge};
@@ -102,6 +102,59 @@ pub fn access_level_pills(
                     let resp =
                         seg_pill_btn(ui, label.as_ref(), bg, fg, palette.surface_hover, active);
                     if resp.clicked() && !active {
+                        picked = Some(level);
+                    }
+                }
+            });
+        });
+    picked
+}
+
+/// 2-way segmented pill control (`Read-only` | `Blocked`) for WhatsApp Channels.
+fn channel_access_level_pills(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    locale: Locale,
+    current: ChatAccessLevel,
+) -> Option<ChatAccessLevel> {
+    let effective = if current == ChatAccessLevel::Full {
+        ChatAccessLevel::ReadOnly
+    } else {
+        current
+    };
+    let mut picked = None;
+    let rtl_parent = ui.layout().main_dir() == egui::Direction::RightToLeft;
+    let levels = if rtl_parent {
+        [ChatAccessLevel::Blocked, ChatAccessLevel::ReadOnly]
+    } else {
+        [ChatAccessLevel::ReadOnly, ChatAccessLevel::Blocked]
+    };
+    Frame::new()
+        .fill(palette.panel)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(CornerRadius::same(99))
+        .inner_margin(Margin::same(2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for level in levels {
+                    let active = effective == level;
+                    let (bg, fg) = if active {
+                        match level {
+                            ChatAccessLevel::ReadOnly => {
+                                (palette.warning, Color32::from_rgb(20, 20, 20))
+                            }
+                            ChatAccessLevel::Blocked => (palette.danger, Color32::WHITE),
+                            ChatAccessLevel::Full => (palette.accent, palette.on_accent),
+                        }
+                    } else {
+                        (Color32::TRANSPARENT, palette.secondary)
+                    };
+                    let label = gettext(locale, level.label());
+                    if seg_pill_btn(ui, label.as_ref(), bg, fg, palette.surface_hover, active)
+                        .clicked()
+                        && !active
+                    {
                         picked = Some(level);
                     }
                 }
@@ -234,10 +287,11 @@ fn status_hero_card(
                     .mcp_ui
                     .copied_feedback_until
                     .is_some_and(|t| t > Instant::now());
+                let copied_text = gettext(locale, "Copied endpoint!");
                 let ep_btn = mini_pill_button(
                     ui,
                     if copied {
-                        "Copied endpoint!"
+                        copied_text.as_ref()
                     } else {
                         &endpoint
                     },
@@ -452,6 +506,300 @@ fn show_server_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
             });
         });
     });
+
+    ui.add_space(12.0);
+
+    // Phone Approval Relay card
+    let mut relay = config.phone_relay.clone();
+    let mut relay_changed = false;
+    card_frame(&palette).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let relay_hdr_w = ui.available_width();
+        ui.horizontal(|ui| {
+            theme::icon(ui, Icon::MessageCircle, 16.0, palette.accent);
+            ui.vertical(|ui| {
+                ui.set_max_width((relay_hdr_w - 84.0).max(160.0));
+                theme::text(
+                    ui,
+                    gettext(locale, "Phone Approval Relay"),
+                    theme::semibold(14.5),
+                    palette.text,
+                );
+                theme::paragraph(
+                    ui,
+                    gettext(
+                        locale,
+                        "Forward queued MCP approvals to WhatsApp so you can approve, edit, or save drafts from your phone.",
+                    ),
+                    theme::regular(11.5),
+                    palette.secondary,
+                );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if whatsapp_toggle(ui, &palette, relay.enabled).clicked() {
+                    relay.enabled = !relay.enabled;
+                    relay_changed = true;
+                }
+            });
+        });
+
+        if relay.enabled {
+            row_divider(ui, &palette);
+
+            if app.accounts.len() > 1 {
+                ui.horizontal_wrapped(|ui| {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Relay account:"),
+                        theme::medium(12.5),
+                        palette.text,
+                    );
+                    for acct in &app.accounts {
+                        let acct_name = acct
+                            .me_name
+                            .clone()
+                            .or_else(|| acct.me.clone())
+                            .unwrap_or_else(|| format!("Account {}", acct.id.as_str()));
+                        let selected = relay.account_id == acct.id;
+                        if seg_pill_btn(
+                            ui,
+                            &acct_name,
+                            if selected { palette.accent } else { palette.panel },
+                            if selected {
+                                palette.on_accent
+                            } else {
+                                palette.secondary
+                            },
+                            palette.surface_hover,
+                            selected,
+                        )
+                        .clicked()
+                            && !selected
+                        {
+                            relay.account_id = acct.id.clone();
+                            relay.chat_id = None;
+                            relay_changed = true;
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+            }
+
+            let target_acct = app
+                .accounts
+                .iter()
+                .find(|a| a.id == relay.account_id)
+                .unwrap_or_else(|| app.account());
+            let current_target_label = match relay.chat_id.as_deref() {
+                None => gettext(locale, "Self-chat (Message Yourself)").into_owned(),
+                Some(cid) => target_acct
+                    .chats
+                    .iter()
+                    .find(|c| c.id == cid)
+                    .map(|c| c.name.clone())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| cid.to_string()),
+            };
+            let relay_chat_rows: Vec<(String, String, bool, i64)> = target_acct
+                .chats
+                .iter()
+                .filter(|c| !c.locked && c.kind != ChatKind::Broadcast)
+                .map(|c| (c.id.clone(), c.name.clone(), c.is_group(), c.last_activity))
+                .collect();
+
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Relay destination"),
+                        theme::medium(13.0),
+                        palette.text,
+                    );
+                    theme::text(
+                        ui,
+                        gettext(
+                            locale,
+                            "Current: {target}",
+                        )
+                        .replace("{target}", &current_target_label),
+                        theme::regular(11.5),
+                        palette.accent,
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let is_self = relay.chat_id.is_none();
+                    if seg_pill_btn(
+                        ui,
+                        gettext(locale, "Self-chat (Message Yourself)").as_ref(),
+                        if is_self { palette.accent } else { palette.panel },
+                        if is_self {
+                            palette.on_accent
+                        } else {
+                            palette.secondary
+                        },
+                        palette.surface_hover,
+                        is_self,
+                    )
+                    .clicked()
+                        && !is_self
+                    {
+                        relay.chat_id = None;
+                        relay_changed = true;
+                    }
+                });
+            });
+
+            ui.add_space(6.0);
+
+            // Searchable picker of groups/chats for dedicated relay group.
+            let relay_hint = theme::hint_text(
+                ui,
+                gettext(locale, "Pick a group or chat for relay…").as_ref(),
+                theme::regular(12.5),
+                palette.dim,
+            );
+            ui.add(
+                TextEdit::singleline(&mut app.mcp_ui.relay_chat_search)
+                    .desired_width(ui.available_width())
+                    .hint_text(relay_hint),
+            );
+            let relay_q = app.mcp_ui.relay_chat_search.trim().to_lowercase();
+            let mut relay_candidates: Vec<_> = relay_chat_rows
+                .into_iter()
+                .filter(|(id, name, _, _)| {
+                    relay_q.is_empty()
+                        || name.to_lowercase().contains(&relay_q)
+                        || id.to_lowercase().contains(&relay_q)
+                })
+                .collect();
+            relay_candidates.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.3.cmp(&a.3)));
+            if !relay_candidates.is_empty() {
+                ui.add_space(6.0);
+                Frame::new()
+                    .fill(palette.panel)
+                    .stroke(Stroke::new(1.0, palette.outline))
+                    .corner_radius(CornerRadius::same(theme::RADIUS))
+                    .inner_margin(Margin::same(6))
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("mcp-phone-relay-chats")
+                            .max_height(110.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                    for (cid, cname, is_group, _) in relay_candidates.into_iter().take(24) {
+                                        let active = relay.chat_id.as_deref() == Some(cid.as_str());
+                                        let title = if is_group {
+                                            format!("{cname} ({})", gettext(locale, "Group"))
+                                        } else {
+                                            cname
+                                        };
+                                        if seg_pill_btn(
+                                            ui,
+                                            &title,
+                                            if active { palette.accent } else { palette.surface },
+                                            if active { palette.on_accent } else { palette.text },
+                                            palette.surface_hover,
+                                            active,
+                                        )
+                                        .clicked()
+                                        {
+                                            relay.chat_id = Some(cid);
+                                            relay_changed = true;
+                                        }
+                                    }
+                                });
+                            });
+                    });
+            }
+
+            row_divider(ui, &palette);
+
+            ui.horizontal_wrapped(|ui| {
+                theme::text(
+                    ui,
+                    gettext(locale, "Forward triggers:"),
+                    theme::medium(12.5),
+                    palette.text,
+                );
+                for (label, flag) in [
+                    (gettext(locale, "Timed out"), &mut relay.relay_on_timeout),
+                    (gettext(locale, "Popup busy"), &mut relay.relay_on_busy),
+                    (gettext(locale, "Deferred"), &mut relay.relay_on_defer),
+                ] {
+                    let active = *flag;
+                    if seg_pill_btn(
+                        ui,
+                        label.as_ref(),
+                        if active {
+                            palette.accent.gamma_multiply(0.22)
+                        } else {
+                            palette.panel
+                        },
+                        if active { palette.accent } else { palette.secondary },
+                        palette.surface_hover,
+                        active,
+                    )
+                    .clicked()
+                    {
+                        *flag = !*flag;
+                        relay_changed = true;
+                    }
+                }
+            });
+
+            ui.add_space(8.0);
+
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Allow reply-to-edit from phone"),
+                        theme::medium(13.0),
+                        palette.text,
+                    );
+                    theme::text(
+                        ui,
+                        gettext(
+                            locale,
+                            "Replying to a relay card with new text edits and sends it immediately.",
+                        ),
+                        theme::regular(11.5),
+                        palette.secondary,
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if whatsapp_toggle(ui, &palette, relay.allow_reply_edit).clicked() {
+                        relay.allow_reply_edit = !relay.allow_reply_edit;
+                        relay_changed = true;
+                    }
+                });
+            });
+
+            ui.add_space(8.0);
+            Frame::new()
+                .fill(palette.panel)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(theme::RADIUS))
+                .inner_margin(Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    theme::paragraph(
+                        ui,
+                        gettext(
+                            locale,
+                            "Phone controls: React 👍 / ❤️ / ✅ to approve · 📝 / 💾 to save draft · ❌ / 👎 to dismiss · Reply with new text to edit & send, or /draft, /send, /cancel.",
+                        ),
+                        theme::regular(11.5),
+                        palette.secondary,
+                    );
+                });
+        }
+    });
+    if relay_changed {
+        app.actions.push(Action::McpSetPhoneRelay(relay));
+    }
 
     ui.add_space(12.0);
 
@@ -728,7 +1076,6 @@ fn show_agents_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
 fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
     let palette = app.palette;
     let locale = app.locale;
-    let active_account_id = app.account().id.clone();
 
     card_frame(&palette).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -779,7 +1126,7 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
 
         ui.add_space(10.0);
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let chat_hint = theme::hint_text(
                 ui,
                 gettext(locale, "Filter chats…").as_ref(),
@@ -788,7 +1135,7 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
             );
             ui.add(
                 TextEdit::singleline(&mut app.mcp_ui.chat_search)
-                    .desired_width(220.0)
+                    .desired_width(210.0)
                     .hint_text(chat_hint),
             );
             ui.add_space(6.0);
@@ -812,6 +1159,36 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 }
             }
         });
+
+        ui.add_space(8.0);
+
+        ui.horizontal_wrapped(|ui| {
+            theme::text(
+                ui,
+                gettext(locale, "Type:"),
+                theme::medium(12.0),
+                palette.secondary,
+            );
+            for kind_flt in McpChatKindFilter::ALL {
+                let active = app.mcp_ui.chat_kind_filter == kind_flt;
+                if seg_pill_btn(
+                    ui,
+                    gettext(locale, kind_flt.label()).as_ref(),
+                    if active {
+                        palette.accent.gamma_multiply(0.22)
+                    } else {
+                        palette.panel
+                    },
+                    if active { palette.accent } else { palette.secondary },
+                    palette.surface_hover,
+                    active,
+                )
+                .clicked()
+                {
+                    app.mcp_ui.chat_kind_filter = kind_flt;
+                }
+            }
+        });
     });
 
     ui.add_space(10.0);
@@ -823,157 +1200,441 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
         .as_deref()
         .and_then(|id| config.agent(id));
 
-    let chats: Vec<_> = app
-        .chats
+    // Resolve chats from the selected agent's account (or active account in Global scope).
+    let target_account_id = scope_agent
+        .map(|a| a.account_id.clone())
+        .unwrap_or_else(|| app.account().id.clone());
+    let target_account = app
+        .accounts
         .iter()
-        .map(|c| (c.id.clone(), c.name.clone(), c.locked, c.is_group()))
-        .collect();
+        .find(|a| a.id == target_account_id)
+        .unwrap_or_else(|| app.account());
 
-    let mut shown = 0usize;
-    card_frame(&palette).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        for (chat_id, chat_name, is_locked, is_group) in chats {
-            if !needle.is_empty()
-                && !chat_name.to_lowercase().contains(&needle)
-                && !chat_id.to_lowercase().contains(&needle)
-            {
-                continue;
-            }
-            let current_level = if is_locked {
-                ChatAccessLevel::Blocked
-            } else if let Some(agent) = scope_agent {
-                agent
-                    .chat_overrides
-                    .get(&chat_id)
-                    .copied()
-                    .unwrap_or_else(|| config.global_chat_level(&active_account_id, &chat_id))
-            } else {
-                config.global_chat_level(&active_account_id, &chat_id)
+    struct AccessRow {
+        id: String,
+        name: String,
+        kind: ChatKind,
+        is_community: bool,
+        locked: bool,
+        last_activity: i64,
+        level: ChatAccessLevel,
+    }
+
+    let mut chats_and_groups: Vec<AccessRow> = Vec::new();
+    let mut channels: Vec<AccessRow> = Vec::new();
+    let mut locked_chats: Vec<AccessRow> = Vec::new();
+
+    for c in &target_account.chats {
+        if !needle.is_empty()
+            && !c.name.to_lowercase().contains(&needle)
+            && !c.id.to_lowercase().contains(&needle)
+        {
+            continue;
+        }
+        let level = if c.locked {
+            ChatAccessLevel::Blocked
+        } else if let Some(agent) = scope_agent {
+            agent
+                .chat_overrides
+                .get(&c.id)
+                .copied()
+                .unwrap_or_else(|| config.global_chat_level(&target_account_id, &c.id))
+        } else {
+            config.global_chat_level(&target_account_id, &c.id)
+        };
+
+        let filter_ok = match app.mcp_ui.chat_filter {
+            McpChatListFilter::All => true,
+            McpChatListFilter::Restricted => level != ChatAccessLevel::Full,
+            McpChatListFilter::ReadOnly => level == ChatAccessLevel::ReadOnly,
+            McpChatListFilter::Blocked => level == ChatAccessLevel::Blocked,
+        };
+        if !filter_ok {
+            continue;
+        }
+
+        let row = AccessRow {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            kind: c.kind,
+            is_community: c.is_community,
+            locked: c.locked,
+            last_activity: c.last_activity,
+            level,
+        };
+
+        if row.locked {
+            locked_chats.push(row);
+        } else if row.kind == ChatKind::Broadcast {
+            channels.push(row);
+        } else {
+            let kind_ok = match app.mcp_ui.chat_kind_filter {
+                McpChatKindFilter::All => true,
+                McpChatKindFilter::Direct => row.kind == ChatKind::Direct,
+                McpChatKindFilter::Groups => row.kind == ChatKind::Group,
             };
-
-            let filter_ok = match app.mcp_ui.chat_filter {
-                McpChatListFilter::All => true,
-                McpChatListFilter::Restricted => current_level != ChatAccessLevel::Full,
-                McpChatListFilter::ReadOnly => current_level == ChatAccessLevel::ReadOnly,
-                McpChatListFilter::Blocked => current_level == ChatAccessLevel::Blocked,
-            };
-            if !filter_ok {
-                continue;
-            }
-
-            if shown > 0 {
-                row_divider(ui, &palette);
-            }
-            shown += 1;
-
-            ui.horizontal(|ui| {
-                paint_monogram_circle(
-                    ui,
-                    &chat_name,
-                    if is_group { palette.accent } else { palette.secondary },
-                    28.0,
-                );
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        theme::text(ui, &chat_name, theme::medium(13.5), palette.text);
-                        if is_group {
-                            pill_badge(ui, &gettext(locale, "Group"), palette.panel, palette.dim);
-                        }
-                    });
-                    if let Some(agent) = scope_agent
-                        && agent.auto_approved_chats.contains(&chat_id)
-                    {
-                        ui.horizontal(|ui| {
-                            theme::text(
-                                ui,
-                                gettext(locale, "Auto-approved writes for this agent"),
-                                theme::regular(11.0),
-                                palette.warning,
-                            );
-                            if mini_pill_button(
-                                ui,
-                                &gettext(locale, "Revoke"),
-                                None,
-                                palette.panel,
-                                palette.surface_hover,
-                                palette.danger,
-                            )
-                            .clicked()
-                            {
-                                app.actions.push(Action::McpClearAgentChatAutoApprove {
-                                    agent_id: agent.id.clone(),
-                                    chat_id: chat_id.clone(),
-                                });
-                            }
-                        });
-                    }
-                });
-
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if let Some(new_level) =
-                        access_level_pills(ui, &palette, locale, current_level, is_locked)
-                    {
-                        if let Some(agent) = scope_agent {
-                            app.actions.push(Action::McpSetAgentChatRule {
-                                agent_id: agent.id.clone(),
-                                chat_id: chat_id.clone(),
-                                level: new_level,
-                            });
-                        } else {
-                            app.actions.push(Action::McpSetGlobalChatRule {
-                                account_id: active_account_id.clone(),
-                                chat_id: chat_id.clone(),
-                                level: new_level,
-                            });
-                        }
-                    }
-
-                    if let Some(agent) = scope_agent
-                        && agent.chat_scope == ChatScopeMode::AllowlistOnly
-                        && !is_locked
-                    {
-                        let in_list = agent.allowed_chats.contains(&chat_id);
-                        if seg_pill_btn(
-                            ui,
-                            if in_list { "In allowlist" } else { "+ Allow" },
-                            if in_list {
-                                palette.accent.gamma_multiply(0.2)
-                            } else {
-                                palette.panel
-                            },
-                            if in_list {
-                                palette.accent
-                            } else {
-                                palette.secondary
-                            },
-                            palette.surface_hover,
-                            in_list,
-                        )
-                        .clicked()
-                        {
-                            app.actions.push(Action::McpToggleAgentAllowlistChat {
-                                agent_id: agent.id.clone(),
-                                chat_id: chat_id.clone(),
-                                allowed: !in_list,
-                            });
-                        }
-                    }
-                });
-            });
-
-            if shown >= 80 {
-                break;
+            if kind_ok {
+                chats_and_groups.push(row);
             }
         }
-        if shown == 0 {
+    }
+
+    // Sort Chats & Groups and Channels strictly by recent activity descending (name tie-breaker).
+    let by_activity = |a: &AccessRow, b: &AccessRow| {
+        b.last_activity
+            .cmp(&a.last_activity)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    };
+    chats_and_groups.sort_by(by_activity);
+    channels.sort_by(by_activity);
+    locked_chats.sort_by(by_activity);
+
+    // 1. Chats & Groups card
+    let total_cg = chats_and_groups.len();
+    let shown_cg = total_cg.min(app.mcp_ui.chat_list_limit);
+    card_frame(&palette).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            theme::icon(ui, Icon::MessageCircle, 15.0, palette.accent);
             theme::text(
                 ui,
-                gettext(locale, "No chats match the current filter."),
+                gettext(locale, "Chats & Groups"),
+                theme::semibold(14.5),
+                palette.text,
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                stat_chip(
+                    ui,
+                    &palette,
+                    &gettext(locale, "Showing {shown} of {total}")
+                        .replace("{shown}", &shown_cg.to_string())
+                        .replace("{total}", &total_cg.to_string()),
+                );
+            });
+        });
+        ui.add_space(8.0);
+
+        if total_cg == 0 {
+            theme::text(
+                ui,
+                gettext(locale, "No chats or groups match the current filter."),
                 theme::regular(13.0),
                 palette.secondary,
             );
+        } else {
+            for (idx, row) in chats_and_groups.iter().take(shown_cg).enumerate() {
+                if idx > 0 {
+                    row_divider(ui, &palette);
+                }
+                let is_group = row.kind == ChatKind::Group;
+                ui.horizontal(|ui| {
+                    paint_monogram_circle(
+                        ui,
+                        &row.name,
+                        if is_group { palette.accent } else { palette.secondary },
+                        28.0,
+                    );
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            theme::text(ui, &row.name, theme::medium(13.5), palette.text);
+                            if row.is_community {
+                                pill_badge(
+                                    ui,
+                                    &gettext(locale, "Community"),
+                                    palette.accent.gamma_multiply(0.16),
+                                    palette.accent,
+                                );
+                            } else if is_group {
+                                pill_badge(ui, &gettext(locale, "Group"), palette.panel, palette.dim);
+                            }
+                        });
+                        if let Some(agent) = scope_agent
+                            && agent.auto_approved_chats.contains(&row.id)
+                        {
+                            ui.horizontal(|ui| {
+                                theme::text(
+                                    ui,
+                                    gettext(locale, "Auto-approved writes for this agent"),
+                                    theme::regular(11.0),
+                                    palette.warning,
+                                );
+                                if mini_pill_button(
+                                    ui,
+                                    &gettext(locale, "Revoke"),
+                                    None,
+                                    palette.panel,
+                                    palette.surface_hover,
+                                    palette.danger,
+                                )
+                                .clicked()
+                                {
+                                    app.actions.push(Action::McpClearAgentChatAutoApprove {
+                                        agent_id: agent.id.clone(),
+                                        chat_id: row.id.clone(),
+                                    });
+                                }
+                            });
+                        }
+                    });
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if let Some(new_level) =
+                            access_level_pills(ui, &palette, locale, row.level, false)
+                        {
+                            if let Some(agent) = scope_agent {
+                                app.actions.push(Action::McpSetAgentChatRule {
+                                    agent_id: agent.id.clone(),
+                                    chat_id: row.id.clone(),
+                                    level: new_level,
+                                });
+                            } else {
+                                app.actions.push(Action::McpSetGlobalChatRule {
+                                    account_id: target_account_id.clone(),
+                                    chat_id: row.id.clone(),
+                                    level: new_level,
+                                });
+                            }
+                        }
+
+                        if let Some(agent) = scope_agent
+                            && agent.chat_scope == ChatScopeMode::AllowlistOnly
+                        {
+                            let in_list = agent.allowed_chats.contains(&row.id);
+                            let allow_lbl = if in_list {
+                                gettext(locale, "In allowlist")
+                            } else {
+                                gettext(locale, "+ Allow")
+                            };
+                            if seg_pill_btn(
+                                ui,
+                                allow_lbl.as_ref(),
+                                if in_list {
+                                    palette.accent.gamma_multiply(0.2)
+                                } else {
+                                    palette.panel
+                                },
+                                if in_list {
+                                    palette.accent
+                                } else {
+                                    palette.secondary
+                                },
+                                palette.surface_hover,
+                                in_list,
+                            )
+                            .clicked()
+                            {
+                                app.actions.push(Action::McpToggleAgentAllowlistChat {
+                                    agent_id: agent.id.clone(),
+                                    chat_id: row.id.clone(),
+                                    allowed: !in_list,
+                                });
+                            }
+                        }
+                    });
+                });
+            }
+
+            if total_cg > shown_cg {
+                ui.add_space(10.0);
+                ui.centered_and_justified(|ui| {
+                    if mini_pill_button(
+                        ui,
+                        &gettext(locale, "Show more ({remaining} remaining)")
+                            .replace("{remaining}", &(total_cg - shown_cg).to_string()),
+                        None,
+                        palette.panel,
+                        palette.surface_hover,
+                        palette.accent,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.chat_list_limit += 50;
+                    }
+                });
+            }
         }
     });
+
+    ui.add_space(12.0);
+
+    // 2. Channels separate dedicated card (Read-only | Blocked only)
+    let total_ch = channels.len();
+    let shown_ch = total_ch.min(app.mcp_ui.channel_list_limit);
+    card_frame(&palette).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            theme::icon(ui, Icon::Bell, 15.0, palette.accent);
+            theme::text(
+                ui,
+                gettext(locale, "Channels"),
+                theme::semibold(14.5),
+                palette.text,
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                stat_chip(
+                    ui,
+                    &palette,
+                    &gettext(locale, "Showing {shown} of {total}")
+                        .replace("{shown}", &shown_ch.to_string())
+                        .replace("{total}", &total_ch.to_string()),
+                );
+            });
+        });
+        ui.add_space(8.0);
+
+        if total_ch == 0 {
+            theme::text(
+                ui,
+                gettext(locale, "No channels match the current filter."),
+                theme::regular(13.0),
+                palette.secondary,
+            );
+        } else {
+            for (idx, row) in channels.iter().take(shown_ch).enumerate() {
+                if idx > 0 {
+                    row_divider(ui, &palette);
+                }
+                ui.horizontal(|ui| {
+                    paint_monogram_circle(ui, &row.name, palette.accent, 28.0);
+                    ui.horizontal(|ui| {
+                        theme::text(ui, &row.name, theme::medium(13.5), palette.text);
+                        pill_badge(
+                            ui,
+                            &gettext(locale, "Channel"),
+                            palette.panel,
+                            palette.dim,
+                        );
+                    });
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if let Some(new_level) =
+                            channel_access_level_pills(ui, &palette, locale, row.level)
+                        {
+                            if let Some(agent) = scope_agent {
+                                app.actions.push(Action::McpSetAgentChatRule {
+                                    agent_id: agent.id.clone(),
+                                    chat_id: row.id.clone(),
+                                    level: new_level,
+                                });
+                            } else {
+                                app.actions.push(Action::McpSetGlobalChatRule {
+                                    account_id: target_account_id.clone(),
+                                    chat_id: row.id.clone(),
+                                    level: new_level,
+                                });
+                            }
+                        }
+
+                        if let Some(agent) = scope_agent
+                            && agent.chat_scope == ChatScopeMode::AllowlistOnly
+                        {
+                            let in_list = agent.allowed_chats.contains(&row.id);
+                            let allow_lbl = if in_list {
+                                gettext(locale, "In allowlist")
+                            } else {
+                                gettext(locale, "+ Allow")
+                            };
+                            if seg_pill_btn(
+                                ui,
+                                allow_lbl.as_ref(),
+                                if in_list {
+                                    palette.accent.gamma_multiply(0.2)
+                                } else {
+                                    palette.panel
+                                },
+                                if in_list {
+                                    palette.accent
+                                } else {
+                                    palette.secondary
+                                },
+                                palette.surface_hover,
+                                in_list,
+                            )
+                            .clicked()
+                            {
+                                app.actions.push(Action::McpToggleAgentAllowlistChat {
+                                    agent_id: agent.id.clone(),
+                                    chat_id: row.id.clone(),
+                                    allowed: !in_list,
+                                });
+                            }
+                        }
+                    });
+                });
+            }
+
+            if total_ch > shown_ch {
+                ui.add_space(10.0);
+                ui.centered_and_justified(|ui| {
+                    if mini_pill_button(
+                        ui,
+                        &gettext(locale, "Show more ({remaining} remaining)")
+                            .replace("{remaining}", &(total_ch - shown_ch).to_string()),
+                        None,
+                        palette.panel,
+                        palette.surface_hover,
+                        palette.accent,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.channel_list_limit += 30;
+                    }
+                });
+            }
+        }
+    });
+
+    // 3. Collapsible Locked Chats footer
+    if !locked_chats.is_empty() {
+        ui.add_space(12.0);
+        card_frame(&palette).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                theme::icon(ui, Icon::Lock, 14.0, palette.danger);
+                theme::text(
+                    ui,
+                    gettext(locale, "Locked chats ({count})")
+                        .replace("{count}", &locked_chats.len().to_string()),
+                    theme::medium(13.5),
+                    palette.text,
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let toggle_lbl = if app.mcp_ui.show_locked_chats_footer {
+                        gettext(locale, "Hide")
+                    } else {
+                        gettext(locale, "Show")
+                    };
+                    if mini_pill_button(
+                        ui,
+                        toggle_lbl.as_ref(),
+                        None,
+                        palette.panel,
+                        palette.surface_hover,
+                        palette.secondary,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.show_locked_chats_footer = !app.mcp_ui.show_locked_chats_footer;
+                    }
+                });
+            });
+            if app.mcp_ui.show_locked_chats_footer {
+                ui.add_space(8.0);
+                for (idx, row) in locked_chats.iter().enumerate() {
+                    if idx > 0 {
+                        row_divider(ui, &palette);
+                    }
+                    ui.horizontal(|ui| {
+                        paint_monogram_circle(ui, &row.name, palette.danger, 24.0);
+                        theme::text(ui, &row.name, theme::medium(13.0), palette.text);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            access_level_pills(ui, &palette, locale, row.level, true);
+                        });
+                    });
+                }
+            }
+        });
+    }
 }
 
 fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
@@ -1965,15 +2626,19 @@ fn seg_pill_btn(
     hover: Color32,
     active: bool,
 ) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(
-        label.to_string(),
-        if active {
-            theme::semibold(12.0)
-        } else {
-            theme::medium(12.0)
-        },
-        fg,
-    );
+    let font = if active {
+        theme::semibold(12.0)
+    } else {
+        theme::medium(12.0)
+    };
+    let galley = if label.chars().any(crate::bidi::is_rtl) {
+        crate::bidi::layout_job(
+            ui,
+            egui::text::LayoutJob::simple_singleline(label.to_string(), font, fg),
+        )
+    } else {
+        ui.painter().layout_no_wrap(label.to_string(), font, fg)
+    };
     let size = galley.size() + vec2(18.0, 10.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let bg = if active {
@@ -2003,9 +2668,15 @@ fn mini_pill_button(
     hover: Color32,
     fg: Color32,
 ) -> egui::Response {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), theme::semibold(12.0), fg);
+    let galley = if label.chars().any(crate::bidi::is_rtl) {
+        crate::bidi::layout_job(
+            ui,
+            egui::text::LayoutJob::simple_singleline(label.to_string(), theme::semibold(12.0), fg),
+        )
+    } else {
+        ui.painter()
+            .layout_no_wrap(label.to_string(), theme::semibold(12.0), fg)
+    };
     let icon_pad = if icon.is_some() { 18.0 } else { 0.0 };
     let size = galley.size() + vec2(20.0 + icon_pad, 12.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());

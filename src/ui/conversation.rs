@@ -745,6 +745,11 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                             export_label.as_ref(),
                             leave_label.as_ref(),
                             copy_number_label.as_ref(),
+                            &crate::i18n::gettext(app.locale, "Schedule message…"),
+                            &crate::i18n::gettext(app.locale, "Stop online alert"),
+                            &crate::i18n::gettext(app.locale, "Notify when online"),
+                            &crate::i18n::gettext(app.locale, "Chat wallpaper…"),
+                            &crate::i18n::gettext(app.locale, "Download all media"),
                             &crate::i18n::gettext(app.locale, "Chat privacy…"),
                             &crate::i18n::gettext(app.locale, "Hide media in this chat"),
                             &crate::i18n::gettext(app.locale, "Show media in this chat"),
@@ -764,6 +769,10 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                         .width(width)
                         .frame(widgets::menu_frame(&palette))
                         .show(|ui| {
+                            widgets::scrollable_menu_body(
+                                ui,
+                                ("chat-header-more", &chat.id),
+                                |ui| {
                             if folded {
                                 if widgets::menu_item(
                                     ui,
@@ -970,6 +979,8 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                             {
                                 app.actions.push(Action::CloseChat);
                             }
+                                },
+                            );
                         });
                     // A person's chat calls them and a group's starts a call
                     // in the group; a channel, a broadcast list and the chat
@@ -1954,20 +1965,20 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         &crate::i18n::gettext(app.locale, "Attach"),
                     ))
                     .tab_stop(Stop::Attach);
-                    composer_tools_menu(app, chat, &tools);
+                    composer_tools_menu(app, ui, chat, &tools);
                     // Plus and emoji sit close together, as a pair.
                     ui.add_space(COMPOSER_PAIR_GAP - ui.spacing().item_spacing.x);
                     let smile = last_line(ui, line, |ui| theme::icon_button(
                         ui,
                         Icon::Smile,
                         22.0,
-                        if matches!(app.picker, Some(PickerTab::Emoji | PickerTab::Gifs)) {
+                        if app.picker.is_some() {
                             palette.accent
                         } else {
                             palette.secondary
                         },
                         palette.text,
-                        &crate::i18n::gettext(app.locale, "Emoji and GIFs"),
+                        &crate::i18n::gettext(app.locale, "Emoji, GIFs & Stickers"),
                     )).tab_stop(Stop::Emoji);
                     app.picker_anchor = Some(smile.rect);
                     if smile.clicked() {
@@ -1975,30 +1986,6 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                             app.actions.push(Action::SetComposerTools(false));
                         }
                         app.actions.push(Action::TogglePicker(PickerTab::Emoji));
-                    }
-                    ui.add_space(COMPOSER_PAIR_GAP - ui.spacing().item_spacing.x);
-                    let sticker_btn = last_line(ui, line, |ui| {
-                        theme::icon_button(
-                            ui,
-                            Icon::Sticker,
-                            22.0,
-                            if app.picker == Some(PickerTab::Stickers) {
-                                palette.accent
-                            } else {
-                                palette.secondary
-                            },
-                            palette.text,
-                            &crate::i18n::gettext(app.locale, "Stickers"),
-                        )
-                    });
-                    if app.picker == Some(PickerTab::Stickers) {
-                        app.picker_anchor = Some(sticker_btn.rect);
-                    }
-                    if sticker_btn.clicked() {
-                        if app.composer_tools_open {
-                            app.actions.push(Action::SetComposerTools(false));
-                        }
-                        app.actions.push(Action::TogglePicker(PickerTab::Stickers));
                     }
                     if chat.is_group() && chat.can_send() {
                         ui.add_space(COMPOSER_PAIR_GAP - ui.spacing().item_spacing.x);
@@ -2081,6 +2068,13 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add_space(top);
+                        // Use a non-floating scrollbar with dedicated inner margin so
+                        // multiline scrolling never overlaps RTL Arabic or LTR text.
+                        let scroll_style = &mut ui.style_mut().spacing.scroll;
+                        scroll_style.floating = false;
+                        scroll_style.bar_width = 6.0;
+                        scroll_style.bar_inner_margin = 6.0;
+                        scroll_style.bar_outer_margin = 2.0;
                         // Grow from one to six lines, then scroll. The height
                         // is this frame's draft, measured above, rather than
                         // the scroll area's memory of the last frame.
@@ -2218,7 +2212,25 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     egui::Popup::open_id(ui.ctx(), menu_id);
                                     ui.ctx().data_mut(|data| data.insert_temp(focus_pending_id, true));
                                 }
-                                let mut menu = egui::Popup::context_menu(&response);
+                                let format_labels = [
+                                    crate::i18n::gettext(app.locale, "Bold"),
+                                    crate::i18n::gettext(app.locale, "Italic"),
+                                    crate::i18n::gettext(app.locale, "Strikethrough"),
+                                    crate::i18n::gettext(app.locale, "Monospace"),
+                                ];
+                                let format_width = widgets::menu_width(
+                                    ui,
+                                    &[
+                                        format_labels[0].as_ref(),
+                                        format_labels[1].as_ref(),
+                                        format_labels[2].as_ref(),
+                                        format_labels[3].as_ref(),
+                                    ],
+                                    false,
+                                );
+                                let mut menu = egui::Popup::context_menu(&response)
+                                    .width(format_width)
+                                    .frame(widgets::menu_frame(&palette));
                                 // Keyboard opening has no saved pointer position.
                                 if !response.secondary_clicked() && egui::Popup::position_of_id(ui.ctx(), menu_id).is_none() {
                                     menu = menu.at_position(response.rect.left_bottom());
@@ -2230,10 +2242,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     let selected = range.as_ref().is_some_and(|range| !range.is_empty());
                                     ui.add_enabled_ui(selected, |ui| {
                                         for (format, label) in [
-                                            (ComposerFormat::Bold, crate::i18n::gettext(app.locale, "Bold")),
-                                            (ComposerFormat::Italic, crate::i18n::gettext(app.locale, "Italic")),
-                                            (ComposerFormat::Strikethrough, crate::i18n::gettext(app.locale, "Strikethrough")),
-                                            (ComposerFormat::Monospace, crate::i18n::gettext(app.locale, "Monospace")),
+                                            (ComposerFormat::Bold, format_labels[0].as_ref()),
+                                            (ComposerFormat::Italic, format_labels[1].as_ref()),
+                                            (ComposerFormat::Strikethrough, format_labels[2].as_ref()),
+                                            (ComposerFormat::Monospace, format_labels[3].as_ref()),
                                         ] {
                                             let button = ui.button(label);
                                             if format == ComposerFormat::Bold && ui.is_visible() {
@@ -2562,7 +2574,7 @@ fn composer_pill(palette: &Palette) -> Frame {
 
 /// The plus menu beside the composer: send files, documents or a location,
 /// or create a poll.
-fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
+fn composer_tools_menu(app: &mut App, ui: &egui::Ui, chat: &Chat, plus: &egui::Response) {
     let id = plus.id.with("composer-tools");
     let mut open = app.composer_tools_open;
     let picker_open = app.picker.is_some();
@@ -2574,29 +2586,39 @@ fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
     }
     let mut draw_open = open;
     if draw_open && !picker_open {
+        let send_files = crate::i18n::gettext(app.locale, "Send files");
+        let document = crate::i18n::gettext(app.locale, "Send as document");
+        let send_location = crate::i18n::gettext(app.locale, "Send location");
+        let create_poll = crate::i18n::gettext(app.locale, "Create poll");
+        let width = widgets::menu_width(
+            ui,
+            &[
+                send_files.as_ref(),
+                document.as_ref(),
+                send_location.as_ref(),
+                create_poll.as_ref(),
+            ],
+            true,
+        );
         egui::Popup::menu(plus)
             .id(id)
             .open_bool(&mut draw_open)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
-            .width(190.0)
+            .width(width)
             .frame(widgets::menu_frame(&app.palette))
             .show(|ui| {
-                let send_files = crate::i18n::gettext(app.locale, "Send files");
                 if widgets::menu_item(ui, &app.palette, Some(Icon::Paperclip), &send_files) {
                     app.actions.push(Action::Attach { documents: false });
                 }
                 // Pictures picked here keep their own bytes instead of
                 // becoming compressed photos.
-                let document = crate::i18n::gettext(app.locale, "Send as document");
                 if widgets::menu_item(ui, &app.palette, Some(Icon::FileText), &document) {
                     app.actions.push(Action::Attach { documents: true });
                 }
-                let send_location = crate::i18n::gettext(app.locale, "Send location");
                 if widgets::menu_item(ui, &app.palette, Some(Icon::MapPin), &send_location) {
                     app.actions
                         .push(Action::ShowDialog(Dialog::SendLocation(chat.id.clone())));
                 }
-                let create_poll = crate::i18n::gettext(app.locale, "Create poll");
                 if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
                     app.actions
                         .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
@@ -3046,6 +3068,7 @@ struct View<'a> {
     pub gb_hide_media: bool,
     pub gb_revealed_media: &'a HashSet<(ChatId, String)>,
     pub download_rules: &'a crate::gb::DownloadRules,
+    stickers_saved: &'a [PathBuf],
 }
 
 /// How far `message`'s attachment download has got, once the worker has said.
@@ -3534,6 +3557,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
             .hide_in_chat,
         gb_revealed_media: &app.gb.revealed_hidden_media,
         download_rules: &app.settings.gb.download_rules,
+        stickers_saved: &app.stickers_saved,
     };
     let mut actions = Vec::new();
     let mut anchored = false;
@@ -4358,6 +4382,14 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                             })
                                         });
                                     theme::focus_outline(ui, response.id, check.expand(3.0), 4.0);
+                                    let sel_width = widgets::menu_width(
+                                        ui,
+                                        &[
+                                            &crate::i18n::gettext(view.locale, "Delete for everyone"),
+                                            &crate::i18n::gettext(view.locale, "Delete for me"),
+                                        ],
+                                        true,
+                                    );
                                     let popup = egui::Popup::menu(&pick)
                                         .open_memory(
                                             if pick.secondary_clicked() || keyboard_clicked {
@@ -4366,6 +4398,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                                 None
                                             },
                                         )
+                                        .width(sel_width)
                                         .frame(widgets::menu_frame(&palette));
                                     let popup = if keyboard_clicked {
                                         popup.at_position(row.left_top() + vec2(12.0, 8.0))
@@ -6359,7 +6392,7 @@ fn bubble_frame(
             {
                 theme::text(
                     ui,
-                    "Apagada pelo remetente (preservada)",
+                    crate::i18n::gettext(view.locale, "Deleted by sender (preserved)"),
                     theme::medium(11.0),
                     palette.danger,
                 );
@@ -6670,7 +6703,9 @@ fn bubble_frame(
         popup.at_pointer_fixed()
     };
     let menu = popup.show(|ui| {
-        context_menu(ui, view, menu_target, MenuOrigin::Chat, actions);
+        widgets::scrollable_menu_body(ui, ("msg-ctx-menu", &view.chat.id, &menu_target.id), |ui| {
+            context_menu(ui, view, menu_target, MenuOrigin::Chat, actions);
+        });
     });
     if let Some(menu) = &menu {
         ui.ctx()
@@ -7822,6 +7857,7 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
         gettext(locale, "Delete for everyone"),
         gettext(locale, "Delete for me"),
         gettext(locale, "Add to favorites"),
+        gettext(locale, "Remove from favorites"),
         gettext(locale, "Save sticker (PNG)"),
         gettext(locale, "Save sticker (WebP)"),
         gettext(locale, "Open in system player"),
@@ -7928,6 +7964,7 @@ pub(crate) fn list_menu(
             .hide_in_chat,
         gb_revealed_media: &app.gb.revealed_hidden_media,
         download_rules: &app.settings.gb.download_rules,
+        stickers_saved: &app.stickers_saved,
     };
     context_menu(ui, &view, message, MenuOrigin::List, actions);
 }
@@ -8363,17 +8400,37 @@ fn context_menu(
             }
         }
     }
-    if let Content::Sticker { media, .. } = &message.content
+    if let Content::Sticker { media, audio, .. } = &message.content
         && let Some(path) = &media.path
         && path.extension().is_none_or(|extension| extension != "was")
-        && widgets::menu_item(
+    {
+        if let Some(fav_path) =
+            super::picker::matching_favorite(ui.ctx(), path, view.stickers_saved)
+        {
+            if widgets::menu_item(
+                ui,
+                &palette,
+                Some(Icon::StarOff),
+                &crate::i18n::gettext(view.locale, "Remove from favorites"),
+            ) {
+                actions.push(Action::ForgetSticker(fav_path));
+            }
+        } else if widgets::menu_item(
             ui,
             &palette,
             Some(Icon::Star),
             &crate::i18n::gettext(view.locale, "Add to favorites"),
-        )
-    {
-        actions.push(Action::SaveSticker(path.clone()));
+        ) {
+            if audio.is_some() {
+                actions.push(Action::SaveChatSticker {
+                    path: path.clone(),
+                    chat: view.chat.id.clone(),
+                    message: message.id.clone(),
+                });
+            } else {
+                actions.push(Action::SaveSticker(path.clone()));
+            }
+        }
     }
     if let Content::Audio { media, .. } = &message.content
         && media.path.is_some()
@@ -13754,11 +13811,19 @@ fn recording_strip(app: &mut App, ui: &mut egui::Ui) {
                 let next = all[(pos + 1) % all.len()];
                 app.actions.push(Action::GbSetVoiceEffect(next));
             }
+            let effect_labels: Vec<_> = crate::voice::VoiceEffect::all()
+                .iter()
+                .map(|preset| crate::i18n::gettext(app.locale, preset.label()))
+                .collect();
+            let effect_refs: Vec<&str> = effect_labels.iter().map(|s| s.as_ref()).collect();
+            let effect_width = widgets::menu_width(ui, &effect_refs, true);
             egui::Popup::context_menu(&pill_resp)
+                .width(effect_width)
                 .frame(widgets::menu_frame(&palette))
                 .show(|ui| {
-                    for &preset in crate::voice::VoiceEffect::all() {
-                        let label = crate::i18n::gettext(app.locale, preset.label());
+                    for (&preset, label) in
+                        crate::voice::VoiceEffect::all().iter().zip(&effect_labels)
+                    {
                         if widgets::menu_item(
                             ui,
                             &palette,
@@ -15558,6 +15623,7 @@ END:VCARD"
             gb_hide_media: false,
             gb_revealed_media: &app.gb.revealed_hidden_media,
             download_rules: &app.settings.gb.download_rules,
+            stickers_saved: &app.stickers_saved,
         };
         check(&view);
     }

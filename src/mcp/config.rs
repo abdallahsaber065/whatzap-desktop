@@ -350,6 +350,47 @@ impl WebhookConfig {
     }
 }
 
+/// Configuration for forwarding timed-out or queued MCP approvals to the user's
+/// phone via a self-chat or dedicated WhatsApp group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneRelayConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Account used to send relay messages and listen for `from_me` reactions/replies.
+    #[serde(default = "default_first_account")]
+    pub account_id: AccountId,
+    /// `None` = self-chat ("Message Yourself"); `Some(chat_id)` = chosen group or contact.
+    #[serde(default)]
+    pub chat_id: Option<ChatId>,
+    #[serde(default = "default_true")]
+    pub relay_on_timeout: bool,
+    #[serde(default = "default_true")]
+    pub relay_on_busy: bool,
+    #[serde(default)]
+    pub relay_on_defer: bool,
+    /// Allow replying to a relay card from your phone to edit text before sending.
+    #[serde(default = "default_true")]
+    pub allow_reply_edit: bool,
+}
+
+impl Default for PhoneRelayConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            account_id: AccountId::first(),
+            chat_id: None,
+            relay_on_timeout: true,
+            relay_on_busy: true,
+            relay_on_defer: false,
+            allow_reply_edit: true,
+        }
+    }
+}
+
+fn default_first_account() -> AccountId {
+    AccountId::first()
+}
+
 /// Complete persisted MCP & Webhook settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpConfig {
@@ -360,7 +401,7 @@ pub struct McpConfig {
     /// Automatically pause MCP & webhook traffic while App Lock is active.
     #[serde(default = "default_true")]
     pub pause_when_locked: bool,
-    /// Seconds before pending write-guard popups auto-deny.
+    /// Seconds before pending write-guard popups move to Review Queue.
     #[serde(default = "default_approval_timeout")]
     pub approval_timeout_secs: u64,
     /// When false, message content previews are stored as `[redacted]` in the audit log.
@@ -377,6 +418,8 @@ pub struct McpConfig {
     pub global_chat_rules: BTreeMap<String, BTreeMap<ChatId, ChatAccessLevel>>,
     #[serde(default)]
     pub webhooks: Vec<WebhookConfig>,
+    #[serde(default)]
+    pub phone_relay: PhoneRelayConfig,
 }
 
 impl Default for McpConfig {
@@ -392,6 +435,7 @@ impl Default for McpConfig {
             agents: Vec::new(),
             global_chat_rules: BTreeMap::new(),
             webhooks: Vec::new(),
+            phone_relay: PhoneRelayConfig::default(),
         }
     }
 }

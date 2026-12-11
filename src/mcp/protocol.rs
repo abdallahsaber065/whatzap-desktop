@@ -91,7 +91,7 @@ pub fn initialize_result() -> Value {
             "title": "WhatZap Desktop MCP",
             "version": SERVER_VERSION
         },
-        "instructions": "Local WhatZap Desktop MCP server. Read tools respect per-chat access controls and hide locked/blocked chats. Media attachments expose live download_state and can be fetched via download_media. Mutating tools (send_message, send_reaction) may require interactive user confirmation inside WhatZap Desktop."
+        "instructions": "Local WhatZap Desktop MCP server. Read tools respect per-chat access controls and strictly hide locked chats. Use list_contacts (scope: 'all') or search_chats (include_restricted_metadata: true) to discover unlocked chats you cannot read yet, then call request_chat_access to ask the user for access in bulk. Media attachments expose live download_state and can be fetched via download_media. Mutating tools (send_message, send_reaction, request_chat_access) may require interactive confirmation or move to the user's Review Queue / Phone Relay."
     })
 }
 
@@ -102,15 +102,29 @@ pub fn tools_list() -> Value {
         "tools": [
             {
                 "name": "list_chats",
-                "description": "List WhatsApp chats for the bound account, excluding locked and blocked chats.",
+                "description": "List WhatsApp chats for the bound account with rich filtering and sorting, excluding locked and blocked chats.",
                 "annotations": { "readOnlyHint": true, "openWorldHint": false },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "filter": {
                             "type": "string",
-                            "enum": ["all", "unread", "groups", "direct", "favorites"],
+                            "enum": ["all", "unread", "groups", "direct", "channels", "favorites", "archived", "pinned", "labeled"],
                             "default": "all"
+                        },
+                        "label_id": {
+                            "type": "string",
+                            "description": "Optional label ID when filter is 'labeled' (or to narrow any filter)."
+                        },
+                        "include_archived": {
+                            "type": "boolean",
+                            "default": false,
+                            "description": "Include archived chats when filter is not 'archived'."
+                        },
+                        "sort": {
+                            "type": "string",
+                            "enum": ["activity", "name", "unread"],
+                            "default": "activity"
                         },
                         "query": {
                             "type": "string",
@@ -118,6 +132,55 @@ pub fn tools_list() -> Value {
                         },
                         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 },
                         "offset": { "type": "integer", "minimum": 0, "default": 0 }
+                    }
+                }
+            },
+            {
+                "name": "search_chats",
+                "description": "Search chats by name, phone number, or chat_id. Set include_restricted_metadata=true to also discover unlocked chats you don't have access to yet (metadata only: chat_id, name, kind, access_level; never messages) so you can call request_chat_access.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["query"],
+                    "properties": {
+                        "query": { "type": "string", "minLength": 1 },
+                        "include_restricted_metadata": {
+                            "type": "boolean",
+                            "default": false,
+                            "description": "If true, also returns non-locked restricted chats with metadata only so you can request access."
+                        },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+                    }
+                }
+            },
+            {
+                "name": "request_chat_access",
+                "description": "Request read-only or full access to one or more unlocked chats you currently lack access to (up to 20 per call). Shows a single bulk approval popup in WhatZap Desktop (or queues in Review Queue / Phone Relay if busy or away). Locked chats cannot be requested.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["requests"],
+                    "properties": {
+                        "summary": {
+                            "type": "string",
+                            "maxLength": 300,
+                            "description": "Optional short summary explaining why access is requested."
+                        },
+                        "requests": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 20,
+                            "items": {
+                                "type": "object",
+                                "required": ["requested_level"],
+                                "properties": {
+                                    "chat_id": { "type": "string", "description": "Exact chat_id (preferred if known)." },
+                                    "query": { "type": "string", "description": "Name or phone lookup if chat_id is unknown." },
+                                    "requested_level": { "type": "string", "enum": ["read_only", "full"] },
+                                    "reason": { "type": "string", "maxLength": 240 }
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -146,6 +209,15 @@ pub fn tools_list() -> Value {
                         "before_timestamp": {
                             "type": "integer",
                             "description": "Optional Unix timestamp cursor to paginate older messages."
+                        },
+                        "after_timestamp": {
+                            "type": "integer",
+                            "description": "Optional lower Unix timestamp bound (inclusive)."
+                        },
+                        "content_kind": {
+                            "type": "string",
+                            "enum": ["text", "image", "video", "audio", "document", "sticker", "poll", "location"],
+                            "description": "Optional filter to return only messages of this content kind."
                         }
                     }
                 }
@@ -165,7 +237,7 @@ pub fn tools_list() -> Value {
             },
             {
                 "name": "search_messages",
-                "description": "Search message text, captions, and document filenames across allowed chats (or within one chat_id). Locked and blocked chats are automatically excluded.",
+                "description": "Search message text, captions, and document filenames within one chat_id or across all allowed chats. Locked and blocked chats are automatically excluded internally.",
                 "annotations": { "readOnlyHint": true, "openWorldHint": false },
                 "inputSchema": {
                     "type": "object",
@@ -173,19 +245,28 @@ pub fn tools_list() -> Value {
                     "properties": {
                         "query": { "type": "string", "minLength": 1 },
                         "chat_id": { "type": "string" },
+                        "from_timestamp": { "type": "integer", "description": "Optional minimum Unix timestamp (inclusive)." },
+                        "until_timestamp": { "type": "integer", "description": "Optional maximum Unix timestamp (inclusive)." },
+                        "sender_id": { "type": "string", "description": "Optional sender JID filter." },
+                        "has_media": { "type": "boolean", "description": "Optional filter to require or exclude media attachments." },
                         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
                     }
                 }
             },
             {
                 "name": "list_contacts",
-                "description": "List or search saved WhatsApp contacts from the local archive.",
+                "description": "List or search WhatsApp contacts from the local archive with access_level metadata. Use scope='all' (default) to list all unlocked contacts (directory metadata only) or scope='allowed' for contacts with active chat access.",
                 "annotations": { "readOnlyHint": true, "openWorldHint": false },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
+                        "scope": {
+                            "type": "string",
+                            "enum": ["all", "allowed"],
+                            "default": "all"
+                        },
                         "query": { "type": "string" },
-                        "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 300, "default": 50 }
                     }
                 }
             },
@@ -197,6 +278,115 @@ pub fn tools_list() -> Value {
                     "type": "object",
                     "properties": {
                         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+                    }
+                }
+            },
+            {
+                "name": "list_labels",
+                "description": "List local WhatsApp chat labels along with how many allowed chats carry each label.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": { "type": "object", "properties": {} }
+            },
+            {
+                "name": "list_starred_messages",
+                "description": "List starred messages across allowed chats (or within one chat_id).",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+                    }
+                }
+            },
+            {
+                "name": "list_pinned_messages",
+                "description": "List currently active pinned messages in an allowed chat.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id"],
+                    "properties": {
+                        "chat_id": { "type": "string" }
+                    }
+                }
+            },
+            {
+                "name": "list_drafts",
+                "description": "List unsent composer drafts across allowed chats.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+                    }
+                }
+            },
+            {
+                "name": "save_draft",
+                "description": "Save a draft message into a chat's composer without sending it. Requires Full access on the target chat and write permission on the agent.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "text"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "text": { "type": "string", "minLength": 1, "maxLength": 4096 }
+                    }
+                }
+            },
+            {
+                "name": "get_chat_media_links",
+                "description": "List shared photos/videos, documents, and extracted web links in an allowed chat.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "kind": {
+                            "type": "string",
+                            "enum": ["all", "media", "docs", "links"],
+                            "default": "all"
+                        },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+                    }
+                }
+            },
+            {
+                "name": "get_poll_results",
+                "description": "Get structured poll question, options, and vote counts for a poll message in an allowed chat.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "message_id"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "message_id": { "type": "string" }
+                    }
+                }
+            },
+            {
+                "name": "list_calls",
+                "description": "List call history entries filtered to allowed chats.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+                    }
+                }
+            },
+            {
+                "name": "get_group_participants",
+                "description": "List a group's members sorted by role (owner, admin, member) with resolved display names.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id"],
+                    "properties": {
+                        "chat_id": { "type": "string" }
                     }
                 }
             },

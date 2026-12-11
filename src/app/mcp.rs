@@ -22,9 +22,10 @@ use crate::mcp::protocol::serialize_message;
 use crate::mcp::webhooks::{
     WebhookTestOutcome, WebhookTriggerEvent, unix_now, validate_webhook_url_syntax,
 };
+use crate::mcp::server::apply_granted_chat_access;
 use crate::model::{
-    AccountId, Action, ChatKind, Dialog, McpQueueFilter, McpQueueTrust, McpSubTab, Message, Page,
-    SettingsTab,
+    AccountId, Action, ChatId, ChatKind, Content, Dialog, McpQueueFilter, McpQueueTrust,
+    McpSubTab, Message, Page, SettingsTab,
 };
 
 use super::App;
@@ -48,6 +49,27 @@ impl McpChatListFilter {
             Self::Restricted => "Restricted",
             Self::ReadOnly => "Read-only",
             Self::Blocked => "Blocked",
+        }
+    }
+}
+
+/// Sub-filter for the Chats & Groups section in Settings -> MCP -> Chat Access.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum McpChatKindFilter {
+    #[default]
+    All,
+    Direct,
+    Groups,
+}
+
+impl McpChatKindFilter {
+    pub const ALL: [Self; 3] = [Self::All, Self::Direct, Self::Groups];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Direct => "Direct",
+            Self::Groups => "Groups",
         }
     }
 }
@@ -158,15 +180,24 @@ pub struct McpUiState {
     pub chat_scope_agent: Option<String>,
     pub chat_search: String,
     pub chat_filter: McpChatListFilter,
+    pub chat_kind_filter: McpChatKindFilter,
+    pub chat_list_limit: usize,
+    pub channel_list_limit: usize,
+    pub show_locked_chats_footer: bool,
+    pub relay_chat_search: String,
     pub agent_draft: McpAgentDraft,
     pub webhook_draft: McpWebhookDraft,
     pub audit_filter: AuditFilter,
     pub audit_rows: Vec<AuditEntry>,
     pub audit_loaded: bool,
     pub audit_expanded_id: Option<i64>,
-    /// Strictly at most ONE live write-confirmation popup at a time; concurrent
+    /// Strictly at most ONE live write/access confirmation popup at a time; concurrent
     /// or timed-out requests move automatically into the persistent Review Queue.
     pub active_approval: Option<PendingWriteApproval>,
+    /// Per-row `(chat_id, selected, chosen_level)` state for the live bulk AccessRequest popup (default all selected).
+    pub access_draft_choices: Vec<(ChatId, bool, ChatAccessLevel)>,
+    /// Per-queued-item `(chat_id, selected, chosen_level)` state for bulk AccessRequest cards in Review Queue.
+    pub queue_access_choices: HashMap<String, Vec<(ChatId, bool, ChatAccessLevel)>>,
     pub queue_filter: McpQueueFilter,
     pub queue_search: String,
     /// Inline message editor state for a Review Queue card: `(item_id, draft_text)`.
@@ -185,6 +216,11 @@ impl Default for McpUiState {
             chat_scope_agent: None,
             chat_search: String::new(),
             chat_filter: McpChatListFilter::All,
+            chat_kind_filter: McpChatKindFilter::All,
+            chat_list_limit: 50,
+            channel_list_limit: 30,
+            show_locked_chats_footer: false,
+            relay_chat_search: String::new(),
             agent_draft: McpAgentDraft::default(),
             webhook_draft: McpWebhookDraft::default(),
             audit_filter: AuditFilter::default(),
@@ -192,6 +228,8 @@ impl Default for McpUiState {
             audit_loaded: false,
             audit_expanded_id: None,
             active_approval: None,
+            access_draft_choices: Vec::new(),
+            queue_access_choices: HashMap::new(),
             queue_filter: McpQueueFilter::All,
             queue_search: String::new(),
             queue_editing: None,
@@ -215,7 +253,7 @@ impl App {
         self.mcp.set_app_locked(self.app_lock.is_locked());
         self.mcp.flush_dirty_config();
 
-        // Drain newly arrived write-guard approval requests from the MCP server.
+        // Drain newly arrived write/access approval requests from the MCP server.
         // Strictly one popup is shown at a time; any overflow is routed directly
         // into the Review Queue so the agent receives a clear `queued_for_review` reply.
         let newly_arrived = self.mcp.drain_approvals();
@@ -227,7 +265,11 @@ impl App {
                     continue;
                 }
                 if needs_notify {
-                    let title = gettext(self.locale, "MCP write approval needed").into_owned();
+                    let title = if req.preview.is_access_request() {
+                        gettext(self.locale, "MCP chat access request").into_owned()
+                    } else {
+                        gettext(self.locale, "MCP write approval needed").into_owned()
+                    };
                     let body = format!(
                         "{} -> {}: {}",
                         req.agent_name,
@@ -251,6 +293,15 @@ impl App {
                         false,
                     );
                     self.wants_attention = true;
+                }
+                if let McpWritePreview::AccessRequest { ref chats, .. } = req.preview {
+                    // Default-all checked for rapid, frictionless approval.
+                    self.mcp_ui.access_draft_choices = chats
+                        .iter()
+                        .map(|c| (c.chat_id.clone(), true, c.requested_level))
+                        .collect();
+                } else {
+                    self.mcp_ui.access_draft_choices.clear();
                 }
                 self.mcp_ui.active_approval = Some(req);
             }
@@ -564,18 +615,46 @@ impl App {
                     .is_some_and(|req| req.request_id == request_id)
                     && let Some(mut req) = self.mcp_ui.active_approval.take()
                 {
-                    if decision == ApprovalDecision::SaveAsDraft
-                        && let McpWritePreview::SendMessage { ref text, .. } = req.preview
-                    {
-                        self.save_mcp_draft(&req.account_id, &req.chat_id, text.clone(), false);
-                        self.toast(
-                            gettext(self.locale, "Saved as draft in {chat}")
-                                .replace("{chat}", &req.chat_title),
-                        );
-                    } else if decision == ApprovalDecision::MoveToQueue {
-                        self.toast(
-                            gettext(self.locale, "Moved to Review Queue").into_owned(),
-                        );
+                    self.mcp_ui.access_draft_choices.clear();
+                    match &decision {
+                        ApprovalDecision::SaveAsDraft => {
+                            if let McpWritePreview::SendMessage { ref text, .. } = req.preview {
+                                self.save_mcp_draft(
+                                    &req.account_id,
+                                    &req.chat_id,
+                                    text.clone(),
+                                    false,
+                                );
+                                self.toast(
+                                    gettext(self.locale, "Saved as draft in {chat}")
+                                        .replace("{chat}", &req.chat_title),
+                                );
+                            }
+                        }
+                        ApprovalDecision::MoveToQueue => {
+                            self.toast(
+                                gettext(self.locale, "Moved to Review Queue").into_owned(),
+                            );
+                        }
+                        ApprovalDecision::GrantChats(grants) => {
+                            let count = grants.len();
+                            if count > 0 {
+                                self.toast(
+                                    crate::i18n::ngettext(
+                                        self.locale,
+                                        "Granted access to {count} chat",
+                                        "Granted access to {count} chats",
+                                        count as u32,
+                                    )
+                                    .replace("{count}", &count.to_string()),
+                                );
+                            } else {
+                                self.toast(
+                                    gettext(self.locale, "Chat access request denied").into_owned(),
+                                );
+                            }
+                        }
+                        _ => {}
                     }
                     req.resolve(decision);
                 }
@@ -867,12 +946,16 @@ impl App {
                                     .replace("{chat}", &item.chat_title),
                             );
                         }
-                        McpWritePreview::SendReaction { .. } => {
-                            // Reactions cannot be saved as composer drafts — keep in queue.
+                        McpWritePreview::SendReaction { .. }
+                        | McpWritePreview::AccessRequest { .. } => {
+                            // Reactions and access requests cannot be saved as composer drafts — keep in queue.
                             self.mcp.push_review_queue_item(item);
                             self.toast_error(
-                                gettext(self.locale, "Reactions cannot be saved as text drafts")
-                                    .into_owned(),
+                                gettext(
+                                    self.locale,
+                                    "Only text messages can be saved as drafts",
+                                )
+                                .into_owned(),
                             );
                         }
                     }
@@ -887,6 +970,7 @@ impl App {
                 {
                     self.mcp_ui.queue_editing = None;
                 }
+                self.mcp_ui.queue_access_choices.remove(&item_id);
                 if let Some(item) = self.mcp.take_review_queue_item(&item_id) {
                     self.record_queue_audit(
                         &item,
@@ -896,8 +980,45 @@ impl App {
                     self.toast(gettext(self.locale, "Queued request dismissed").into_owned());
                 }
             }
+            Action::McpQueueGrantAccess { item_id, grants } => {
+                self.mcp_ui.queue_access_choices.remove(&item_id);
+                if let Some(item) = self.mcp.take_review_queue_item(&item_id) {
+                    let count = grants.len();
+                    if count > 0 {
+                        let account_id = item.account_id.clone();
+                        let agent_id = item.agent_id.clone();
+                        self.mcp.update_config(|cfg| {
+                            apply_granted_chat_access(cfg, &account_id, &agent_id, &grants);
+                        });
+                        self.record_queue_audit(
+                            &item,
+                            AuditDecision::ApprovedFromQueue,
+                            Some(format!("Granted access to {count} chat(s) from Review Queue")),
+                        );
+                        self.toast(
+                            crate::i18n::ngettext(
+                                self.locale,
+                                "Granted access to {count} chat",
+                                "Granted access to {count} chats",
+                                count as u32,
+                            )
+                            .replace("{count}", &count.to_string()),
+                        );
+                    } else {
+                        self.record_queue_audit(
+                            &item,
+                            AuditDecision::DeniedByUser,
+                            Some("Denied chat access request from Review Queue".into()),
+                        );
+                        self.toast(
+                            gettext(self.locale, "Chat access request denied").into_owned(),
+                        );
+                    }
+                }
+            }
             Action::McpQueueApproveAll => {
                 self.mcp_ui.queue_editing = None;
+                self.mcp_ui.queue_access_choices.clear();
                 let items = self.mcp.take_all_review_queue();
                 let mut sent = 0usize;
                 let mut failed = 0usize;
@@ -910,7 +1031,7 @@ impl App {
                 }
                 if failed == 0 {
                     self.toast(
-                        gettext(self.locale, "Sent {count} queued requests")
+                        gettext(self.locale, "Approved {count} queued requests")
                             .replace("{count}", &sent.to_string()),
                     );
                 } else {
@@ -952,6 +1073,7 @@ impl App {
             }
             Action::McpQueueDismissAll => {
                 self.mcp_ui.queue_editing = None;
+                self.mcp_ui.queue_access_choices.clear();
                 let items = self.mcp.take_all_review_queue();
                 let count = items.len();
                 for item in items {
@@ -983,6 +1105,18 @@ impl App {
                 self.settings_tab = SettingsTab::Mcp;
                 self.mcp_ui.sub_tab = McpSubTab::ChatAccess;
                 self.mcp_ui.chat_scope_agent = None;
+            }
+            Action::McpSetPhoneRelay(relay) => {
+                let enabled = relay.enabled;
+                self.mcp.update_config(|cfg| {
+                    cfg.phone_relay = relay;
+                });
+                let msg = if enabled {
+                    gettext(self.locale, "Phone Approval Relay updated")
+                } else {
+                    gettext(self.locale, "Phone Approval Relay paused")
+                };
+                self.toast(msg.into_owned());
             }
             _ => return false,
         }
@@ -1019,15 +1153,38 @@ impl App {
     }
 
     /// Re-verifies current chat policy, optionally grants scoped agent trust,
-    /// dispatches the write to the target account's backend, and records audit.
+    /// dispatches the write (or access grant) to the target account, and records audit.
     fn execute_queued_item(
         &mut self,
         item: &QueuedWriteItem,
         trust: Option<McpQueueTrust>,
     ) -> Result<(), String> {
+        if let McpWritePreview::AccessRequest { ref chats, .. } = item.preview {
+            let grants: Vec<(ChatId, ChatAccessLevel)> = chats
+                .iter()
+                .map(|c| (c.chat_id.clone(), c.requested_level))
+                .collect();
+            let account_id = item.account_id.clone();
+            let agent_id = item.agent_id.clone();
+            self.mcp.update_config(|cfg| {
+                apply_granted_chat_access(cfg, &account_id, &agent_id, &grants);
+            });
+            self.record_queue_audit(
+                item,
+                AuditDecision::ApprovedFromQueue,
+                Some(format!(
+                    "Granted access to {} chat(s) from Review Queue",
+                    grants.len()
+                )),
+            );
+            return Ok(());
+        }
+
         let cfg = self.mcp.config_snapshot();
         let Some(target) = self.accounts.iter().find(|a| a.id == item.account_id) else {
-            return Err(gettext(self.locale, "Target WhatsApp account is no longer linked").into_owned());
+            return Err(
+                gettext(self.locale, "Target WhatsApp account is no longer linked").into_owned(),
+            );
         };
         let is_locked = target
             .chats
@@ -1040,9 +1197,7 @@ impl App {
                 AuditDecision::BlockedByPolicy,
                 Some("Chat is locked".into()),
             );
-            return Err(
-                gettext(self.locale, "Blocked: target chat is locked").into_owned(),
-            );
+            return Err(gettext(self.locale, "Blocked: target chat is locked").into_owned());
         }
         let global_level = cfg.global_chat_level(&item.account_id, &item.chat_id);
         if global_level != ChatAccessLevel::Full {
@@ -1086,6 +1241,7 @@ impl App {
                 message_id: message_id.clone(),
                 emoji: emoji.clone(),
             },
+            McpWritePreview::AccessRequest { .. } => unreachable!(),
         };
         let (reply_tx, _reply_rx) = tokio::sync::oneshot::channel();
         target.backend.send(Command::McpWrite {
@@ -1098,6 +1254,220 @@ impl App {
             Some("Approved and sent from Review Queue".into()),
         );
         Ok(())
+    }
+
+    /// Orchestrates phone emoji reactions (`from_me == true`) on forwarded Phone
+    /// Approval Relay cards, even when the relay chat is closed or minimized.
+    pub(crate) fn handle_phone_relay_reaction(
+        &mut self,
+        account_id: &AccountId,
+        message: &Message,
+    ) {
+        let Some(item) = self
+            .mcp
+            .find_queued_by_relay(account_id, &message.chat, &message.id)
+        else {
+            return;
+        };
+        // Security: strictly honor ONLY reactions from our own phone (`from_me == true`).
+        let Some(reaction) = message
+            .reactions
+            .iter()
+            .rev()
+            .find(|r| r.from_me && !r.emoji.is_empty())
+        else {
+            return;
+        };
+        let Some(action) = parse_phone_relay_reaction(&reaction.emoji) else {
+            return;
+        };
+        let Some(mut item) = self.mcp.take_review_queue_item(&item.id) else {
+            return;
+        };
+        self.mcp_ui.queue_access_choices.remove(&item.id);
+        let relay_chat = message.chat.clone();
+        let relay_msg_id = message.id.clone();
+
+        match action {
+            PhoneRelayReactionKind::Approve => {
+                match self.execute_queued_item(&item, None) {
+                    Ok(()) => {
+                        let reply_text = match &item.preview {
+                            McpWritePreview::AccessRequest { chats, .. } => {
+                                format!("✅ Granted access to {} chat(s) for {}", chats.len(), item.agent_name)
+                            }
+                            _ => format!("✅ Sent to {}", item.chat_title),
+                        };
+                        self.mcp.send_relay_confirmation(
+                            account_id.clone(),
+                            relay_chat,
+                            relay_msg_id,
+                            reply_text,
+                        );
+                    }
+                    Err(err) => {
+                        self.mcp.send_relay_confirmation(
+                            account_id.clone(),
+                            relay_chat,
+                            relay_msg_id,
+                            format!("⚠️ Could not execute for {}: {err}", item.chat_title),
+                        );
+                    }
+                }
+            }
+            PhoneRelayReactionKind::SaveDraft => {
+                if let McpWritePreview::SendMessage { ref text, .. } = item.preview {
+                    self.save_mcp_draft(&item.account_id, &item.chat_id, text.clone(), true);
+                    self.record_queue_audit(
+                        &item,
+                        AuditDecision::SavedAsDraft,
+                        Some("Saved as draft via Phone Approval Relay reaction".into()),
+                    );
+                    self.mcp.send_relay_confirmation(
+                        account_id.clone(),
+                        relay_chat,
+                        relay_msg_id,
+                        format!("📝 Saved as draft in {}", item.chat_title),
+                    );
+                } else {
+                    // Put non-text items back in queue.
+                    item.phone_relay = item.phone_relay.take();
+                    self.mcp.push_review_queue_item(item);
+                }
+            }
+            PhoneRelayReactionKind::Dismiss => {
+                self.record_queue_audit(
+                    &item,
+                    AuditDecision::DeniedByUser,
+                    Some("Dismissed via Phone Approval Relay reaction".into()),
+                );
+                self.mcp.send_relay_confirmation(
+                    account_id.clone(),
+                    relay_chat,
+                    relay_msg_id,
+                    format!("❌ Dismissed request for {}", item.chat_title),
+                );
+            }
+        }
+    }
+
+    /// Orchestrates phone quoted replies (`from_me == true`) to forwarded Phone
+    /// Approval Relay cards, enabling reply-to-edit before sending, `/draft`, `/send`, and `/cancel`.
+    pub(crate) fn handle_phone_relay_reply(
+        &mut self,
+        account_id: &AccountId,
+        chat_id: &str,
+        message: &Message,
+    ) {
+        if !message.from_me || self.mcp.is_relay_sent_id(&message.id) {
+            return;
+        }
+        let Some(ref quoted) = message.quoted else {
+            return;
+        };
+        let Some(item) = self
+            .mcp
+            .find_queued_by_relay(account_id, chat_id, &quoted.id)
+        else {
+            return;
+        };
+        let Content::Text { ref text, .. } = message.content else {
+            return;
+        };
+        let Some(parsed) = parse_phone_relay_reply(text) else {
+            return;
+        };
+        let allow_edit = self.mcp.config_snapshot().phone_relay.allow_reply_edit;
+        let Some(mut item) = self.mcp.take_review_queue_item(&item.id) else {
+            return;
+        };
+        self.mcp_ui.queue_access_choices.remove(&item.id);
+        let relay_chat = chat_id.to_string();
+        let relay_reply_id = message.id.clone();
+
+        match parsed {
+            PhoneRelayReplyAction::Cancel => {
+                self.record_queue_audit(
+                    &item,
+                    AuditDecision::DeniedByUser,
+                    Some("Dismissed via Phone Approval Relay reply".into()),
+                );
+                self.mcp.send_relay_confirmation(
+                    account_id.clone(),
+                    relay_chat,
+                    relay_reply_id,
+                    format!("❌ Dismissed request for {}", item.chat_title),
+                );
+            }
+            PhoneRelayReplyAction::SendUnchanged => {
+                match self.execute_queued_item(&item, None) {
+                    Ok(()) => {
+                        self.mcp.send_relay_confirmation(
+                            account_id.clone(),
+                            relay_chat,
+                            relay_reply_id,
+                            format!("✅ Sent to {}", item.chat_title),
+                        );
+                    }
+                    Err(err) => {
+                        self.mcp.send_relay_confirmation(
+                            account_id.clone(),
+                            relay_chat,
+                            relay_reply_id,
+                            format!("⚠️ Could not send to {}: {err}", item.chat_title),
+                        );
+                    }
+                }
+            }
+            PhoneRelayReplyAction::SaveDraft(edited) => {
+                if let McpWritePreview::SendMessage { ref text, .. } = item.preview {
+                    let final_text = edited.unwrap_or_else(|| text.clone());
+                    self.save_mcp_draft(&item.account_id, &item.chat_id, final_text, true);
+                    self.record_queue_audit(
+                        &item,
+                        AuditDecision::SavedAsDraft,
+                        Some("Saved as draft via Phone Approval Relay reply".into()),
+                    );
+                    self.mcp.send_relay_confirmation(
+                        account_id.clone(),
+                        relay_chat,
+                        relay_reply_id,
+                        format!("📝 Saved as draft in {}", item.chat_title),
+                    );
+                } else {
+                    self.mcp.push_review_queue_item(item);
+                }
+            }
+            PhoneRelayReplyAction::EditAndSend(new_text) => {
+                if !allow_edit {
+                    self.mcp.push_review_queue_item(item);
+                    return;
+                }
+                if let McpWritePreview::SendMessage { ref mut text, .. } = item.preview {
+                    *text = new_text;
+                    match self.execute_queued_item(&item, None) {
+                        Ok(()) => {
+                            self.mcp.send_relay_confirmation(
+                                account_id.clone(),
+                                relay_chat,
+                                relay_reply_id,
+                                format!("✏️ Sent edited message to {}", item.chat_title),
+                            );
+                        }
+                        Err(err) => {
+                            self.mcp.send_relay_confirmation(
+                                account_id.clone(),
+                                relay_chat,
+                                relay_reply_id,
+                                format!("⚠️ Could not send edited message to {}: {err}", item.chat_title),
+                            );
+                        }
+                    }
+                } else {
+                    self.mcp.push_review_queue_item(item);
+                }
+            }
+        }
     }
 
     fn record_queue_audit(
@@ -1135,6 +1505,10 @@ impl App {
         msg: &Message,
         event_kind: WebhookEventKind,
     ) {
+        // Prevent infinite loops: never emit outbound webhooks for our own Phone Relay cards/confirmations.
+        if self.mcp.is_relay_sent_id(&msg.id) {
+            return;
+        }
         let account = self.account();
         let chat = account.chats.iter().find(|c| c.id == msg.chat);
         let chat_title = chat
@@ -1278,3 +1652,150 @@ impl App {
         });
     }
 }
+
+/// Supported emoji reaction conventions on Phone Approval Relay cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PhoneRelayReactionKind {
+    Approve,
+    SaveDraft,
+    Dismiss,
+}
+
+/// Supported quoted-reply conventions on Phone Approval Relay cards.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PhoneRelayReplyAction {
+    Cancel,
+    SendUnchanged,
+    SaveDraft(Option<String>),
+    EditAndSend(String),
+}
+
+/// Parses a WhatsApp reaction emoji from the user's phone into a Phone Approval
+/// Relay action, normalizing variation selectors and Fitzpatrick skin-tone modifiers.
+pub(crate) fn parse_phone_relay_reaction(emoji: &str) -> Option<PhoneRelayReactionKind> {
+    let cleaned: String = emoji
+        .trim()
+        .chars()
+        .filter(|&c| {
+            !matches!(
+                c,
+                '\u{FE0E}'
+                    | '\u{FE0F}'
+                    | '\u{1F3FB}'..='\u{1F3FF}'
+            )
+        })
+        .collect();
+    match cleaned.as_str() {
+        "👍" | "❤" | "✅" | "👌" | "💚" | "✔" => Some(PhoneRelayReactionKind::Approve),
+        "📝" | "💾" | "✏" => Some(PhoneRelayReactionKind::SaveDraft),
+        "❌" | "👎" | "🚫" | "✖" => Some(PhoneRelayReactionKind::Dismiss),
+        _ => None,
+    }
+}
+
+/// Parses a quoted reply message from the user's phone to a Phone Approval Relay card.
+pub(crate) fn parse_phone_relay_reply(text: &str) -> Option<PhoneRelayReplyAction> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "/cancel" || lower == "/deny" {
+        return Some(PhoneRelayReplyAction::Cancel);
+    }
+    if lower == "/send" || lower == "/approve" {
+        return Some(PhoneRelayReplyAction::SendUnchanged);
+    }
+    if lower == "/draft" {
+        return Some(PhoneRelayReplyAction::SaveDraft(None));
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("/draft")
+        .or_else(|| trimmed.strip_prefix("/DRAFT"))
+        .or_else(|| trimmed.strip_prefix("/Draft"))
+        && rest.starts_with(char::is_whitespace)
+    {
+        let edited = rest.trim();
+        return Some(PhoneRelayReplyAction::SaveDraft(
+            (!edited.is_empty()).then(|| edited.to_string()),
+        ));
+    }
+    Some(PhoneRelayReplyAction::EditAndSend(trimmed.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phone_relay_reaction_parses_standard_and_skinned_emojis() {
+        assert_eq!(
+            parse_phone_relay_reaction("👍"),
+            Some(PhoneRelayReactionKind::Approve)
+        );
+        assert_eq!(
+            parse_phone_relay_reaction("👍🏽"),
+            Some(PhoneRelayReactionKind::Approve)
+        );
+        assert_eq!(
+            parse_phone_relay_reaction("❤️"),
+            Some(PhoneRelayReactionKind::Approve)
+        );
+        assert_eq!(
+            parse_phone_relay_reaction("✅"),
+            Some(PhoneRelayReactionKind::Approve)
+        );
+        assert_eq!(
+            parse_phone_relay_reaction("📝"),
+            Some(PhoneRelayReactionKind::SaveDraft)
+        );
+        assert_eq!(
+            parse_phone_relay_reaction("💾"),
+            Some(PhoneRelayReactionKind::SaveDraft)
+        );
+        assert_eq!(
+            parse_phone_relay_reaction("❌"),
+            Some(PhoneRelayReactionKind::Dismiss)
+        );
+        assert_eq!(
+            parse_phone_relay_reaction("👎🏻"),
+            Some(PhoneRelayReactionKind::Dismiss)
+        );
+        assert_eq!(parse_phone_relay_reaction("🎉"), None);
+    }
+
+    #[test]
+    fn phone_relay_reply_parses_commands_and_edits() {
+        assert_eq!(
+            parse_phone_relay_reply("/cancel"),
+            Some(PhoneRelayReplyAction::Cancel)
+        );
+        assert_eq!(
+            parse_phone_relay_reply(" /DENY "),
+            Some(PhoneRelayReplyAction::Cancel)
+        );
+        assert_eq!(
+            parse_phone_relay_reply("/send"),
+            Some(PhoneRelayReplyAction::SendUnchanged)
+        );
+        assert_eq!(
+            parse_phone_relay_reply("/draft"),
+            Some(PhoneRelayReplyAction::SaveDraft(None))
+        );
+        assert_eq!(
+            parse_phone_relay_reply("/draft Updated draft text"),
+            Some(PhoneRelayReplyAction::SaveDraft(Some(
+                "Updated draft text".into()
+            )))
+        );
+        assert_eq!(
+            parse_phone_relay_reply("Actually send this instead"),
+            Some(PhoneRelayReplyAction::EditAndSend(
+                "Actually send this instead".into()
+            ))
+        );
+        assert_eq!(parse_phone_relay_reply("   "), None);
+    }
+}
+
+

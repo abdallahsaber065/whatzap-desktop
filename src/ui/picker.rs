@@ -85,12 +85,19 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let screen = ctx.content_rect();
-    let x = anchor
-        .left()
-        .clamp(screen.left() + 8.0, (screen.right() - WIDTH - 8.0).max(8.0));
-    let y = (anchor.top() - HEIGHT - 10.0).max(screen.top() + 8.0);
+    let outer_w = WIDTH + 22.0;
+    let outer_h = HEIGHT + 22.0;
+    let x = anchor.left().clamp(
+        screen.left() + 8.0,
+        (screen.right() - outer_w - 8.0).max(screen.left() + 8.0),
+    );
+    let y = (anchor.top() - outer_h - 10.0).clamp(
+        screen.top() + 8.0,
+        (screen.bottom() - outer_h - 8.0).max(screen.top() + 8.0),
+    );
     let area = egui::Area::new(area_id())
         .fixed_pos(pos2(x, y))
+        .constrain(true)
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             Frame::new()
@@ -1880,6 +1887,18 @@ fn paint_tile(
             sticker_picture(ui, path, shown);
         }
     }
+    if has_audio_sidecar(ui.ctx(), path) {
+        let badge = Rect::from_min_size(
+            pos2(rect.right() - 18.0, rect.bottom() - 18.0),
+            Vec2::splat(16.0),
+        );
+        ui.painter().circle_filled(
+            badge.center(),
+            8.0,
+            palette.accent.gamma_multiply(0.92),
+        );
+        theme::paint_icon(ui, Icon::Volume2, badge, 10.0, palette.on_accent);
+    }
 }
 
 /// Sticker tiles to look at, as in a shared pack before adding it.
@@ -1993,6 +2012,49 @@ fn content_hash(ctx: &egui::Context, path: &Path) -> Option<String> {
             .insert(path.to_path_buf(), (stamp, hash.clone()))
     });
     Some(hash)
+}
+
+/// Memoized lookup of whether a sticker file has an adjacent audio sidecar.
+#[derive(Clone, Default)]
+struct AudioSidecarMemo(HashMap<PathBuf, (FileStamp, bool)>);
+
+fn has_audio_sidecar(ctx: &egui::Context, path: &Path) -> bool {
+    let id = egui::Id::unique("sticker-audio-sidecars");
+    let stamp = FileStamp::of(path);
+    if let Some(has) = ctx.data(|data| {
+        data.get_temp::<AudioSidecarMemo>(id).and_then(|memo| {
+            memo.0
+                .get(path)
+                .filter(|(seen, _)| *seen == stamp)
+                .map(|(_, has)| *has)
+        })
+    }) {
+        return has;
+    }
+    let has = crate::backend::sticker_maker::has_adjacent_audio_sidecar(path);
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<AudioSidecarMemo>(id)
+            .0
+            .insert(path.to_path_buf(), (stamp, has));
+    });
+    has
+}
+
+/// Returns the matching favorite path in `favorites` for `path`, matching by exact
+/// path first and then by content hash against saved `<hash>.webp` stems.
+pub(crate) fn matching_favorite(
+    ctx: &egui::Context,
+    path: &Path,
+    favorites: &[PathBuf],
+) -> Option<PathBuf> {
+    if let Some(exact) = favorites.iter().find(|fav| fav.as_path() == path) {
+        return Some(exact.clone());
+    }
+    let hash = content_hash(ctx, path)?;
+    favorites
+        .iter()
+        .find(|fav| fav.file_stem().is_some_and(|stem| stem == hash.as_str()))
+        .cloned()
 }
 
 /// Whether a local pack holds the sticker with this content hash.

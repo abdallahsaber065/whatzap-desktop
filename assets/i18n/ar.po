@@ -5494,3 +5494,798 @@ msgstr "بنفسجي"
 
 msgid "Teal"
 msgstr "فيروزي"
+
+msgid "+ Allow"
+msgstr "+ سماح"
+
+msgid "+ New Agent"
+msgstr "+ وكيل جديد"
+
+msgid "+ New Webhook"
+msgstr "+ Webhook جديد"
+
+msgid "+{count} queued"
+msgstr "+{count} في الانتظار"
+
+msgid "Access Requests"
+msgstr "طلبات الوصول"
+
+msgid "Access log cleared"
+msgstr "تم مسح سجل الوصول"
+
+msgid "Add a localhost or remote HTTPS webhook to wake agents on incoming messages, reactions, @mentions, or completed media downloads. Blocked and locked chats are never sent."
+msgstr "أضف webhook محلياً أو عبر HTTPS بعيد لإيقاظ الوكلاء عند استلام الرسائل أو التفاعلات أو الإشارات أو اكتمال تنزيل الوسائط. لا تُرسل الدردشات المحظورة أو المقفلة أبداً."
+
+msgid "Add reaction"
+msgstr "إضافة تفاعل"
+
+msgid "Agent name"
+msgstr "اسم الوكيل"
+
+msgid "Agent removed"
+msgstr "تمت إزالة الوكيل"
+
+msgid "Agent requests access to chats"
+msgstr "الوكيل يطلب الوصول إلى دردشات"
+
+msgid "Agent updated"
+msgstr "تم تحديث الوكيل"
+
+msgid "Agent wants to react to a message"
+msgstr "الوكيل يريد التفاعل مع رسالة"
+
+msgid "Agent wants to send a message"
+msgstr "الوكيل يريد إرسال رسالة"
+
+msgid "All non-blocked chats"
+msgstr "جميع الدردشات غير المحظورة"
+
+msgid "Allow once (Enter)"
+msgstr "سماح مرة واحدة (Enter)"
+
+msgid "Allow reply-to-edit from phone"
+msgstr "السماح بالتعديل عبر الرد من الهاتف"
+
+msgid "Always allow (for {agent} only)"
+msgstr "سماح دائماً (لـ {agent} فقط)"
+
+msgid "Always for {agent}"
+msgstr "دائماً لـ {agent}"
+
+msgid "Always in this chat"
+msgstr "دائماً في هذه الدردشة"
+
+msgid "Announcements"
+msgstr "الإعلانات"
+
+msgid "Approve to send now, save to a chat's draft composer, or dismiss."
+msgstr "وافق للإرسال الآن، أو احفظ كمسودة في الدردشة، أو تجاهل."
+
+msgid "Approved {count} queued requests"
+msgstr "تمت الموافقة على {count} من الطلبات المنتظرة"
+
+msgid "Auto-approved writes for this agent"
+msgstr "الكتابة معتمدة تلقائياً لهذا الوكيل"
+
+msgid "Automatically denies unconfirmed sends after countdown"
+msgstr "يرفض الإرسال غير المؤكد تلقائياً بعد انتهاء العد التنازلي"
+
+msgid "Back to chats"
+msgstr "العودة إلى الدردشات"
+
+msgid "Blocked: chat access is Read-only or Blocked"
+msgstr "محظور: صلاحية الدردشة هي للقراءة فقط أو محظورة"
+
+msgid "Blocked: target chat is locked"
+msgstr "محظور: الدردشة المستهدفة مقفلة"
+
+msgid "Blocks MCP calls and pauses webhook deliveries while locked"
+msgstr "يحظر استدعاءات MCP ويوقف إرسال webhooks مؤقتاً أثناء القفل"
+
+msgid "Bound WhatsApp account"
+msgstr "حساب واتساب المرتبط"
+
+msgid "Capabilities"
+msgstr "الصلاحيات"
+
+msgid "Channel"
+msgstr "قناة"
+
+msgid "Chat access request denied"
+msgstr "تم رفض طلب الوصول إلى الدردشة"
+
+msgid "Chat access scope"
+msgstr "نطاق الوصول إلى الدردشات"
+
+msgid "Chat kinds"
+msgstr "أنواع الدردشات"
+
+msgid "Chat scope"
+msgstr "نطاق الدردشة"
+
+msgid "Chat unpinned locally"
+msgstr "تم إلغاء تثبيت الدردشة محلياً"
+
+msgid "Chats & Groups"
+msgstr "الدردشات والمجموعات"
+
+msgid "Choose a local port between 1024 and 65535"
+msgstr "اختر منفذاً محلياً بين 1024 و65535"
+
+msgid "Choose at least one chat and enter a message."
+msgstr "اختر دردشة واحدة على الأقل واكتب رسالة."
+
+msgid "Circuit open"
+msgstr "الدائرة مفتوحة"
+
+msgid "Close locked chats"
+msgstr "إغلاق الدردشات المقفلة"
+
+msgid "Copied endpoint!"
+msgstr "تم نسخ الرابط!"
+
+msgid "Copy JSON Config"
+msgstr "نسخ إعداد JSON"
+
+msgid "Copy MCP JSON Config"
+msgstr "نسخ إعداد MCP JSON"
+
+msgid "Copy Secret"
+msgstr "نسخ السر"
+
+msgid "Copy this key now. For your security, WhatZap Desktop stores only a salted HMAC digest and will never show this key again."
+msgstr "انسخ هذا المفتاح الآن. لأمانك، يحفظ WhatZap Desktop خلاصة HMAC مملحة فقط ولن يعرض هذا المفتاح مرة أخرى."
+
+msgid "Could not clear emoji cache: {error}"
+msgstr "تعذر مسح ذاكرة الرموز التعبيرية: {error}"
+
+msgid "Could not prepare voice preview: {error}"
+msgstr "تعذر تجهيز معاينة الصوت: {error}"
+
+msgid "Could not sync status privacy: {error}"
+msgstr "تعذر مزامنة خصوصية الحالة: {error}"
+
+msgid "Create & Generate Key"
+msgstr "إنشاء وتوليد المفتاح"
+
+msgid "Create & Generate Secret"
+msgstr "إنشاء وتوليد السر"
+
+msgid "Create a dedicated agent key for Claude Desktop, Cursor, or your local assistant. Keys are hashed with an OS-keyring pepper and can be revoked anytime."
+msgstr "أنشئ مفتاح وكيل مخصصاً لـ Claude Desktop أو Cursor أو مساعدك المحلي. تُشفّر المفاتيح بمفتاح النظام ويمكن إبطالها في أي وقت."
+
+msgid "Create an agent in Agents & Keys to obtain your bearer key."
+msgstr "أنشئ وكيلاً في الوكلاء والمفاتيح للحصول على مفتاح الوصول."
+
+msgid "Current: {target}"
+msgstr "الحالي: {target}"
+
+msgid "Deferred"
+msgstr "مؤجل"
+
+msgid "Delete agent"
+msgstr "حذف الوكيل"
+
+msgid "Delete webhook"
+msgstr "حذف Webhook"
+
+msgid "Deleted by sender (preserved)"
+msgstr "حُذفت من المرسل (محفوظة)"
+
+msgid "Deny (Esc)"
+msgstr "رفض (Esc)"
+
+msgid "Deny all (Esc)"
+msgstr "رفض الكل (Esc)"
+
+msgid "Direct"
+msgstr "مباشر"
+
+msgid "Dismiss all"
+msgstr "تجاهل الكل"
+
+msgid "Dismissed {count} queued requests"
+msgstr "تم تجاهل {count} من الطلبات المنتظرة"
+
+msgid "Does not send a view receipt when opening statuses in WhatZap Desktop's viewer."
+msgstr "لا يرسل إشعار مشاهدة عند فتح الحالات في عارض WhatZap Desktop."
+
+msgid "Download media/files & read local attachment paths"
+msgstr "تنزيل الوسائط/الملفات وقراءة مسارات المرفقات المحلية"
+
+msgid "Downloading and SHA-256 verifying FFmpeg…"
+msgstr "جارٍ تنزيل FFmpeg والتحقق من SHA-256…"
+
+msgid "Downloading status media to edit…"
+msgstr "جارٍ تنزيل وسائط الحالة للتعديل…"
+
+msgid "Each agent has its own revocable key, account scope, write guard, and chat permissions."
+msgstr "لكل وكيل مفتاحه القابل للإبطال، ونطاق حسابه، وحماية الكتابة، وأذونات الدردشات."
+
+msgid "Edit MCP Agent"
+msgstr "تعديل وكيل MCP"
+
+msgid "Edit Outbound Webhook"
+msgstr "تعديل Webhook الصادر"
+
+msgid "Edit agent"
+msgstr "تعديل الوكيل"
+
+msgid "Edit message before sending…"
+msgstr "عدّل الرسالة قبل الإرسال…"
+
+msgid "Edit message text"
+msgstr "تعديل نص الرسالة"
+
+msgid "Edit webhook"
+msgstr "تعديل Webhook"
+
+msgid "Emoji, GIFs & Stickers"
+msgstr "الرموز التعبيرية وGIF والملصقات"
+
+msgid "Enter a message to schedule."
+msgstr "أدخل رسالة لجدولتها."
+
+msgid "Enter a name for this agent"
+msgstr "أدخل اسماً لهذا الوكيل"
+
+msgid "Enter a name for this webhook"
+msgstr "أدخل اسماً لهذا Webhook"
+
+msgid "Every MCP tool call, policy block, approval decision, and webhook delivery is recorded inside your SQLCipher-encrypted audit database."
+msgstr "يُحفظ كل استدعاء لأداة MCP أو حظر سياسة أو قرار موافقة أو تسليم webhook داخل قاعدة بيانات التدقيق المشفرة بـ SQLCipher."
+
+msgid "Excluded: {count}"
+msgstr "المستبعدون: {count}"
+
+msgid "Export JSON"
+msgstr "تصدير JSON"
+
+msgid "Exported {count} access log entries"
+msgstr "تم تصدير {count} من سجلات الوصول"
+
+msgid "Forward queued MCP approvals to WhatsApp so you can approve, edit, or save drafts from your phone."
+msgstr "إعادة توجيه موافقات MCP المنتظرة إلى واتساب لتتمكن من الموافقة أو التعديل أو الحفظ كمسودة من هاتفك."
+
+msgid "Forward triggers:"
+msgstr "مشغلات التوجيه:"
+
+msgid "Ghost mode disabled"
+msgstr "تم تعطيل وضع الشبح"
+
+msgid "Ghost mode enabled"
+msgstr "تم تفعيل وضع الشبح"
+
+msgid "Global (All Agents & Webhooks)"
+msgstr "عام (كل الوكلاء وWebhooks)"
+
+msgid "Global override"
+msgstr "تجاوز عام"
+
+msgid "Grant Selected ({count})"
+msgstr "منح المحدد ({count})"
+
+msgid "Grant Selected ({count}) (Enter)"
+msgstr "منح المحدد ({count}) (Enter)"
+
+msgid "Group communities"
+msgstr "تجميع المجتمعات"
+
+msgid "How Review Queue works"
+msgstr "كيف يعمل طابور المراجعة"
+
+msgid "In allowlist"
+msgstr "في القائمة المسموحة"
+
+msgid "Kill Switch"
+msgstr "إيقاف فوري"
+
+msgid "Kill switch engaged: MCP server stopped, webhooks paused, active prompt denied."
+msgstr "تم تفعيل الإيقاف الفوري: توقف خادم MCP، وتوقفت webhooks، ورُفض الطلب النشط."
+
+msgid "Listening on 127.0.0.1:{port}"
+msgstr "يستمع على 127.0.0.1:{port}"
+
+msgid "Local MCP & Webhook Bridge"
+msgstr "جسر MCP وWebhook المحلي"
+
+msgid "Local MCP server enabled"
+msgstr "تم تفعيل خادم MCP المحلي"
+
+msgid "Local MCP server stopped"
+msgstr "تم إيقاف خادم MCP المحلي"
+
+msgid "Localhost Port"
+msgstr "منفذ Localhost"
+
+msgid "Locked (Blocked)"
+msgstr "مقفل (محظور)"
+
+msgid "Locked chats ({count})"
+msgstr "الدردشات المقفلة ({count})"
+
+msgid "MCP & Webhooks settings"
+msgstr "إعدادات MCP وWebhooks"
+
+msgid "MCP Review Queue"
+msgstr "طابور مراجعة MCP"
+
+msgid "MCP Review Queue ({count})"
+msgstr "طابور مراجعة MCP ({count})"
+
+msgid "MCP chat access request"
+msgstr "طلب وصول MCP إلى دردشات"
+
+msgid "MCP port updated to {port}"
+msgstr "تم تحديث منفذ MCP إلى {port}"
+
+msgid "MCP write approval"
+msgstr "موافقة كتابة MCP"
+
+msgid "MCP write approval needed"
+msgstr "مطلوب موافقة كتابة MCP"
+
+msgid "Manage Chat Access"
+msgstr "إدارة الوصول إلى الدردشات"
+
+msgid "Message scheduled for {time}"
+msgstr "تمت جدولة الرسالة في {time}"
+
+msgid "Message text cannot be empty"
+msgstr "لا يمكن أن يكون نص الرسالة فارغاً"
+
+msgid "Moved to Review Queue"
+msgstr "نُقل إلى طابور المراجعة"
+
+msgid "Network security mode"
+msgstr "وضع أمان الشبكة"
+
+msgid "New MCP Agent"
+msgstr "وكيل MCP جديد"
+
+msgid "New Outbound Webhook"
+msgstr "Webhook صادر جديد"
+
+msgid "New statuses received while WhatZap Desktop is connected appear here automatically."
+msgstr "تظهر الحالات الجديدة المستلمة أثناء اتصال WhatZap Desktop هنا تلقائياً."
+
+msgid "No MCP agents yet"
+msgstr "لا يوجد وكلاء MCP بعد"
+
+msgid "No access log entries yet"
+msgstr "لا توجد سجلات وصول بعد"
+
+msgid "No channels match the current filter."
+msgstr "لا توجد قنوات تطابق التصفية الحالية."
+
+msgid "No chats or groups match the current filter."
+msgstr "لا توجد دردشات أو مجموعات تطابق التصفية الحالية."
+
+msgid "No matching queued requests"
+msgstr "لا توجد طلبات منتظرة مطابقة"
+
+msgid "No text messages in queue to save as drafts"
+msgstr "لا توجد رسائل نصية في الطابور لحفظها كمسودات"
+
+msgid "No webhooks configured"
+msgstr "لم يتم إعداد أي webhooks"
+
+msgid "Only one confirmation popup appears at a time. Timed-out or concurrent AI write requests wait safely here, and agents are told not to resend them."
+msgstr "تظهر نافذة تأكيد واحدة فقط في كل مرة. تنتظر طلبات الكتابة المتزامنة أو المنتهية المهلة هنا بأمان، ويُبلَّغ الوكلاء بعدم إعادة إرسالها."
+
+msgid "Only text messages can be saved as drafts"
+msgstr "يمكن حفظ الرسائل النصية فقط كمسودات"
+
+msgid "Open MCP & Webhooks settings"
+msgstr "فتح إعدادات MCP وWebhooks"
+
+msgid "Open this chat"
+msgstr "فتح هذه الدردشة"
+
+msgid "Optional wake keywords (comma-separated)"
+msgstr "كلمات مفتاحية اختيارية للإيقاظ (مفصولة بفاصلة)"
+
+msgid "Optional wake trigger prefix (e.g. @ai or /ask)"
+msgstr "بادئة إيقاظ اختيارية (مثل @ai أو /ask)"
+
+msgid "Pause when App Lock is engaged"
+msgstr "إيقاف مؤقت عند تفعيل قفل التطبيق"
+
+msgid "Paused while locked"
+msgstr "متوقف مؤقتاً أثناء القفل"
+
+msgid "Payload privacy mode"
+msgstr "وضع خصوصية المحتوى"
+
+msgid "Pending AI Write Requests"
+msgstr "طلبات كتابة الذكاء الاصطناعي المنتظرة"
+
+msgid "Pending approval"
+msgstr "بانتظار الموافقة"
+
+msgid "Phone Approval Relay"
+msgstr "مرحل الموافقة عبر الهاتف"
+
+msgid "Phone Approval Relay paused"
+msgstr "تم إيقاف مرحل الموافقة عبر الهاتف مؤقتاً"
+
+msgid "Phone Approval Relay updated"
+msgstr "تم تحديث مرحل الموافقة عبر الهاتف"
+
+msgid "Phone controls: React 👍 / ❤️ / ✅ to approve · 📝 / 💾 to save draft · ❌ / 👎 to dismiss · Reply with new text to edit & send, or /draft, /send, /cancel."
+msgstr "التحكم من الهاتف: تفاعل بـ 👍 / ❤️ / ✅ للموافقة · 📝 / 💾 للحفظ كمسودة · ❌ / 👎 للتجاهل · ردّ بنص جديد للتعديل والإرسال، أو /draft أو /send أو /cancel."
+
+msgid "Pick a group or chat for relay…"
+msgstr "اختر مجموعة أو دردشة للمرحل…"
+
+msgid "Popup busy"
+msgstr "النافذة مشغولة"
+
+msgid "Prevents WhatZap Desktop from announcing online presence while the app is open."
+msgstr "يمنع WhatZap Desktop من إظهار حالة الاتصال أثناء فتح التطبيق."
+
+msgid "Queued draft"
+msgstr "مسودة في الطابور"
+
+msgid "Queued message updated"
+msgstr "تم تحديث الرسالة المنتظرة"
+
+msgid "Queued request dismissed"
+msgstr "تم تجاهل الطلب المنتظر"
+
+msgid "Queued while busy"
+msgstr "في الطابور أثناء الانشغال"
+
+msgid "Quick Connect Client Config"
+msgstr "إعداد الاتصال السريع للعميل"
+
+msgid "Read chats, messages, contacts & search"
+msgstr "قراءة الدردشات والرسائل وجهات الاتصال والبحث"
+
+msgid "Read-only"
+msgstr "للقراءة فقط"
+
+msgid "Refresh log"
+msgstr "تحديث السجل"
+
+msgid "Registered AI Agents & API Keys"
+msgstr "وكلاء الذكاء الاصطناعي ومفاتيح API المسجلة"
+
+msgid "Relay account:"
+msgstr "حساب المرحل:"
+
+msgid "Relay destination"
+msgstr "وجهة المرحل"
+
+msgid "Relayed to phone"
+msgstr "تم الإرسال للهاتف"
+
+msgid "Replying to a relay card with new text edits and sends it immediately."
+msgstr "الرد على بطاقة المرحل بنص جديد يعدّل الرسالة ويرسلها فوراً."
+
+msgid "Reshare to my status"
+msgstr "إعادة النشر إلى حالتي"
+
+msgid "Review Queue"
+msgstr "طابور المراجعة"
+
+msgid "Review Queue is empty"
+msgstr "طابور المراجعة فارغ"
+
+msgid "Review before WhatZap Desktop sends this to WhatsApp"
+msgstr "راجع قبل أن يرسل WhatZap Desktop هذا إلى واتساب"
+
+msgid "Review later"
+msgstr "مراجعة لاحقاً"
+
+msgid "Review later (Move to Queue)"
+msgstr "مراجعة لاحقاً (نقل إلى الطابور)"
+
+msgid "Revoke"
+msgstr "إبطال"
+
+msgid "Rotate API key"
+msgstr "تدوير مفتاح API"
+
+msgid "Rotate HMAC signing secret"
+msgstr "تدوير سر توقيع HMAC"
+
+msgid "Save all drafts"
+msgstr "حفظ كل المسودات"
+
+msgid "Save as Draft"
+msgstr "حفظ كمسودة"
+
+msgid "Save changes"
+msgstr "حفظ التغييرات"
+
+msgid "Save edit"
+msgstr "حفظ التعديل"
+
+msgid "Save this privacy audience to your phone as your default"
+msgstr "احفظ جمهور الخصوصية هذا على هاتفك كإعداد افتراضي"
+
+msgid "Save webhook"
+msgstr "حفظ Webhook"
+
+msgid "Saved as draft in {chat}"
+msgstr "تم الحفظ كمسودة في {chat}"
+
+msgid "Saved for later"
+msgstr "محفوظ للاحقاً"
+
+msgid "Saved {count} messages as chat drafts"
+msgstr "تم حفظ {count} رسائل كمسودات للدردشات"
+
+msgid "Scheduled reminders"
+msgstr "التذكيرات المجدولة"
+
+msgid "Scoped strictly to this agent. Other agents still ask for confirmation, and Read-only, Blocked, and Locked chats stay protected."
+msgstr "مقتصر على هذا الوكيل فقط. الوكلاء الآخرون سيظلون يطلبون التأكيد، وتبقى الدردشات للقراءة فقط والمحظورة والمقفلة محمية."
+
+msgid "Screen privacy blur disabled"
+msgstr "تم تعطيل تمويه خصوصية الشاشة"
+
+msgid "Screen privacy blur enabled"
+msgstr "تم تفعيل تمويه خصوصية الشاشة"
+
+msgid "Search agent, chat, or text"
+msgstr "ابحث عن وكيل أو دردشة أو نص"
+
+msgid "Search agent, tool, chat…"
+msgstr "ابحث عن وكيل أو أداة أو دردشة…"
+
+msgid "Secure Outbound Webhooks"
+msgstr "Webhooks صادرة آمنة"
+
+msgid "Select all"
+msgstr "تحديد الكل"
+
+msgid "Select at least 1 chat"
+msgstr "اختر دردشة واحدة على الأقل"
+
+msgid "Select at least one webhook event"
+msgstr "اختر حدث webhook واحداً على الأقل"
+
+msgid "Select which chats to allow for this agent"
+msgstr "اختر الدردشات المسموح بها لهذا الوكيل"
+
+msgid "Selected: {count}"
+msgstr "المحدد: {count}"
+
+msgid "Self-chat (Message Yourself)"
+msgstr "الدردشة الذاتية (راسل نفسك)"
+
+msgid "Send & always allow in chat"
+msgstr "إرسال وسماح دائماً في الدردشة"
+
+msgid "Send all"
+msgstr "إرسال الكل"
+
+msgid "Send messages & reactions"
+msgstr "إرسال الرسائل والتفاعلات"
+
+msgid "Send now"
+msgstr "إرسال الآن"
+
+msgid "Sending signed test webhook…"
+msgstr "جارٍ إرسال webhook تجريبي موقّع…"
+
+msgid "Sends now and auto-approves future writes in this chat for {agent} only"
+msgstr "يرسل الآن ويعتمد تلقائياً الكتابة المستقبلية في هذه الدردشة لـ {agent} فقط"
+
+msgid "Sent automatically at the scheduled time while WhatZap Desktop is open (also available in the chat menu)."
+msgstr "يُرسل تلقائياً في الوقت المجدول أثناء فتح WhatZap Desktop (متاح أيضاً في قائمة الدردشة)."
+
+msgid "Sent to {chat}"
+msgstr "تم الإرسال إلى {chat}"
+
+msgid "Sent {sent}, blocked {failed} by policy"
+msgstr "تم إرسال {sent}، وحُظر {failed} بواسطة السياسة"
+
+msgid "Server & Security Controls"
+msgstr "إعدادات الخادم والأمان"
+
+msgid "Server stopped (local-only)"
+msgstr "الخادم متوقف (محلي فقط)"
+
+msgid "Show"
+msgstr "إظهار"
+
+msgid "Show more ({remaining} remaining)"
+msgstr "عرض المزيد (متبقٍ {remaining})"
+
+msgid "Showing {shown} of {total}"
+msgstr "عرض {shown} من {total}"
+
+msgid "Status notifications disabled for {name}"
+msgstr "تم تعطيل إشعارات الحالة لـ {name}"
+
+msgid "Status notifications enabled for {name}"
+msgstr "تم تفعيل إشعارات الحالة لـ {name}"
+
+msgid "Status privacy synced to phone"
+msgstr "تمت مزامنة خصوصية الحالة مع الهاتف"
+
+msgid "Status publish failed: {error}"
+msgstr "فشل نشر الحالة: {error}"
+
+msgid "Status published ({count})"
+msgstr "تم نشر الحالة ({count})"
+
+msgid "Sticker saved to {path}"
+msgstr "تم حفظ الملصق في {path}"
+
+msgid "Store message previews in encrypted access log"
+msgstr "حفظ معاينات الرسائل في سجل الوصول المشفر"
+
+msgid "Strictly bound to 127.0.0.1 (never exposed to LAN)"
+msgstr "مقيد بـ 127.0.0.1 فقط (غير مكشوف للشبكة المحلية)"
+
+msgid "Sync hidden contacts from phone"
+msgstr "مزامنة جهات الاتصال المخفية من الهاتف"
+
+msgid "Sync to phone"
+msgstr "مزامنة إلى الهاتف"
+
+msgid "Synced from phone: My contacts"
+msgstr "متزامن من الهاتف: جهات اتصالي"
+
+msgid "Synced from phone: My contacts except {count} hidden"
+msgstr "متزامن من الهاتف: جهات اتصالي باستثناء {count} مخفية"
+
+msgid "Synced from phone: Only share with {count} contacts"
+msgstr "متزامن من الهاتف: المشاركة فقط مع {count} جهات اتصال"
+
+msgid "Syncing status privacy from phone…"
+msgstr "جارٍ مزامنة خصوصية الحالة من الهاتف…"
+
+msgid "Target URL"
+msgstr "رابط الهدف"
+
+msgid "Target WhatsApp account is no longer linked"
+msgstr "حساب واتساب المستهدف لم يعد مرتبطاً"
+
+msgid "Test"
+msgstr "اختبار"
+
+msgid "The previous key is immediately revoked. Copy this new key now — it will not be shown again."
+msgstr "تم إبطال المفتاح السابق فوراً. انسخ هذا المفتاح الجديد الآن — لن يُعرض مرة أخرى."
+
+msgid "Timed out"
+msgstr "انتهت المهلة"
+
+msgid "Trigger events"
+msgstr "الأحداث المشغلة"
+
+msgid "Try clearing your search or switching back to All queued in the sidebar."
+msgstr "جرّب مسح البحث أو العودة إلى الكل في الشريط الجانبي."
+
+msgid "Type:"
+msgstr "النوع:"
+
+msgid "URL passes SSRF & scheme checks (redirects disabled, HMAC-SHA256 signed)"
+msgstr "يجتاز الرابط فحوصات SSRF والبروتوكول (إعادة التوجيه معطلة، موقّع بـ HMAC-SHA256)"
+
+msgid "Update your receiver to verify X-WhatZap-Signature-256 with this new HMAC-SHA256 secret."
+msgstr "حدّث المستقبِل للتحقق من X-WhatZap-Signature-256 باستخدام سر HMAC-SHA256 الجديد."
+
+msgid "Use this HMAC-SHA256 secret to verify X-WhatZap-Signature-256 on incoming webhook requests."
+msgstr "استخدم سر HMAC-SHA256 هذا للتحقق من X-WhatZap-Signature-256 في طلبات webhook الواردة."
+
+msgid "Voice preview failed: {error}"
+msgstr "فشلت معاينة الصوت: {error}"
+
+msgid "Wake local agents or custom apps with HMAC-SHA256 signed events & SSRF protection."
+msgstr "أيقظ الوكلاء المحليين أو التطبيقات المخصصة بأحداث موقّعة بـ HMAC-SHA256 وحماية SSRF."
+
+msgid "Webhook name"
+msgstr "اسم Webhook"
+
+msgid "Webhook removed"
+msgstr "تمت إزالة Webhook"
+
+msgid "Webhook updated"
+msgstr "تم تحديث Webhook"
+
+msgid "WhatsApp chat"
+msgstr "دردشة واتساب"
+
+msgid "When an AI agent tries to send a message while you are away or another approval popup is open, it will land here safely for your review."
+msgstr "عندما يحاول وكيل ذكاء اصطناعي إرسال رسالة أثناء غيابك أو أثناء فتح نافذة موافقة أخرى، ستصل هنا بأمان لمراجعتها."
+
+msgid "When off, previews are stored as [redacted] in mcp_audit.db"
+msgstr "عند التعطيل، تُحفظ المعاينات كـ [redacted] في mcp_audit.db"
+
+msgid "Write approval popup timeout"
+msgstr "مهلة نافذة موافقة الكتابة"
+
+msgid "Write guard (for this agent)"
+msgstr "حماية الكتابة (لهذا الوكيل)"
+
+msgid "Write: Always allow"
+msgstr "الكتابة: سماح دائماً"
+
+msgid "Write: Ask popup"
+msgstr "الكتابة: سؤال بنافذة"
+
+msgid "Write: Off"
+msgstr "الكتابة: معطلة"
+
+msgid "agents"
+msgstr "وكلاء"
+
+msgid "events (24h)"
+msgstr "أحداث (24 ساعة)"
+
+msgid "trusted chats"
+msgstr "دردشات موثوقة"
+
+msgid "webhooks"
+msgstr "webhooks"
+
+msgid "{agent} request timed out and moved to Review Queue"
+msgstr "انتهت مهلة طلب {agent} ونُقل إلى طابور المراجعة"
+
+msgid "{count} waiting"
+msgstr "{count} بالانتظار"
+
+msgid "{name} is now online"
+msgstr "{name} متصل الآن"
+
+msgid "{secs}s -> Queue"
+msgstr "{secs}ث ← الطابور"
+
+msgid "{selected} of {total} selected"
+msgstr "تم تحديد {selected} من {total}"
+
+msgid "Cleared {count} cached emoji file"
+msgid_plural "Cleared {count} cached emoji files"
+msgstr[0] "تم مسح {count} ملف رمز تعبيري مخبأ"
+msgstr[1] "تم مسح {count} ملف رمز تعبيري مخبأ"
+msgstr[2] "تم مسح ملفين من الرموز التعبيرية المخبأة"
+msgstr[3] "تم مسح {count} ملفات رموز تعبيرية مخبأة"
+msgstr[4] "تم مسح {count} ملف رمز تعبيري مخبأ"
+msgstr[5] "تم مسح {count} ملف رمز تعبيري مخبأ"
+
+msgid "Granted access to {count} chat"
+msgid_plural "Granted access to {count} chats"
+msgstr[0] "تم منح الوصول إلى {count} دردشة"
+msgstr[1] "تم منح الوصول إلى دردشة واحدة"
+msgstr[2] "تم منح الوصول إلى دردشتين"
+msgstr[3] "تم منح الوصول إلى {count} دردشات"
+msgstr[4] "تم منح الوصول إلى {count} دردشة"
+msgstr[5] "تم منح الوصول إلى {count} دردشة"
+
+msgid "Message sent to {count} chat"
+msgid_plural "Message sent to {count} chats"
+msgstr[0] "تم إرسال الرسالة إلى {count} دردشة"
+msgstr[1] "تم إرسال الرسالة إلى دردشة واحدة"
+msgstr[2] "تم إرسال الرسالة إلى دردشتين"
+msgstr[3] "تم إرسال الرسالة إلى {count} دردشات"
+msgstr[4] "تم إرسال الرسالة إلى {count} دردشة"
+msgstr[5] "تم إرسال الرسالة إلى {count} دردشة"
+
+msgid "{count} group"
+msgid_plural "{count} groups"
+msgstr[0] "{count} مجموعة"
+msgstr[1] "مجموعة واحدة"
+msgstr[2] "مجموعتان"
+msgstr[3] "{count} مجموعات"
+msgstr[4] "{count} مجموعة"
+msgstr[5] "{count} مجموعة"
+
+msgid "Full"
+msgstr "كامل"
+
+msgid "All queued"
+msgstr "كل المنتظر"
+
+msgid "Messages"
+msgstr "الرسائل"
+
+msgid "Reactions"
+msgstr "التفاعلات"
+
+msgid "Access requests"
+msgstr "طلبات الوصول"

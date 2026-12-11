@@ -103,6 +103,14 @@ pub struct StatusAudienceSpec {
     pub jids: Vec<ChatId>,
 }
 
+/// Phone-synced WhatsApp Status privacy settings (`RegularHigh` `status_privacy`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SyncedStatusPrivacy {
+    pub mode: StatusAudienceMode,
+    /// Canonical JIDs for `Exclude` (hidden contacts) or `OnlyShareWith`.
+    pub user_jids: Vec<ChatId>,
+}
+
 /// Media kind of a captured WhatsApp Status update (`status@broadcast`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1008,6 +1016,9 @@ pub struct GbSettings {
     // --- Interface e organização (26-30) ---
     /// 26. Show GB-style top tabs (Conversas, Não lidas, Grupos, Favoritos) in chat list.
     pub classic_chat_tabs: bool,
+    /// Group WhatsApp Community subgroups under clickable parent Community cards (mobile-style).
+    #[serde(default)]
+    pub community_grouping: bool,
     /// 27a. Allow pinning more than 3 chats locally at the top of the list.
     pub unlimited_local_pins: bool,
     /// 27b. Chat IDs pinned locally beyond WhatsApp's 3-pin limit.
@@ -1131,6 +1142,7 @@ impl Default for GbSettings {
             cycle_all_voice_speeds: true,
             send_images_hd: true,
             classic_chat_tabs: false,
+            community_grouping: false,
             unlimited_local_pins: true,
             local_pinned_chats: Vec::new(),
             notify_online_contacts: Vec::new(),
@@ -1572,11 +1584,21 @@ pub struct GbRuntimeState {
     pub status_selected: Option<String>,
     pub status_reply_draft: String,
     pub status_story_started: Option<std::time::Instant>,
+    pub status_story_elapsed: f32,
+    pub status_story_last_tick: Option<std::time::Instant>,
     pub status_story_paused: bool,
     pub status_show_composer: bool,
     pub status_audience_mode: StatusAudienceMode,
     pub status_audience_selected: HashSet<ChatId>,
     pub status_audience_search: String,
+    /// Phone-synced Status privacy settings (`RegularHigh` `status_privacy`).
+    pub synced_status_privacy: Option<SyncedStatusPrivacy>,
+    /// True once the user modifies the Status audience locally before syncing to phone.
+    pub status_audience_dirty: bool,
+    /// Status ID waiting for on-demand media download before opening the Status Media Studio.
+    pub pending_reshare_status_id: Option<String>,
+    /// Currently drilled-into WhatsApp Community parent JID when mobile-style grouping is active.
+    pub open_community: Option<ChatId>,
     pub status_video_started: Option<String>,
     pub status_video_failed: Option<String>,
     /// Whether the "Viewed by" viewer-list drawer is open on the Story Stage for an own status.
@@ -1700,11 +1722,17 @@ impl Default for GbRuntimeState {
             status_selected: None,
             status_reply_draft: String::new(),
             status_story_started: None,
+            status_story_elapsed: 0.0,
+            status_story_last_tick: None,
             status_story_paused: false,
             status_show_composer: false,
             status_audience_mode: StatusAudienceMode::Default,
             status_audience_selected: HashSet::new(),
             status_audience_search: String::new(),
+            synced_status_privacy: None,
+            status_audience_dirty: false,
+            pending_reshare_status_id: None,
+            open_community: None,
             status_video_started: None,
             status_video_failed: None,
             status_viewers_open: false,
@@ -1759,6 +1787,11 @@ pub enum GbBgEvent {
     },
     /// User picked an image or video file to stage inside the Status Creation Studio.
     StatusMediaDraftLoaded(StatusMediaDraft),
+    /// Existing status media loaded into the Status Creation Studio for resharing with optional caption.
+    StatusReshareDraftLoaded {
+        draft: StatusMediaDraft,
+        caption: Option<String>,
+    },
     /// Background photo/video render completed for a Status Studio draft; ready to publish.
     StatusDraftReady {
         result: Result<PathBuf, String>,
@@ -2080,7 +2113,7 @@ pub const TRANSLATE_LANGS: &[(&str, &str)] = &[
 pub fn translate_text_sync(text: &str, target_lang: &str) -> Result<String, String> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
-        return Err("Texto vazio".into());
+        return Err("Empty text".into());
     }
     let encoded = percent_encode(trimmed);
     let url = format!(

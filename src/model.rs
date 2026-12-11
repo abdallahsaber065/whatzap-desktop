@@ -2286,17 +2286,25 @@ pub enum McpQueueFilter {
     All,
     Messages,
     Reactions,
+    AccessRequests,
     TimedOut,
 }
 
 impl McpQueueFilter {
-    pub const ALL: [Self; 4] = [Self::All, Self::Messages, Self::Reactions, Self::TimedOut];
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::Messages,
+        Self::Reactions,
+        Self::AccessRequests,
+        Self::TimedOut,
+    ];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::All => "All queued",
             Self::Messages => "Messages",
             Self::Reactions => "Reactions",
+            Self::AccessRequests => "Access requests",
             Self::TimedOut => "Timed out",
         }
     }
@@ -3826,6 +3834,12 @@ pub enum Action {
     SendSticker(PathBuf),
     /// Saves a sticker for the picker.
     SaveSticker(PathBuf),
+    /// Saves a chat sticker to favorites, downloading its audio track first if missing.
+    SaveChatSticker {
+        path: PathBuf,
+        chat: ChatId,
+        message: String,
+    },
     /// Removes a saved sticker.
     ForgetSticker(PathBuf),
     /// Takes a sticker out of Recent.
@@ -4380,6 +4394,16 @@ pub enum Action {
     GbPublishStatusDraft,
     /// Cancels an in-flight Status publish operation.
     GbCancelStatusPublish,
+    /// Reshares an existing Status update into the Status Creation Studio (downloading media first if needed).
+    GbReshareStatus(String),
+    /// Pushes the currently selected Status privacy mode & contact list back to the phone as the new default.
+    GbSyncStatusPrivacyToPhone,
+    /// Refreshes the phone's synced Status privacy hidden/allowed contacts list.
+    GbRefreshStatusPrivacy,
+    /// Toggles official mobile-style Community Grouping in the chat list.
+    GbToggleCommunityGrouping,
+    /// Opens or closes a Community drill-down folder in the chat sidebar.
+    GbOpenCommunity(Option<ChatId>),
     /// Toggles per-contact new-status notifications (module 32).
     GbToggleWatchStatus(ChatId),
     /// Requests a dry-run preview for the current selective cleanup filter (module 25).
@@ -4545,6 +4569,13 @@ pub enum Action {
     },
     /// Opens Settings -> MCP & Webhooks -> Chat Access directly (e.g. from Chat Info).
     McpOpenChatAccessSettings,
+    /// Updates Phone Approval Relay settings (self-chat or dedicated group forwarding).
+    McpSetPhoneRelay(crate::mcp::config::PhoneRelayConfig),
+    /// Grants selected chats for a queued bulk `request_chat_access` item.
+    McpQueueGrantAccess {
+        item_id: String,
+        grants: Vec<(ChatId, crate::mcp::config::ChatAccessLevel)>,
+    },
 }
 
 #[cfg(test)]

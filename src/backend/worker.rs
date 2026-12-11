@@ -1394,6 +1394,7 @@ pub async fn run(
         sticker_fetches: HashSet::new(),
         sticker_downloads: HashSet::new(),
         sticker_audio_downloads: HashSet::new(),
+        pending_audio_sticker_favorites: HashMap::new(),
         recent_hashes: HashMap::new(),
         emoji_cache: HashMap::new(),
         favorite_fetches: HashSet::new(),
@@ -1575,6 +1576,9 @@ pub async fn run(
                 worker.expire_older_requests();
                 worker.retry_avatars();
                 worker.pump_group_info();
+                if matches!(worker.status, LinkStatus::Connected) {
+                    worker.push_favorites();
+                }
                 worker.pump_favorite_stickers();
                 worker.resume_sticker_fetches();
                 worker.pump_read_sync();
@@ -2308,6 +2312,7 @@ struct Worker {
     sticker_downloads: HashSet<(ChatId, String)>,
     /// Active audio-sticker sound downloads by chat and message id.
     sticker_audio_downloads: HashSet<(ChatId, String)>,
+    pending_audio_sticker_favorites: HashMap<(ChatId, String), PathBuf>,
     /// Cancel flags of the files being sent.
     /// Content hashes of the stickers last listed in Recent, by file.
     recent_hashes: HashMap<PathBuf, String>,
@@ -5567,10 +5572,12 @@ impl Worker {
                 self.retry_avatars();
                 self.pump_read_sync();
                 self.pump_favorite_chats();
+                self.sync_status_privacy_on_connect();
                 self.poll_history.reconnect(Instant::now());
                 self.push_favorites();
                 self.fetch_missing_favorites();
                 self.fetch_missing_stickers();
+                self.emit_stickers();
                 if std::mem::take(&mut self.sync_stickers_on_connect) {
                     self.sync_all_stickers(false);
                 } else {
@@ -5938,6 +5945,7 @@ impl Worker {
             E::RemoveRecentStickerUpdate(update) => self.recent_sticker_removed(update),
             E::FavoriteStickerUpdate(update) => self.favorite_sticker_update(update),
             E::FavoritesUpdate(update) => self.favorite_chats_update(update),
+            E::StatusPrivacyUpdate(update) => self.emit_status_privacy_action(&update.action),
             E::StarUpdate(update) => self.star_update(update),
             E::LockChatUpdate(update) => {
                 let chat = self.canonical(&update.jid);
@@ -9227,7 +9235,9 @@ impl Worker {
                 quoting,
                 mentions,
                 preview,
-            } => self.send_text(chat, text, quoting, mentions, preview),
+            } => {
+                let _ = self.send_text(chat, text, quoting, mentions, preview);
+            }
             Command::FetchLinkPreview { url } => self.fetch_link_preview(url),
             Command::SendLocation {
                 chat,
@@ -9623,7 +9633,50 @@ impl Worker {
                 quoting,
             } => self.send_sticker(chat, path, quoting),
             Command::SaveSticker { path } => {
-                self.favorite_sticker(&path);
+                if let Some(audio_only) = self.favorite_sticker(&path) {
+                    let msg = if audio_only {
+                        "Audio sticker added to favorites"
+                    } else {
+                        "Added to favorites"
+                    };
+                    self.emit(Event::Info(msg.to_owned()));
+                }
+            }
+            Command::SaveChatSticker {
+                path,
+                chat,
+                message,
+            } => {
+                let existing_audio = self
+                    .archive
+                    .message(&chat, &message)
+                    .ok()
+                    .flatten()
+                    .and_then(|row| match row.content {
+                        Content::Sticker {
+                            audio: Some(audio), ..
+                        } => audio.path.filter(|p| p.is_file()),
+                        _ => None,
+                    });
+                let dir = self.dirs.saved_sticker_dir();
+                let made_dir = self.dirs.sticker_cache_dir().join("made");
+                let local_audio = existing_audio.or_else(|| {
+                    std::fs::read(&path).ok().and_then(|bytes| {
+                        super::sticker_maker::find_audio_sidecar(&path, &bytes, &dir, &made_dir)
+                    })
+                });
+                if let Some(audio_path) = local_audio {
+                    if self
+                        .favorite_sticker_with_audio(&path, Some(&audio_path))
+                        .is_some()
+                    {
+                        self.emit(Event::Info("Audio sticker added to favorites".to_owned()));
+                    }
+                } else {
+                    self.pending_audio_sticker_favorites
+                        .insert((chat.clone(), message.clone()), path);
+                    self.download_sticker_audio(chat, message);
+                }
             }
             Command::RemoveRecentSticker { path } => self.remove_recent_sticker(&path),
             Command::ForgetSticker { path } => self.unfavorite_sticker(&path),
@@ -10643,7 +10696,7 @@ impl Worker {
                     let msg = if local_audio_only {
                         "Audio sticker saved to favorites (without a muted copy on your phone)."
                     } else {
-                        "Figurinha adicionada aos seus favoritos do WhatsApp!"
+                        "Sticker added to your favorites!"
                     };
                     self.emit(Event::Info(msg.to_owned()));
                 }
@@ -10813,6 +10866,11 @@ impl Worker {
                     )));
                 }
             }
+            Command::RefreshStatusPrivacy => self.refresh_status_privacy(),
+            Command::SaveStatusPrivacy { mode, user_jids } => {
+                self.save_status_privacy(mode, user_jids);
+            }
+            Command::DownloadStatusMedia(entry) => self.download_status_media(*entry),
             Command::ReplyStatus {
                 sender,
                 status_id,
@@ -10883,6 +10941,12 @@ impl Worker {
                 self.handle_mcp_download_media(request, reply);
             }
             Command::McpWrite { request, reply } => self.handle_mcp_write(request, reply),
+            Command::McpSendRelay {
+                chat_id,
+                text,
+                reply_to_message_id,
+                reply,
+            } => self.handle_mcp_send_relay(chat_id, text, reply_to_message_id, reply),
             Command::GifResults {
                 query,
                 offset,
@@ -11428,6 +11492,22 @@ impl Worker {
                     let saved = self.archive.put_sticker_audio_path(&chat, &id, Some(&path));
                     confirmed_download(path, saved)
                 });
+                if let Some(webp_path) = self
+                    .pending_audio_sticker_favorites
+                    .remove(&(chat.clone(), id.clone()))
+                {
+                    let audio_ref = result.as_ref().ok().map(PathBuf::as_path);
+                    if let Some(audio_only) =
+                        self.favorite_sticker_with_audio(&webp_path, audio_ref)
+                    {
+                        let msg = if audio_only {
+                            "Audio sticker added to favorites"
+                        } else {
+                            "Added to favorites"
+                        };
+                        self.emit(Event::Info(msg.to_owned()));
+                    }
+                }
                 self.emit(Event::StickerAudio {
                     chat,
                     message: id,
@@ -12051,18 +12131,18 @@ impl Worker {
         quoting: Option<crate::model::ReplyTarget>,
         mentions: Vec<String>,
         preview: Option<crate::model::ComposedPreview>,
-    ) {
+    ) -> Option<String> {
         let (context, shown) = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(Some((context, shown))) => (Some(context), Some(shown)),
             Ok(None) => (None, None),
             Err(reason) => {
                 self.refuse(chat, quoting, Unsent::Text(text), reason);
-                return;
+                return None;
             }
         };
         let (Some(client), Some(jid)) = (self.connected_client(), Self::jid_of(&chat)) else {
             self.refuse(chat, quoting, Unsent::Text(text), Refusal::Offline);
-            return;
+            return None;
         };
         let mut mentions = mentions;
         if self.wants_mention_all(&chat, &text) {
@@ -12098,11 +12178,12 @@ impl Worker {
             self.commands.clone(),
             chat,
             jid,
-            id,
+            id.clone(),
             message,
             expiration,
             None,
         ));
+        Some(id)
     }
 
     /// Builds the outgoing body, its stored content and thumbnail. A preview
@@ -15145,6 +15226,209 @@ impl Worker {
         ));
     }
 
+    /// Converts a `whatsapp-rust` `StatusPrivacyAction` into canonical UI state and emits `Event::StatusPrivacy`.
+    fn emit_status_privacy_action(&self, action: &wa::sync_action_value::StatusPrivacyAction) {
+        use wa::sync_action_value::status_privacy_action::StatusDistributionMode;
+        let mode = match action.mode.and_then(|value| value.as_known()) {
+            Some(StatusDistributionMode::DENY_LIST) => crate::gb::StatusAudienceMode::Exclude,
+            Some(StatusDistributionMode::ALLOW_LIST | StatusDistributionMode::CUSTOM_LIST) => {
+                crate::gb::StatusAudienceMode::OnlyShareWith
+            }
+            _ => crate::gb::StatusAudienceMode::Contacts,
+        };
+        let mut seen = HashSet::new();
+        let mut user_jids = Vec::new();
+        let push_raw = |raw: &str, seen: &mut HashSet<String>, out: &mut Vec<String>| {
+            let canonical = if let Ok(parsed) = raw.parse::<Jid>() {
+                self.canonical(&parsed.to_non_ad())
+            } else {
+                self.canonical_str(raw)
+            };
+            if !canonical.is_empty() && !self.is_me(&canonical) && seen.insert(canonical.clone()) {
+                out.push(canonical);
+            }
+        };
+        if matches!(
+            action.mode.and_then(|v| v.as_known()),
+            Some(StatusDistributionMode::CUSTOM_LIST)
+        ) {
+            for list in &action.custom_lists {
+                if list.is_selected.unwrap_or(false) {
+                    for raw in &list.user_jid {
+                        push_raw(raw, &mut seen, &mut user_jids);
+                    }
+                }
+            }
+        }
+        if user_jids.is_empty() {
+            for raw in &action.user_jid {
+                push_raw(raw, &mut seen, &mut user_jids);
+            }
+        }
+        self.emit(Event::StatusPrivacy(crate::gb::SyncedStatusPrivacy {
+            mode,
+            user_jids,
+        }));
+    }
+
+    /// Emits cached Status privacy audience on connect, or triggers a RegularHigh snapshot resync if absent.
+    fn sync_status_privacy_on_connect(&self) {
+        let Some(client) = self.connected_client() else {
+            return;
+        };
+        if let Some(action) = client.status().audience() {
+            self.emit_status_privacy_action(&action);
+        } else {
+            tokio::spawn(async move {
+                let _ = client
+                    .resync_app_state(
+                        [whatsapp_rust::WAPatchName::RegularHigh],
+                        whatsapp_rust::AppStateResyncMode::Snapshot,
+                    )
+                    .await;
+            });
+        }
+    }
+
+    /// Forces a fresh `RegularHigh` snapshot sync to hydrate phone Status privacy / hidden contacts.
+    fn refresh_status_privacy(&self) {
+        let Some(client) = self.connected_client() else {
+            return;
+        };
+        if let Some(action) = client.status().audience() {
+            self.emit_status_privacy_action(&action);
+        }
+        tokio::spawn(async move {
+            let _ = client
+                .resync_app_state(
+                    [whatsapp_rust::WAPatchName::RegularHigh],
+                    whatsapp_rust::AppStateResyncMode::Snapshot,
+                )
+                .await;
+        });
+    }
+
+    /// Pushes updated Status privacy settings (`My contacts`, `Except...`, `Only with...`) back to the phone.
+    fn save_status_privacy(&self, mode: crate::gb::StatusAudienceMode, user_jids: Vec<ChatId>) {
+        use wa::sync_action_value::status_privacy_action::StatusDistributionMode;
+        let Some(client) = self.connected_client() else {
+            self.emit(Event::StatusPrivacySaved(Err(
+                "Not connected to WhatsApp".to_owned(),
+            )));
+            return;
+        };
+        let dist_mode = match mode {
+            crate::gb::StatusAudienceMode::Exclude => StatusDistributionMode::DENY_LIST,
+            crate::gb::StatusAudienceMode::OnlyShareWith => StatusDistributionMode::ALLOW_LIST,
+            crate::gb::StatusAudienceMode::Default | crate::gb::StatusAudienceMode::Contacts => {
+                StatusDistributionMode::CONTACTS
+            }
+        };
+        let wire_jids: Vec<String> = if dist_mode == StatusDistributionMode::CONTACTS {
+            Vec::new()
+        } else {
+            let mut seen = HashSet::new();
+            user_jids
+                .into_iter()
+                .filter_map(|raw| {
+                    let parsed = raw.parse::<Jid>().ok()?.to_non_ad();
+                    if parsed.is_psa() || parsed.user == "0" || parsed.is_group() {
+                        return None;
+                    }
+                    let s = parsed.to_string();
+                    seen.insert(s.clone()).then_some(s)
+                })
+                .collect()
+        };
+        let mut action = wa::sync_action_value::StatusPrivacyAction::default();
+        action.mode = Some(dist_mode.into());
+        action.user_jid = wire_jids;
+        let mut value = wa::SyncActionValue::default();
+        value.timestamp = Some(crate::util::now().saturating_mul(1000));
+        value.status_privacy = MessageField::some(action.clone());
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        // Optimistically reflect our new saved default in UI state as well.
+        self.emit_status_privacy_action(&action);
+        tokio::spawn(async move {
+            let result = client
+                .send_app_state_action(&whatsapp_rust::schemas::STATUS_PRIVACY, &[], &value)
+                .await
+                .map_err(|err| err.to_string());
+            let _ = events.send(Event::StatusPrivacySaved(result));
+            waker.wake();
+        });
+    }
+
+    /// Downloads an incoming Status attachment on demand from its cached raw protobuf.
+    fn download_status_media(&self, entry: crate::gb::StatusEntry) {
+        let Some(client) = self.connected_client() else {
+            return;
+        };
+        let status_id = entry.id.clone();
+        let raw_path = self.status_raw_path(&status_id);
+        let dir = self.dirs.media_cache_dir().join("statuses");
+        let safe_id: String = status_id
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let default_mime = match entry.kind {
+            crate::gb::StatusKind::Video => "video/mp4",
+            _ => "image/jpeg",
+        };
+        let ext = extension_for(entry.mime.as_deref().unwrap_or(default_mime), None);
+        let dest = dir.join(format!("{safe_id}.{ext}"));
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let Ok(bytes) = tokio::fs::read(&raw_path).await else {
+                log::warn!("status reshare: cached raw protobuf missing for {status_id}");
+                return;
+            };
+            let Ok(message) = wa::Message::decode_from_slice(&bytes) else {
+                log::warn!("status reshare: could not decode raw protobuf for {status_id}");
+                return;
+            };
+            let base = message.get_base_message();
+            let _ = tokio::fs::create_dir_all(&dir).await;
+            let saved = if let Some(image) = base.image_message.as_option() {
+                fetch_attachment(
+                    &client,
+                    image,
+                    &dir,
+                    &dest,
+                    ATTACHMENT_DOWNLOAD_LIMIT,
+                    false,
+                    None,
+                    None,
+                )
+                .await
+                .ok()
+            } else if let Some(video) = base.video_message.as_option() {
+                fetch_attachment(
+                    &client,
+                    video,
+                    &dir,
+                    &dest,
+                    ATTACHMENT_DOWNLOAD_LIMIT,
+                    false,
+                    None,
+                    None,
+                )
+                .await
+                .ok()
+            } else {
+                None
+            };
+            if let Some(saved_path) = saved {
+                let mut updated = entry;
+                updated.media_path = Some(saved_path);
+                let _ = events.send(Event::StatusUpdate(updated));
+                waker.wake();
+            }
+        });
+    }
+
     /// Resolves the eligible user-JID audience and wire privacy mode for publishing a Status.
     fn resolve_status_recipients(
         &self,
@@ -15154,8 +15438,20 @@ impl Worker {
         use wa::sync_action_value::status_privacy_action::StatusDistributionMode;
         use whatsapp_rust::StatusPrivacySetting;
 
+        // Build reverse PN -> LID lookup from archive mappings so we hand
+        // whatsapp-rust ready LID JIDs whenever we already know them.
+        let mut pn_to_lid: HashMap<&str, &str> = HashMap::with_capacity(self.lid_to_pn.len());
+        for (lid, pn) in &self.lid_to_pn {
+            pn_to_lid.entry(pn.as_str()).or_insert(lid.as_str());
+        }
+
         let is_eligible_user = |jid: &Jid| -> bool {
-            if jid.is_group() || jid.is_newsletter() || jid.is_status_broadcast() {
+            if jid.is_group()
+                || jid.is_newsletter()
+                || jid.is_status_broadcast()
+                || jid.is_psa()
+                || jid.user == "0"
+            {
                 return false;
             }
             let server = jid.server.as_str();
@@ -15175,10 +15471,22 @@ impl Worker {
             if !is_eligible_user(&bare) {
                 return;
             }
-            let key = bare.to_string();
-            if seen.insert(key) {
-                out.push(bare);
+            let canonical = self.canonical(&bare);
+            if !seen.insert(canonical.clone()) {
+                return;
             }
+            // Prefer known @lid JID when archive already mapped PN -> LID.
+            let preferred = if bare.server.as_str() == "s.whatsapp.net" {
+                pn_to_lid
+                    .get(canonical.as_str())
+                    .or_else(|| pn_to_lid.get(bare.to_string().as_str()))
+                    .and_then(|lid| lid.parse::<Jid>().ok())
+                    .map(|lid| lid.to_non_ad())
+                    .unwrap_or(bare)
+            } else {
+                bare
+            };
+            out.push(preferred);
         };
 
         let mut all_local: Vec<Jid> = Vec::new();
@@ -15319,6 +15627,50 @@ impl Worker {
         }
     }
 
+    /// Best-effort async PN -> LID warm-up so `send_status_message` does not drop
+    /// valid contacts whose LID has not yet been learned by `session.db`.
+    async fn warmup_status_recipient_lids(client: &Client, recipients: Vec<Jid>) -> Vec<Jid> {
+        let mut pn_missing: Vec<Jid> = Vec::new();
+        for jid in &recipients {
+            if jid.server.as_str() == "s.whatsapp.net" && !jid.is_psa() && jid.user != "0" {
+                pn_missing.push(jid.clone());
+            }
+        }
+        if pn_missing.is_empty() {
+            return recipients;
+        }
+        let mut learned: HashMap<String, Jid> = HashMap::new();
+        for chunk in pn_missing.chunks(50) {
+            if let Ok(Ok(infos)) = tokio::time::timeout(
+                Duration::from_secs(12),
+                client.contacts().get_user_info(chunk),
+            )
+            .await
+            {
+                for (pn_jid, info) in infos {
+                    if let Some(lid) = info.lid {
+                        learned.insert(pn_jid.to_non_ad().to_string(), lid.to_non_ad());
+                    }
+                }
+            }
+        }
+        if learned.is_empty() {
+            return recipients;
+        }
+        let mut seen = HashSet::new();
+        let mut out = Vec::with_capacity(recipients.len());
+        for jid in recipients {
+            let resolved = learned
+                .get(&jid.to_non_ad().to_string())
+                .cloned()
+                .unwrap_or(jid);
+            if seen.insert(resolved.to_string()) {
+                out.push(resolved);
+            }
+        }
+        out
+    }
+
     /// Publishes a text Status update to `status@broadcast`.
     fn publish_status_text(
         &mut self,
@@ -15388,9 +15740,10 @@ impl Worker {
                 waker: waker.clone(),
                 sent: false,
             };
-            let options = whatsapp_rust::StatusSendOptions::default()
-                .with_privacy(privacy)
-                .with_device_freshness(whatsapp_rust::Freshness::Refresh);
+            let recipients = Self::warmup_status_recipient_lids(&client, recipients).await;
+            // Use default Freshness::CachePreferred so a single deleted/unregistered contact
+            // does not trigger StrictRefresh CompleteDeviceListSpec failure for the entire post.
+            let options = whatsapp_rust::StatusSendOptions::default().with_privacy(privacy);
             let result = match tokio::time::timeout(
                 Duration::from_secs(90),
                 client
@@ -15477,9 +15830,8 @@ impl Worker {
                 waker: waker.clone(),
                 sent: false,
             };
-            let options = whatsapp_rust::StatusSendOptions::default()
-                .with_privacy(privacy)
-                .with_device_freshness(whatsapp_rust::Freshness::Refresh);
+            let recipients = Self::warmup_status_recipient_lids(&client, recipients).await;
+            let options = whatsapp_rust::StatusSendOptions::default().with_privacy(privacy);
             let result: Result<usize, String> = if super::status_publisher::is_video_path(&path) {
                 async {
                     let work_dir = tempfile::Builder::new()
@@ -26286,6 +26638,7 @@ mod receipt_tests {
             sticker_fetches: HashSet::new(),
             sticker_downloads: HashSet::new(),
             sticker_audio_downloads: HashSet::new(),
+            pending_audio_sticker_favorites: HashMap::new(),
             recent_hashes: HashMap::new(),
             emoji_cache: HashMap::new(),
             favorite_fetches: HashSet::new(),

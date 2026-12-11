@@ -18,7 +18,7 @@ const FIRST: Duration = Duration::from_secs(30);
 const LONGEST: Duration = Duration::from_secs(15 * 60);
 /// How long a favorite whose file is gone from the servers rests before it
 /// is asked for again.
-pub(super) const GONE_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+pub(super) const GONE_FOR: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Default)]
 pub(super) struct Pace {

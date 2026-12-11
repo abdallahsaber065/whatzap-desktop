@@ -752,6 +752,30 @@ fn sections(app: &App) -> Vec<Section> {
             }
         },
     );
+    chats.row(
+        translated(locale, "Group communities"),
+        translated(
+            locale,
+            "Collapse community subgroups under their community row, like the mobile app. Click a community to open its channels and groups.",
+        ),
+        move |ui, app| {
+            let mut grouped = app.settings.gb.community_grouping;
+            let response = widgets::switch(ui, &palette, &mut grouped);
+            theme::reveal_focus(&response);
+            let label = crate::i18n::gettext(app.locale, "Group communities");
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::CheckBox,
+                    ui.is_enabled(),
+                    grouped,
+                    label.as_ref(),
+                )
+            });
+            if response.changed() {
+                app.actions.push(Action::GbToggleCommunityGrouping);
+            }
+        },
+    );
     let chat_lock_enabled = app.settings.chat_lock_code_hash.is_some();
     let chat_lock_method_label =
         crate::i18n::gettext(locale, app.settings.chat_lock_method.label());

@@ -4291,6 +4291,21 @@ impl App {
                 {
                     self.backend.send(Command::LoadCallLog);
                 }
+                if !older {
+                    let relay_account = self.account().id.clone();
+                    let relay_candidates: Vec<Message> = messages
+                        .iter()
+                        .filter(|m| {
+                            m.from_me
+                                && m.quoted.is_some()
+                                && !self.mcp.is_relay_sent_id(&m.id)
+                        })
+                        .cloned()
+                        .collect();
+                    for candidate in relay_candidates {
+                        self.handle_phone_relay_reply(&relay_account, &chat, &candidate);
+                    }
+                }
                 let conversation = self.conversations.entry(chat.clone()).or_default();
                 let was_empty = conversation.messages.is_empty();
                 let messages_empty = messages.is_empty();
@@ -4525,6 +4540,10 @@ impl App {
             }
             Event::MessageUpdated(message) => {
                 let message = *message;
+                let relay_account = self.account().id.clone();
+                if !message.reactions.is_empty() {
+                    self.handle_phone_relay_reaction(&relay_account, &message);
+                }
                 if !message.chat.ends_with("@g.us")
                     && ((message.from_me
                         && matches!(
@@ -4670,8 +4689,11 @@ impl App {
                         && self.settings.gb.is_watching_online(&id)
                     {
                         let name = self.display_name(&id);
+                        let online_msg =
+                            crate::i18n::gettext(self.locale, "{name} is now online")
+                                .replace("{name}", &name);
                         if !self.app_lock.is_locked() {
-                            self.toast(format!("{name} ficou online"));
+                            self.toast(online_msg.clone());
                         }
                         if self.account().settings.notifications
                             && !self.power.conditions().display_off
@@ -4685,7 +4707,7 @@ impl App {
                             let title = if hide_sender {
                                 "WhatZap Desktop".to_owned()
                             } else {
-                                format!("{name} ficou online")
+                                online_msg
                             };
                             let body = if hide_preview {
                                 crate::i18n::pgettext(self.locale, "notification", "New message")
@@ -5706,6 +5728,12 @@ impl App {
             Event::StatusUpdate(entry) => {
                 let is_new = self.gb.upsert_status(entry.clone());
                 self.save_gb_statuses();
+                if self.gb.pending_reshare_status_id.as_deref() == Some(entry.id.as_str())
+                    && entry.media_path.as_ref().is_some_and(|p| p.exists())
+                {
+                    self.gb.pending_reshare_status_id = None;
+                    self.actions.push(Action::GbReshareStatus(entry.id.clone()));
+                }
                 let now = crate::util::now();
                 let recent = now.saturating_sub(entry.timestamp) <= 300;
                 let from_us = self.our_ids().contains(&entry.sender.as_str());
@@ -5789,7 +5817,13 @@ impl App {
                             if let Err(err) =
                                 write_mono_pcm16_wav(&preview_path, crate::voice::RATE, &samples)
                             {
-                                self.toast_error(format!("Could not prepare voice preview: {err}"));
+                                self.toast_error(
+                                    crate::i18n::gettext(
+                                        self.locale,
+                                        "Could not prepare voice preview: {error}",
+                                    )
+                                    .replace("{error}", &err.to_string()),
+                                );
                             } else {
                                 self.video.stop();
                                 self.voice_chat = None;
@@ -5805,7 +5839,10 @@ impl App {
                         }
                     }
                     Err(err) => {
-                        self.toast_error(format!("Voice preview failed: {err}"));
+                        self.toast_error(
+                            crate::i18n::gettext(self.locale, "Voice preview failed: {error}")
+                                .replace("{error}", &err),
+                        );
                     }
                 }
             }
@@ -5821,9 +5858,15 @@ impl App {
                         self.gb.status_publish_caption.clear();
                         self.gb.status_creator = crate::gb::StatusCreatorMode::Closed;
                         self.gb.status_privacy_open = false;
-                        self.toast(format!("Status published ({parts} part(s))"));
+                        self.toast(
+                            crate::i18n::gettext(self.locale, "Status published ({count})")
+                                .replace("{count}", &parts.to_string()),
+                        );
                     }
-                    Err(err) => self.toast_error(format!("Status publish failed: {err}")),
+                    Err(err) => self.toast_error(
+                        crate::i18n::gettext(self.locale, "Status publish failed: {error}")
+                            .replace("{error}", &err),
+                    ),
                 }
             }
             Event::StatusViewed { status_id, viewer } => {
@@ -5831,6 +5874,26 @@ impl App {
                     self.save_gb_statuses();
                 }
             }
+            Event::StatusPrivacy(synced) => {
+                if !self.gb.status_audience_dirty {
+                    self.gb.status_audience_mode = synced.mode;
+                    self.gb.status_audience_selected = synced.user_jids.iter().cloned().collect();
+                }
+                self.gb.synced_status_privacy = Some(synced);
+            }
+            Event::StatusPrivacySaved(result) => match result {
+                Ok(()) => {
+                    self.gb.status_audience_dirty = false;
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "Status privacy synced to phone")
+                            .into_owned(),
+                    );
+                }
+                Err(err) => self.toast_error(
+                    crate::i18n::gettext(self.locale, "Could not sync status privacy: {error}")
+                        .replace("{error}", &err),
+                ),
+            },
             Event::SelectiveCleanupPreview(result) => {
                 self.gb.cleanup_busy = false;
                 match result {
@@ -10174,9 +10237,9 @@ impl App {
                 self.mark_settings_dirty();
                 self.sync_gb_to_workers();
                 let msg = if self.settings.gb.ghost_mode {
-                    "Modo fantasma ativado"
+                    crate::i18n::gettext(self.locale, "Ghost mode enabled")
                 } else {
-                    "Modo fantasma desativado"
+                    crate::i18n::gettext(self.locale, "Ghost mode disabled")
                 };
                 self.toast(msg);
             }
@@ -10184,9 +10247,9 @@ impl App {
                 self.settings.gb.privacy_blur_mode = !self.settings.gb.privacy_blur_mode;
                 self.mark_settings_dirty();
                 let msg = if self.settings.gb.privacy_blur_mode {
-                    "Modo privacidade de tela ativado"
+                    crate::i18n::gettext(self.locale, "Screen privacy blur enabled")
                 } else {
-                    "Modo privacidade de tela desativado"
+                    crate::i18n::gettext(self.locale, "Screen privacy blur disabled")
                 };
                 self.toast(msg);
             }
@@ -10269,12 +10332,13 @@ impl App {
                     crate::gb::resolve_downloads_dir(self.settings.download_folder.as_deref());
                 let tx = self.gb.ensure_bg_channel();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 std::thread::spawn(move || {
                     let event = match crate::gb::export_sticker_file(&path, &dest_dir, as_png) {
-                        Ok(saved) => crate::gb::GbBgEvent::ToastOk(format!(
-                            "Figurinha salva em {}",
-                            saved.display()
-                        )),
+                        Ok(saved) => crate::gb::GbBgEvent::ToastOk(
+                            crate::i18n::gettext(locale, "Sticker saved to {path}")
+                                .replace("{path}", &saved.display().to_string()),
+                        ),
                         Err(err) => crate::gb::GbBgEvent::ToastErr(err),
                     };
                     let _ = tx.send(event);
@@ -10474,7 +10538,10 @@ impl App {
                 let targets: Vec<ChatId> =
                     self.gb.draft_broadcast_targets.iter().cloned().collect();
                 if text.is_empty() || targets.is_empty() {
-                    self.toast_error("Escolha ao menos uma conversa e digite a mensagem.");
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "Choose at least one chat and enter a message.",
+                    ));
                 } else {
                     let count = targets.len();
                     for target in targets {
@@ -10489,7 +10556,15 @@ impl App {
                     self.gb.draft_broadcast_text.clear();
                     self.gb.draft_broadcast_targets.clear();
                     self.dialog = None;
-                    self.toast(format!("Mensagem enviada para {count} conversa(s)"));
+                    self.toast(
+                        crate::i18n::ngettext(
+                            self.locale,
+                            "Message sent to {count} chat",
+                            "Message sent to {count} chats",
+                            count as u32,
+                        )
+                        .replace("{count}", &count.to_string()),
+                    );
                 }
             }
             Action::GbAddScheduled {
@@ -10499,7 +10574,10 @@ impl App {
             } => {
                 let trimmed = text.trim().to_owned();
                 if trimmed.is_empty() {
-                    self.toast_error("Digite a mensagem para agendar.");
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "Enter a message to schedule.",
+                    ));
                 } else {
                     let id = self.settings.gb.next_id();
                     let account_id = self.account().id.clone();
@@ -10521,10 +10599,10 @@ impl App {
                         });
                     self.mark_settings_dirty();
                     self.dialog = None;
-                    self.toast(format!(
-                        "Mensagem agendada para {}",
-                        crate::gb::format_local_short(send_at)
-                    ));
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "Message scheduled for {time}")
+                            .replace("{time}", &crate::gb::format_local_short(send_at)),
+                    );
                 }
             }
             Action::GbRevealViewOnce { chat, message } => {
@@ -10590,7 +10668,10 @@ impl App {
             Action::GbConfirmFfmpegDownload => {
                 self.dialog = None;
                 crate::ffmpeg::start_background_provision(ctx.clone());
-                self.toast("Downloading and SHA-256 verifying FFmpeg…");
+                self.toast(crate::i18n::gettext(
+                    self.locale,
+                    "Downloading and SHA-256 verifying FFmpeg…",
+                ));
             }
             Action::GbSetEmojiStyle(style) => {
                 self.settings.gb.emoji_style = style;
@@ -10615,9 +10696,20 @@ impl App {
             Action::GbClearEmojiCache => match crate::emoji::clear_style_cache(&self.dirs.cache) {
                 Ok(removed) => {
                     ctx.request_repaint();
-                    self.toast(format!("Cleared {removed} cached emoji file(s)"));
+                    self.toast(
+                        crate::i18n::ngettext(
+                            self.locale,
+                            "Cleared {count} cached emoji file",
+                            "Cleared {count} cached emoji files",
+                            removed as u32,
+                        )
+                        .replace("{count}", &removed.to_string()),
+                    );
                 }
-                Err(err) => self.toast_error(format!("Could not clear emoji cache: {err}")),
+                Err(err) => self.toast_error(
+                    crate::i18n::gettext(self.locale, "Could not clear emoji cache: {error}")
+                        .replace("{error}", &err.to_string()),
+                ),
             },
             Action::GbToggleDnd => {
                 self.settings.gb.dnd_mode = !self.settings.gb.dnd_mode;
@@ -10949,14 +11041,150 @@ impl App {
                 self.gb.status_publish_progress = None;
                 self.backend.send(Command::CancelStatusPublish);
             }
+            Action::GbReshareStatus(status_id) => {
+                let Some(entry) = self
+                    .gb
+                    .statuses
+                    .iter()
+                    .find(|s| s.id == status_id)
+                    .cloned()
+                else {
+                    return;
+                };
+                self.video.stop();
+                if matches!(self.dialog, Some(Dialog::GbStatuses)) {
+                    self.dialog = None;
+                }
+                self.page = Page::Status;
+                match entry.kind {
+                    crate::gb::StatusKind::Text => {
+                        self.gb.pending_reshare_status_id = None;
+                        self.gb.status_selected = None;
+                        self.gb.status_privacy_open = false;
+                        self.gb.status_publish_text = entry.text.unwrap_or_default();
+                        self.gb.status_text_font = entry.font;
+                        if let Some(bg) = entry.background_argb
+                            && let Some(idx) = crate::gb::STATUS_TEXT_BACKGROUNDS
+                                .iter()
+                                .position(|(c, _)| *c == bg)
+                        {
+                            self.gb.status_text_bg_idx = idx;
+                        }
+                        self.gb.status_creator = crate::gb::StatusCreatorMode::Text;
+                    }
+                    crate::gb::StatusKind::Image | crate::gb::StatusKind::Video => {
+                        if let Some(path) = entry.media_path.clone().filter(|p| p.exists()) {
+                            self.gb.pending_reshare_status_id = None;
+                            let caption = entry.text.clone();
+                            let tx = self.gb.ensure_bg_channel();
+                            let waker = self.waker.clone();
+                            std::thread::spawn(move || {
+                                let event = if crate::backend::status_publisher::is_video_path(&path)
+                                    || entry.kind == crate::gb::StatusKind::Video
+                                {
+                                    let dur =
+                                        crate::backend::video_edit::probe_duration_secs(&path)
+                                            .unwrap_or(0.0);
+                                    crate::gb::GbBgEvent::StatusReshareDraftLoaded {
+                                        draft: crate::gb::StatusMediaDraft::Video {
+                                            path,
+                                            spec: crate::backend::video_edit::VideoEditSpec::full(
+                                                dur,
+                                            ),
+                                        },
+                                        caption,
+                                    }
+                                } else {
+                                    match std::fs::read(&path)
+                                        .map_err(|e| e.to_string())
+                                        .and_then(|bytes| {
+                                            crate::backend::picture_edit::inspect(&bytes)
+                                        }) {
+                                        Ok((width, height)) => {
+                                            let edit = crate::model::PictureEdit::new(
+                                                0,
+                                                crate::model::PictureSource::File(path.clone()),
+                                                width,
+                                                height,
+                                            );
+                                            crate::gb::GbBgEvent::StatusReshareDraftLoaded {
+                                                draft: crate::gb::StatusMediaDraft::Photo {
+                                                    path,
+                                                    edit,
+                                                },
+                                                caption,
+                                            }
+                                        }
+                                        Err(err) => crate::gb::GbBgEvent::ToastErr(err),
+                                    }
+                                };
+                                let _ = tx.send(event);
+                                waker.wake();
+                            });
+                        } else {
+                            self.gb.pending_reshare_status_id = Some(entry.id.clone());
+                            self.backend
+                                .send(Command::DownloadStatusMedia(Box::new(entry)));
+                            self.toast(
+                                crate::i18n::gettext(
+                                    self.locale,
+                                    "Downloading status media to edit…",
+                                )
+                                .into_owned(),
+                            );
+                        }
+                    }
+                }
+            }
+            Action::GbSyncStatusPrivacyToPhone => {
+                let audience = self.gb.status_audience();
+                let mode = match audience.mode {
+                    crate::gb::StatusAudienceMode::Default => self
+                        .gb
+                        .synced_status_privacy
+                        .as_ref()
+                        .map(|p| p.mode)
+                        .unwrap_or(crate::gb::StatusAudienceMode::Contacts),
+                    other => other,
+                };
+                self.backend.send(Command::SaveStatusPrivacy {
+                    mode,
+                    user_jids: audience.jids,
+                });
+            }
+            Action::GbRefreshStatusPrivacy => {
+                self.gb.status_audience_dirty = false;
+                self.backend.send(Command::RefreshStatusPrivacy);
+                self.toast(
+                    crate::i18n::gettext(self.locale, "Syncing status privacy from phone…")
+                        .into_owned(),
+                );
+            }
+            Action::GbToggleCommunityGrouping => {
+                self.settings.gb.community_grouping = !self.settings.gb.community_grouping;
+                self.gb.open_community = None;
+                self.mark_settings_dirty();
+            }
+            Action::GbOpenCommunity(parent) => {
+                self.gb.open_community = parent;
+            }
             Action::GbToggleWatchStatus(chat) => {
                 let watching = self.settings.gb.toggle_watch_status(&chat);
                 self.mark_settings_dirty();
                 let name = self.display_name(&chat);
                 if watching {
-                    self.toast(format!("Status notifications enabled for {name}"));
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "Status notifications enabled for {name}")
+                            .replace("{name}", &name),
+                    );
                 } else {
-                    self.toast(format!("Status notifications disabled for {name}"));
+                    self.toast(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Status notifications disabled for {name}",
+                        )
+                        .replace("{name}", &name),
+                    );
                 }
             }
             Action::GbPreviewSelectiveCleanup => {
@@ -11571,7 +11799,17 @@ impl App {
             Action::CloseMentions => self.mention_start = None,
             Action::SaveSticker(path) => {
                 self.backend.send(Command::SaveSticker { path });
-                self.toast(crate::i18n::gettext(self.locale, "Added to favorites"));
+            }
+            Action::SaveChatSticker {
+                path,
+                chat,
+                message,
+            } => {
+                self.backend.send(Command::SaveChatSticker {
+                    path,
+                    chat,
+                    message,
+                });
             }
             Action::RemoveRecentSticker(path) => {
                 self.stickers.retain(|recent| *recent != path);
@@ -11957,7 +12195,10 @@ impl App {
                 if !pinned && locally_pinned {
                     self.settings.gb.toggle_local_pin(&chat);
                     self.mark_settings_dirty();
-                    self.toast("Conversa desafixada localmente");
+                    self.toast(crate::i18n::gettext(
+                        self.locale,
+                        "Chat unpinned locally",
+                    ));
                     if !self.chat(&chat).is_some_and(|c| c.pinned) {
                         return;
                     }
@@ -13116,7 +13357,9 @@ impl App {
             | Action::McpQueueSaveAllDrafts
             | Action::McpQueueDismissAll
             | Action::McpQueueOpenChat { .. }
-            | Action::McpOpenChatAccessSettings) => {
+            | Action::McpOpenChatAccessSettings
+            | Action::McpSetPhoneRelay(_)
+            | Action::McpQueueGrantAccess { .. }) => {
                 let _ = self.apply_mcp_action(action, ctx);
             }
         }
@@ -15792,6 +16035,19 @@ impl App {
                         self.gb.status_show_composer = false;
                         self.gb.status_privacy_open = false;
                         self.gb.status_publish_caption.clear();
+                        self.gb.status_creator =
+                            crate::gb::StatusCreatorMode::Media(Box::new(draft));
+                    }
+                    crate::gb::GbBgEvent::StatusReshareDraftLoaded { draft, caption } => {
+                        self.video.stop();
+                        if matches!(self.dialog, Some(Dialog::GbStatuses)) {
+                            self.dialog = None;
+                        }
+                        self.page = Page::Status;
+                        self.gb.status_selected = None;
+                        self.gb.status_show_composer = false;
+                        self.gb.status_privacy_open = false;
+                        self.gb.status_publish_caption = caption.unwrap_or_default();
                         self.gb.status_creator =
                             crate::gb::StatusCreatorMode::Media(Box::new(draft));
                     }

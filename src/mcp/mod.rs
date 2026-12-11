@@ -39,9 +39,28 @@ use self::webhooks::{WebhookTestOutcome, WebhookTriggerEvent};
 pub enum McpReadRequest {
     ListChats {
         filter: String,
+        label_id: Option<String>,
+        include_archived: bool,
+        sort: String,
         query: Option<String>,
         limit: usize,
         offset: usize,
+        blocked_chats: HashSet<ChatId>,
+        allowed_only: Option<HashSet<ChatId>>,
+        read_only_chats: HashSet<ChatId>,
+    },
+    SearchChats {
+        query: String,
+        include_restricted_metadata: bool,
+        limit: usize,
+        blocked_chats: HashSet<ChatId>,
+        allowed_only: Option<HashSet<ChatId>>,
+        read_only_chats: HashSet<ChatId>,
+    },
+    /// Resolves `(chat_id?, query?)` items for `request_chat_access` while strictly omitting locked chats.
+    ResolveAccessCandidates {
+        items: Vec<(Option<ChatId>, Option<String>, config::ChatAccessLevel, String)>,
+        global_rules: std::collections::BTreeMap<ChatId, config::ChatAccessLevel>,
         blocked_chats: HashSet<ChatId>,
         allowed_only: Option<HashSet<ChatId>>,
         read_only_chats: HashSet<ChatId>,
@@ -54,6 +73,8 @@ pub enum McpReadRequest {
         chat_id: ChatId,
         limit: usize,
         before_timestamp: Option<i64>,
+        after_timestamp: Option<i64>,
+        content_kind: Option<String>,
         expose_local_path: bool,
     },
     GetMessage {
@@ -64,21 +85,66 @@ pub enum McpReadRequest {
     SearchMessages {
         query: String,
         chat_id: Option<ChatId>,
+        from_timestamp: Option<i64>,
+        until_timestamp: Option<i64>,
+        sender_id: Option<String>,
+        has_media: Option<bool>,
         limit: usize,
         blocked_chats: HashSet<ChatId>,
         allowed_only: Option<HashSet<ChatId>>,
         expose_local_path: bool,
     },
     ListContacts {
+        scope: String,
         query: Option<String>,
         limit: usize,
         blocked_chats: HashSet<ChatId>,
         allowed_only: Option<HashSet<ChatId>>,
+        read_only_chats: HashSet<ChatId>,
     },
     GetUnreadSummary {
         limit: usize,
         blocked_chats: HashSet<ChatId>,
         allowed_only: Option<HashSet<ChatId>>,
+    },
+    ListLabels {
+        blocked_chats: HashSet<ChatId>,
+        allowed_only: Option<HashSet<ChatId>>,
+    },
+    ListStarredMessages {
+        chat_id: Option<ChatId>,
+        limit: usize,
+        blocked_chats: HashSet<ChatId>,
+        allowed_only: Option<HashSet<ChatId>>,
+        expose_local_path: bool,
+    },
+    ListPinnedMessages {
+        chat_id: ChatId,
+        expose_local_path: bool,
+    },
+    ListDrafts {
+        limit: usize,
+        blocked_chats: HashSet<ChatId>,
+        allowed_only: Option<HashSet<ChatId>>,
+    },
+    GetChatMediaLinks {
+        chat_id: ChatId,
+        kind: String,
+        limit: usize,
+        expose_local_path: bool,
+    },
+    GetPollResults {
+        chat_id: ChatId,
+        message_id: String,
+    },
+    ListCalls {
+        chat_id: Option<ChatId>,
+        limit: usize,
+        blocked_chats: HashSet<ChatId>,
+        allowed_only: Option<HashSet<ChatId>>,
+    },
+    GetGroupParticipants {
+        chat_id: ChatId,
     },
     ResolvePreview {
         chat_id: ChatId,
@@ -109,6 +175,10 @@ pub enum McpWriteRequest {
         message_id: String,
         emoji: String,
     },
+    SaveDraft {
+        chat_id: ChatId,
+        text: String,
+    },
 }
 
 /// Current runtime state of the local MCP listener.
@@ -125,16 +195,23 @@ pub enum McpServerStatus {
 enum RuntimeControl {
     SyncServer { enabled: bool, port: u16 },
     TestWebhook(Box<config::WebhookConfig>),
+    SendRelayConfirmation {
+        account_id: AccountId,
+        chat_id: ChatId,
+        reply_to_message_id: String,
+        text: String,
+    },
     Shutdown,
 }
 
 /// Process-wide manager owned by `App` for MCP server, approval queue, webhooks,
-/// and the encrypted audit log.
+/// phone approval relay tracking, and the encrypted audit log.
 pub struct McpManager {
     config_path: Option<PathBuf>,
     review_queue_path: Option<PathBuf>,
     config: Arc<RwLock<McpConfig>>,
     review_queue: Arc<RwLock<Vec<QueuedWriteItem>>>,
+    relay_sent_ids: Arc<RwLock<HashSet<String>>>,
     status: Arc<RwLock<McpServerStatus>>,
     app_locked: Arc<AtomicBool>,
     popup_active: Arc<AtomicBool>,
@@ -143,6 +220,7 @@ pub struct McpManager {
     audit: Arc<AuditLog>,
     accounts: Arc<RwLock<HashMap<AccountId, mpsc::UnboundedSender<Command>>>>,
     approval_rx: Mutex<mpsc::UnboundedReceiver<PendingWriteApproval>>,
+    #[cfg_attr(not(any(test, feature = "demo")), allow(dead_code))]
     approval_tx: mpsc::UnboundedSender<PendingWriteApproval>,
     webhook_tx: mpsc::Sender<WebhookTriggerEvent>,
     test_result_rx: Mutex<mpsc::UnboundedReceiver<WebhookTestOutcome>>,
@@ -211,8 +289,14 @@ impl McpManager {
         let start_enabled = initial_config.enabled && config_path.is_some();
         let start_port = initial_config.port;
 
+        let initial_relay_ids: HashSet<String> = initial_queue
+            .iter()
+            .filter_map(|item| item.phone_relay.as_ref().map(|r| r.message_id.clone()))
+            .collect();
+
         let config = Arc::new(RwLock::new(initial_config));
         let review_queue = Arc::new(RwLock::new(initial_queue));
+        let relay_sent_ids = Arc::new(RwLock::new(initial_relay_ids));
         let status = Arc::new(RwLock::new(McpServerStatus::Stopped));
         let app_locked = Arc::new(AtomicBool::new(false));
         let popup_active = Arc::new(AtomicBool::new(false));
@@ -243,6 +327,7 @@ impl McpManager {
         let server_ctx = Arc::new(ServerContext {
             config: Arc::clone(&config),
             review_queue: Arc::clone(&review_queue),
+            relay_sent_ids: Arc::clone(&relay_sent_ids),
             popup_active: Arc::clone(&popup_active),
             app_locked: Arc::clone(&app_locked),
             audit: Arc::clone(&audit),
@@ -370,6 +455,37 @@ impl McpManager {
                                     wk.wake();
                                 });
                             }
+                            RuntimeControl::SendRelayConfirmation {
+                                account_id,
+                                chat_id,
+                                reply_to_message_id,
+                                text,
+                            } => {
+                                let sender = server_ctx
+                                    .accounts
+                                    .read()
+                                    .unwrap_or_else(|p| p.into_inner())
+                                    .get(&account_id)
+                                    .cloned();
+                                let sent_ids = Arc::clone(&server_ctx.relay_sent_ids);
+                                if let Some(tx) = sender {
+                                    tokio::spawn(async move {
+                                        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+                                        let _ = tx.send(Command::McpSendRelay {
+                                            chat_id: Some(chat_id),
+                                            text,
+                                            reply_to_message_id: Some(reply_to_message_id),
+                                            reply: reply_tx,
+                                        });
+                                        if let Ok(Ok((_, msg_id))) = reply_rx.await {
+                                            let mut guard = sent_ids
+                                                .write()
+                                                .unwrap_or_else(|p| p.into_inner());
+                                            guard.insert(msg_id);
+                                        }
+                                    });
+                                }
+                            }
                             RuntimeControl::Shutdown => {
                                 if let Some((_, tx)) = active_server.take() {
                                     let _ = tx.send(true);
@@ -387,6 +503,7 @@ impl McpManager {
             review_queue_path,
             config,
             review_queue,
+            relay_sent_ids,
             status,
             app_locked,
             popup_active,
@@ -548,6 +665,59 @@ impl McpManager {
         if changed {
             self.persist_review_queue();
         }
+    }
+
+    /// Finds a queued item linked to a specific Phone Approval Relay message.
+    pub fn find_queued_by_relay(
+        &self,
+        account_id: &AccountId,
+        chat_id: &str,
+        message_id: &str,
+    ) -> Option<QueuedWriteItem> {
+        self.review_queue
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .find(|item| {
+                item.phone_relay.as_ref().is_some_and(|r| {
+                    r.account_id == *account_id
+                        && r.chat_id == chat_id
+                        && r.message_id == message_id
+                })
+            })
+            .cloned()
+    }
+
+    /// Records a relay message ID sent by the desktop app so webhooks and reply parsers ignore it.
+    pub fn record_relay_sent_id(&self, message_id: String) {
+        self.relay_sent_ids
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(message_id);
+    }
+
+    /// Returns true if `message_id` was generated by our desktop Phone Approval Relay.
+    pub fn is_relay_sent_id(&self, message_id: &str) -> bool {
+        self.relay_sent_ids
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(message_id)
+    }
+
+    /// Sends a concise confirmation reply back to the Phone Approval Relay chat.
+    pub fn send_relay_confirmation(
+        &self,
+        account_id: AccountId,
+        chat_id: ChatId,
+        reply_to_message_id: String,
+        text: String,
+    ) {
+        let _ = self.control_tx.send(RuntimeControl::SendRelayConfirmation {
+            account_id,
+            chat_id,
+            reply_to_message_id,
+            text,
+        });
     }
 
     /// Records a UI-originated audit event (e.g. Sent from Queue, Saved as Draft, Dismissed).

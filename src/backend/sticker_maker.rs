@@ -12,19 +12,60 @@ pub fn audio_sidecar(webp_path: &Path) -> PathBuf {
     webp_path.with_extension("audio.ogg")
 }
 
+/// Sidecar audio path preserving `.m4a` vs `.ogg` extension next to a `.webp`.
+pub fn audio_sidecar_for_ext(webp_path: &Path, ext: &str) -> PathBuf {
+    let clean = if ext.eq_ignore_ascii_case("m4a") {
+        "audio.m4a"
+    } else {
+        "audio.ogg"
+    };
+    webp_path.with_extension(clean)
+}
+
+/// Fast adjacent-file check for UI badges (no hashing or directory scan).
+pub fn has_adjacent_audio_sidecar(webp_path: &Path) -> bool {
+    if audio_sidecar(webp_path).is_file() || audio_sidecar_for_ext(webp_path, "m4a").is_file() {
+        return true;
+    }
+    if let (Some(parent), Some(stem)) = (webp_path.parent(), webp_path.file_stem()) {
+        let stem = stem.to_string_lossy();
+        for suffix in [
+            "_sticker_audio.ogg",
+            "_sticker_audio.m4a",
+            "-sticker-audio.ogg",
+            "-sticker-audio.m4a",
+        ] {
+            if parent.join(format!("{stem}{suffix}")).is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Removes any local `.audio.ogg` or `.audio.m4a` sidecar next to `webp_path`.
+pub fn remove_audio_sidecars(webp_path: &Path) {
+    let _ = std::fs::remove_file(audio_sidecar(webp_path));
+    let _ = std::fs::remove_file(audio_sidecar_for_ext(webp_path, "m4a"));
+}
+
 /// Finds a companion audio file for a sticker `.webp` across all storage layouts:
-/// 1. `<stem>.audio.ogg` next to `webp_path` (Sticker Maker, Favorites, local packs)
+/// 1. `<stem>.audio.{ogg,m4a}` next to `webp_path` (Sticker Maker, Favorites, local packs)
 /// 2. `<stem>_sticker_audio.{ogg,m4a}` next to `webp_path` (media cache / Recent shelf)
-/// 3. `<saved_dir>/<hash>.audio.ogg` and `<made_dir>/<hash>.audio.ogg` by content hash.
+/// 3. `<saved_dir>/<hash>.audio.{ogg,m4a}` and `<made_dir>/<hash>.audio.{ogg,m4a}` by content hash.
 pub fn find_audio_sidecar(
     webp_path: &Path,
     webp_bytes: &[u8],
     saved_dir: &Path,
     made_dir: &Path,
 ) -> Option<PathBuf> {
-    let direct = audio_sidecar(webp_path);
-    if direct.is_file() {
-        return Some(direct);
+    for direct in [
+        audio_sidecar(webp_path),
+        audio_sidecar_for_ext(webp_path, "m4a"),
+    ] {
+        if direct.is_file() {
+            return Some(direct);
+        }
     }
     if let (Some(parent), Some(stem)) = (webp_path.parent(), webp_path.file_stem()) {
         let stem = stem.to_string_lossy();
@@ -42,9 +83,11 @@ pub fn find_audio_sidecar(
     }
     let hash = super::sticker_store::content_hash(webp_bytes);
     for dir in [saved_dir, made_dir] {
-        let candidate = dir.join(format!("{hash}.audio.ogg"));
-        if candidate.is_file() {
-            return Some(candidate);
+        for ext in ["ogg", "m4a"] {
+            let candidate = dir.join(format!("{hash}.audio.{ext}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
     None
