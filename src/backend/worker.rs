@@ -15222,7 +15222,7 @@ impl Worker {
     /// the cached files only it used and the content to put back should the
     /// send fail.
     fn start_revoke(
-        &self,
+        &mut self,
         chat: &str,
         id: &str,
     ) -> (Vec<std::path::PathBuf>, Option<(Content, bool)>) {
@@ -15240,6 +15240,8 @@ impl Worker {
             self.emit_chat(chat);
             self.media_changed(chat, old.as_ref().map(|old| &old.content), None);
         }
+        self.revokes
+            .insert((chat.to_owned(), id.to_owned()));
         let restore = old
             .filter(|old| !matches!(old.content, Content::Revoked))
             .map(|old| (old.content, old.edited));
@@ -35076,7 +35078,7 @@ mod missing_attachment_tests {
 
     #[test]
     fn our_revoke_keeps_the_file_and_original_until_whatsapp_accepts_it() {
-        let (worker, _, _, _) = receipt_tests::worker();
+        let (mut worker, _, _, _) = receipt_tests::worker();
         let cache = worker.dirs.media_cache_dir();
         std::fs::create_dir_all(&cache).unwrap();
         let file = cache.join("ours.jpg");
