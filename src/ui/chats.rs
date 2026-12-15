@@ -2859,9 +2859,8 @@ pub(crate) mod row_layout {
     /// The top of the name, and of the line under it.
     pub const NAME_TOP: f32 = 14.0;
     pub const LINE_TOP: f32 = 38.0;
-    /// The name's and the line's sizes, and the time's.
+    /// The name's size and the time's.
     pub const NAME_SIZE: f32 = 14.5;
-    pub const LINE_SIZE: f32 = 13.0;
     pub const STAMP_SIZE: f32 = 11.5;
 }
 

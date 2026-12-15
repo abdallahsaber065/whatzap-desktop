@@ -3323,6 +3323,12 @@ pub enum Dialog {
     GbDownloads,
     /// Asks user consent before downloading the pinned, SHA-256 verified FFmpeg build.
     GbConfirmFfmpegDownload,
+    /// Asks before placing a call while a proxy is set: call audio and
+    /// video travel over UDP straight to WhatsApp's relays, around it.
+    ConfirmCallWithoutProxy {
+        chat: ChatId,
+        video: bool,
+    },
     /// Asks before joining a call link, whose text or button may say
     /// something else, since joining turns on the microphone (and the
     /// camera for a video link).
@@ -3547,6 +3553,11 @@ pub enum Action {
     },
     /// Opens the new-call list over the Calls list, or closes it.
     ShowNewCall(bool),
+    /// Places a call the reader agreed may skip the proxy.
+    CallWithoutProxy {
+        chat: ChatId,
+        video: bool,
+    },
     /// Answers the ringing incoming call.
     AnswerCall,
     /// Declines the ringing incoming call.
