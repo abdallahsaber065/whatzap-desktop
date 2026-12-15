@@ -14209,7 +14209,7 @@ mod tests {
         else {
             panic!("uploaded bounded preview")
         };
-        assert_eq!(texture.size(), [1024, 512]);
+        assert_eq!(texture.resolution(), [1024, 512]);
         let new_ctx = egui::Context::default();
         app.attach(&new_ctx);
         render(&mut app, &new_ctx);
@@ -14220,7 +14220,7 @@ mod tests {
         else {
             panic!("preview reuploaded to the new window")
         };
-        assert_eq!(texture.size(), [1024, 512]);
+        assert_eq!(texture.resolution(), [1024, 512]);
         assert!(new_ctx.tex_manager().read().meta(texture.id()).is_some());
     }
 
@@ -25538,7 +25538,7 @@ mod tests {
                 data.get_temp::<egui::TextureHandle>(egui::Id::unique(("zapfast-mark", 44_usize)))
             })
             .expect("the mark was drawn at 44 pixels");
-        assert_eq!(texture.size(), [44, 44]);
+        assert_eq!(texture.resolution(), [44, 44]);
     }
 
     /// The shortcuts dialog stays inside the window: two columns where the
@@ -27968,7 +27968,7 @@ mod call_preview_tests {
             "a video preview has both pictures"
         );
         assert_eq!(
-            screen.call_remote_frame.as_ref().map(|frame| frame.size),
+            screen.call_remote_frame.as_ref().map(|frame| frame.resolution()),
             Some([540, 720]),
             "the peer's picture keeps the shape a portrait phone sends"
         );

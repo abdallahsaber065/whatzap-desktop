@@ -1187,7 +1187,7 @@ fn gif_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
                             if let Some(texture) = playing {
                                 egui::Image::from_texture(egui::load::SizedTexture::new(
                                     texture.id(),
-                                    texture.size_vec2(),
+                                    texture.resolution_vec2(),
                                 ))
                                 .fit_to_exact_size(size)
                                 .corner_radius(6.0)
@@ -1915,7 +1915,7 @@ fn paint_tile(
     let played = animated
         && match crate::animation::frame(ui, path, rect, animate) {
             crate::animation::Frame::Ready(texture) => {
-                let size = texture.size_vec2();
+                let size = texture.resolution_vec2();
                 let scale = (shown.width() / size.x).min(shown.height() / size.y);
                 let fitted = Rect::from_center_size(shown.center(), size * scale);
                 ui.painter().image(

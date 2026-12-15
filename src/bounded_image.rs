@@ -175,7 +175,7 @@ impl Work {
         self.locked()
             .values()
             .map(|slot| match &slot.answer {
-                Poll::Ready(Ok(image)) => std::mem::size_of_val(image.pixels.as_slice()),
+                Poll::Ready(Ok(image)) => std::mem::size_of_val(image.pixels()),
                 Poll::Ready(Err(err)) => err.len(),
                 Poll::Pending => 0,
             })
@@ -314,7 +314,7 @@ impl BoundedImageLoader {
         decode_later(Box::new(move |scratch| {
             let result = decode_into(&bytes, bound, cover, side, scratch);
             if let Ok(image) = &result {
-                crate::image_cache::sized(&ctx, &uri, std::mem::size_of_val(image.pixels.as_slice()));
+                crate::image_cache::sized(&ctx, &uri, std::mem::size_of_val(image.pixels()));
             }
             request.finish(result);
         }));
@@ -568,7 +568,7 @@ fn fitted(decoded: ColorImage, texture_side: u32) -> ColorImage {
 /// to their coverage.
 fn fit(image: &ColorImage, side: u32) -> ColorImage {
     let bytes: Vec<u8> = image
-        .pixels
+        .pixels()
         .iter()
         .flat_map(|pixel| pixel.to_array())
         .collect();
@@ -581,7 +581,7 @@ fn fit(image: &ColorImage, side: u32) -> ColorImage {
         [scaled.width() as usize, scaled.height() as usize],
         scaled.as_raw(),
     )
-    .with_source_size(image.source_size)
+    .with_source_size(image.source_size())
 }
 
 /// Scales decoded 8-bit pixels down to the smallest size that covers
@@ -969,7 +969,7 @@ mod tests {
     fn a_normal_thumbnail_still_decodes() {
         let image = decode_bounded(&encode_png(64, 48), THUMBNAIL, None, LARGE)
             .expect("a real thumbnail decodes");
-        assert_eq!(image.size, [64, 48]);
+        assert_eq!(image.resolution(), [64, 48]);
     }
 
     /// The report's 6400x2160 picture at a tenth, on a GPU that takes 4096.
@@ -982,13 +982,13 @@ mod tests {
         ] {
             let image = decode_bounded(&encode_png(width, height), PHOTO, None, 409)
                 .expect("a picture within the bound decodes");
-            assert_eq!(image.size, fitted, "{width}x{height}");
-            assert_eq!(image.source_size, egui::vec2(width as f32, height as f32));
+            assert_eq!(image.resolution(), fitted, "{width}x{height}");
+            assert_eq!(image.source_size(), egui::vec2(width as f32, height as f32));
         }
         // Up to the side, a picture keeps its own pixels.
         let image = decode_bounded(&encode_png(409, 138), PHOTO, None, 409).unwrap();
-        assert_eq!(image.size, [409, 138]);
-        assert_eq!(image.source_size, egui::vec2(409.0, 138.0));
+        assert_eq!(image.resolution(), [409, 138]);
+        assert_eq!(image.source_size(), egui::vec2(409.0, 138.0));
     }
 
     /// A picture's transparent edge keeps its colour when the picture is
@@ -1005,8 +1005,8 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         let image = decode_bounded(&png, PHOTO, None, 1).expect("a picture decodes");
-        assert_eq!(image.size, [1, 1]);
-        let [pixel] = image.pixels[..] else {
+        assert_eq!(image.resolution(), [1, 1]);
+        let [pixel] = image.pixels()[..] else {
             panic!("one pixel fits a side of one");
         };
         assert!(
@@ -1035,9 +1035,9 @@ mod tests {
         ctx.include_bytes("bytes://thumb-wide".to_owned(), wide.clone());
         match resolve(&loader, &ctx, "bytes://thumb-wide") {
             Ok(ImagePoll::Ready { image }) => {
-                assert_eq!(image.size, FITTED);
+                assert_eq!(image.resolution(), FITTED);
                 // Smaller as a texture, not as a picture.
-                assert_eq!(image.source_size, egui::vec2(1280.0, 432.0));
+                assert_eq!(image.source_size(), egui::vec2(1280.0, 432.0));
             }
             Ok(ImagePoll::Pending { .. }) => panic!("the thumbnail timed out decoding"),
             Err(err) => panic!("the thumbnail should decode, got error: {err}"),
@@ -1049,7 +1049,7 @@ mod tests {
         let path = dir.path().join("panorama.png");
         std::fs::write(&path, wide).unwrap();
         match resolve(&loader, &ctx, &crate::util::image_uri(&path)) {
-            Ok(ImagePoll::Ready { image }) => assert_eq!(image.size, FITTED),
+            Ok(ImagePoll::Ready { image }) => assert_eq!(image.resolution(), FITTED),
             Ok(ImagePoll::Pending { .. }) => panic!("the picture timed out decoding"),
             Err(err) => panic!("the picture should decode, got error: {err}"),
         }
@@ -1057,7 +1057,7 @@ mod tests {
         // A thumbnail that fits is not touched.
         ctx.include_bytes("bytes://thumb-small".to_owned(), encode_png(64, 48));
         match resolve(&loader, &ctx, "bytes://thumb-small") {
-            Ok(ImagePoll::Ready { image }) => assert_eq!(image.size, [64, 48]),
+            Ok(ImagePoll::Ready { image }) => assert_eq!(image.resolution(), [64, 48]),
             Ok(ImagePoll::Pending { .. }) => panic!("the thumbnail timed out decoding"),
             Err(err) => panic!("a real thumbnail should decode, got error: {err}"),
         }
@@ -1067,8 +1067,8 @@ mod tests {
     fn a_fitted_image_keeps_its_proportions_and_its_transparent_edge() {
         let image = ColorImage::from_rgba_unmultiplied([320, 108], &frame(320, 108));
         let fitted = fit(&image, 205);
-        assert_eq!(fitted.size, [205, 69]);
-        assert_eq!(fitted.source_size, image.source_size);
+        assert_eq!(fitted.resolution(), [205, 69]);
+        assert_eq!(fitted.source_size(), image.source_size());
 
         // Opaque red beside clear: the one pixel over both stays red under
         // its alpha instead of darkening, as it would if the transparent
@@ -1080,7 +1080,7 @@ mod tests {
                 egui::Color32::TRANSPARENT,
             ],
         );
-        let [pixel] = fit(&striped, 1).pixels[..] else {
+        let [pixel] = fit(&striped, 1).pixels()[..] else {
             panic!("one pixel fits a side of one");
         };
         assert!(
@@ -1109,18 +1109,18 @@ mod tests {
         // a GIF is decoded by egui_extras' own image loader.
         ctx.include_bytes("bytes://wide-still".to_owned(), wide.clone());
         let image = loaded(&ctx, "bytes://wide-still");
-        assert_eq!(image.size, FITTED);
-        assert_eq!(image.source_size, egui::vec2(1280.0, 432.0));
+        assert_eq!(image.resolution(), FITTED);
+        assert_eq!(image.source_size(), egui::vec2(1280.0, 432.0));
 
         // A `.gif` or `.webp` name is asked for frame by frame.
         ctx.include_bytes("bytes://wide.gif".to_owned(), wide);
-        assert_eq!(loaded(&ctx, "bytes://wide.gif#0").size, FITTED);
+        assert_eq!(loaded(&ctx, "bytes://wide.gif#0").resolution(), FITTED);
         ctx.include_bytes("bytes://wide.webp".to_owned(), animated_webp(1280, 432));
-        assert_eq!(loaded(&ctx, "bytes://wide.webp#0").size, FITTED);
+        assert_eq!(loaded(&ctx, "bytes://wide.webp#0").resolution(), FITTED);
 
         // What fits goes on as it came.
         ctx.include_bytes("bytes://small.gif".to_owned(), gif(64, 48));
-        assert_eq!(loaded(&ctx, "bytes://small.gif#0").size, [64, 48]);
+        assert_eq!(loaded(&ctx, "bytes://small.gif#0").resolution(), [64, 48]);
     }
 
     /// A fitted frame is kept under the name it was asked by, and goes with
@@ -1131,7 +1131,7 @@ mod tests {
         report(&ctx, NARROW);
         install(&ctx);
         ctx.include_bytes("bytes://wide.gif".to_owned(), gif(1280, 432));
-        assert_eq!(loaded(&ctx, "bytes://wide.gif#0").size, FITTED);
+        assert_eq!(loaded(&ctx, "bytes://wide.gif#0").resolution(), FITTED);
 
         let fitted = ctx
             .loaders()
@@ -1203,7 +1203,7 @@ mod tests {
 
         match loader.work.answer("bytes://same.png") {
             Some(Ok(ImagePoll::Ready { image })) => assert_eq!(
-                image.pixels,
+                image.pixels(),
                 [egui::Color32::BLUE],
                 "the newer request's picture"
             ),
@@ -1255,15 +1255,15 @@ mod tests {
         let image = decode_bounded(&encode_png(4000, 3000), PHOTO, Some([448, 448]), LARGE)
             .expect("a photo decodes");
         assert_eq!(
-            image.size,
+            image.resolution(),
             [597, 448],
             "the shorter side covers the box"
         );
-        assert_eq!(image.source_size, egui::vec2(4000.0, 3000.0));
+        assert_eq!(image.source_size(), egui::vec2(4000.0, 3000.0));
 
         let small = decode_bounded(&encode_png(200, 100), PHOTO, Some([448, 448]), LARGE).unwrap();
         assert_eq!(
-            small.size,
+            small.resolution(),
             [200, 100],
             "a small picture is never enlarged"
         );
@@ -1275,8 +1275,8 @@ mod tests {
     fn a_scaled_picture_still_fits_the_texture_side() {
         let image = decode_bounded(&encode_png(4000, 1000), PHOTO, Some([2048, 2048]), 1024)
             .expect("a photo decodes");
-        assert_eq!(image.size, [1024, 256]);
-        assert_eq!(image.source_size, egui::vec2(4000.0, 1000.0));
+        assert_eq!(image.resolution(), [1024, 256]);
+        assert_eq!(image.source_size(), egui::vec2(4000.0, 1000.0));
     }
 
     /// Runs `count` pictures through `decoders` and waits for them.
@@ -1350,13 +1350,13 @@ mod tests {
         .copied()
         .collect();
         let image = scaled(&pixels, [4, 2], 4, [2, 1], Orientation::NoTransforms);
-        assert_eq!(image.size, [2, 1]);
+        assert_eq!(image.resolution(), [2, 1]);
         assert_eq!(
-            image.pixels[0],
+            image.pixels()[0],
             egui::Color32::from_rgba_unmultiplied(255, 0, 0, 128),
             "red stays red beside transparency"
         );
-        assert_eq!(image.pixels[1], egui::Color32::from_gray(150));
+        assert_eq!(image.pixels()[1], egui::Color32::from_gray(150));
 
         let turned = scaled(
             &vec![9; 400 * 200 * 3],
@@ -1365,9 +1365,9 @@ mod tests {
             [50, 50],
             Orientation::Rotate90,
         );
-        assert_eq!(turned.source_size, egui::vec2(200.0, 400.0));
+        assert_eq!(turned.source_size(), egui::vec2(200.0, 400.0));
         assert_eq!(
-            turned.size,
+            turned.resolution(),
             [50, 100],
             "the shown width covers the box"
         );
@@ -1407,8 +1407,8 @@ mod tests {
         let uri = scaled_uri(path, egui::vec2(100.0, 100.0), 1.0);
         match resolve(&loader, &ctx, &uri) {
             Ok(ImagePoll::Ready { image }) => {
-                assert_eq!(image.size, [256, 128]);
-                assert_eq!(image.source_size, egui::vec2(2000.0, 1000.0));
+                assert_eq!(image.resolution(), [256, 128]);
+                assert_eq!(image.source_size(), egui::vec2(2000.0, 1000.0));
             }
             Ok(ImagePoll::Pending { .. }) => panic!("the scaled picture timed out decoding"),
             Err(err) => panic!("the scaled picture should decode, got error: {err}"),
@@ -1434,7 +1434,7 @@ mod tests {
         let ok_uri = "bytes://thumb-ok";
         ctx.include_bytes(ok_uri.to_owned(), encode_png(80, 60));
         match resolve(&loader, &ctx, ok_uri) {
-            Ok(ImagePoll::Ready { image }) => assert_eq!(image.size, [80, 60]),
+            Ok(ImagePoll::Ready { image }) => assert_eq!(image.resolution(), [80, 60]),
             Ok(ImagePoll::Pending { .. }) => panic!("a real thumbnail timed out decoding"),
             Err(err) => panic!("a real thumbnail should decode, got error: {err}"),
         }

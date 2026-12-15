@@ -2979,6 +2979,7 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
                         }
                     }
                 }
+                _ => {}
             }
         });
 

@@ -157,6 +157,7 @@ pub fn platform_label(
                 format!("Linux · Portable (.tar.gz, {arch})")
             }
         }
+        Some(_) => format!("{} ({arch})", std::env::consts::OS),
         None => {
             if cfg!(windows) {
                 format!("Windows ({arch})")

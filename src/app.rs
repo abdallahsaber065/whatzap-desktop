@@ -1510,6 +1510,7 @@ fn tray_action(event: fastframe_tray::Event, window_hidden: bool) -> Option<Acti
         Event::Menu(TRAY_LOCK) => Action::LockApp,
         Event::Menu(TRAY_QUIT) => Action::Quit,
         Event::Menu(_) => return None,
+        _ => return None,
     })
 }
 
@@ -9221,7 +9222,7 @@ impl App {
         self.custom_themes.start(
             self.dirs.config.join("themes"),
             self.settings.custom_theme.clone(),
-            &fastframe_theme::Waker::new(move || waker.wake()),
+            move || waker.wake(),
         );
     }
 
@@ -14724,6 +14725,7 @@ impl App {
                         account.backend.send(Command::Resumed);
                     }
                 }
+                _ => {}
             }
         }
     }
@@ -18683,7 +18685,7 @@ mod tests {
             },
             true,
         );
-        assert_eq!(app.pending[0].preview.as_ref().unwrap().size, [1024, 1]);
+        assert_eq!(app.pending[0].preview.as_ref().unwrap().resolution(), [1024, 1]);
         app.apply_backend_event(
             Event::PictureEdited {
                 target,

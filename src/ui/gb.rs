@@ -3381,7 +3381,7 @@ fn status_media_studio(app: &mut App, ui: &mut egui::Ui) {
                 .is_some_and(|s| matches!(s.state, crate::video::State::Playing));
             let turns = spec.turns % 4;
             let fit = if let Some(ref frame) = active_frame {
-                let raw = frame.size_vec2();
+                let raw = frame.resolution_vec2();
                 let fsize = if turns % 2 == 1 {
                     vec2(raw.y, raw.x)
                 } else {
@@ -3393,7 +3393,7 @@ fn status_media_studio(app: &mut App, ui: &mut egui::Ui) {
                 super::image_editor::paint_turned(ui, frame.id(), fit, turns);
                 fit
             } else if let Some(ref tex) = poster {
-                let raw = tex.size_vec2();
+                let raw = tex.resolution_vec2();
                 let fsize = if turns % 2 == 1 {
                     vec2(raw.y, raw.x)
                 } else {
@@ -4073,7 +4073,7 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
                     step_next = true;
                 }
                 if let Some(frame) = vstatus.as_ref().and_then(|s| s.frame.clone()) {
-                    let fsize = frame.size_vec2();
+                    let fsize = frame.resolution_vec2();
                     let scale = (media_rect.width() / fsize.x.max(1.0))
                         .min(media_rect.height() / fsize.y.max(1.0));
                     let fit = Rect::from_center_size(media_rect.center(), fsize * scale);
@@ -5637,7 +5637,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                 }
                                 if let Some(frame) = vstatus.as_ref().and_then(|s| s.frame.clone())
                                 {
-                                    let fsize = frame.size_vec2();
+                                    let fsize = frame.resolution_vec2();
                                     let scale = (media_rect.width() / fsize.x.max(1.0))
                                         .min(media_rect.height() / fsize.y.max(1.0));
                                     let fit = Rect::from_center_size(

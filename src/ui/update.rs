@@ -218,7 +218,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         );
                     });
                 }
-                DownloadState::Idle | DownloadState::Failed(_) => {
+                _ => {
                     if let DownloadState::Failed(error) = &app.update_download {
                         message(ui, error, palette.danger);
                         ui.add_space(8.0);

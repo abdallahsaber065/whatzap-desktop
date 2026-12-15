@@ -108,6 +108,7 @@ pub fn acquire(dir: &Path, waker: &crate::backend::Waker, verb: &str) -> Outcome
         fastframe_instance::Claim::Unanswered | fastframe_instance::Claim::Declined => {
             return fall_back(verb, || matches!(send(dir, "show"), Sent::Taken));
         }
+        _ => return Outcome::Surfaced,
     };
     // A copy from before the lock only knows `show` and `ping`. Anything else
     // asked of one surfaces its window rather than running a second ZapFast

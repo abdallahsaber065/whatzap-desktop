@@ -990,7 +990,7 @@ pub fn paint_cluster(ui: &egui::Ui, cluster: &str, rect: Rect) {
     let painter = ui.painter();
     match texture(ui.ctx(), cluster) {
         Some(Some(texture)) => {
-            let image_rect = fit(rect, texture.size_vec2());
+            let image_rect = fit(rect, texture.resolution_vec2());
             painter.image(
                 texture.id(),
                 image_rect,
@@ -1114,7 +1114,7 @@ impl egui::Plugin for StyleEmojiPlugin {
             self.seen.clear();
         }
         let mut lookup = |cluster: &str| {
-            texture(ctx, cluster).map(|ready| ready.map(|handle| (handle.id(), handle.size_vec2())))
+            texture(ctx, cluster).map(|ready| ready.map(|handle| (handle.id(), handle.resolution_vec2())))
         };
         self.colour(&mut output.shapes, &mut lookup);
         let after_version = cache.lock().version;

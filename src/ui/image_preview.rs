@@ -940,7 +940,7 @@ fn video(
     let aspect = status
         .as_ref()
         .and_then(|status| status.frame.as_ref())
-        .map(|frame| frame.size())
+        .map(|frame| frame.resolution())
         .filter(|size| size[0] > 0 && size[1] > 0)
         .map_or_else(
             || vec2(16.0, 9.0),
@@ -1443,7 +1443,7 @@ fn thumb(
             }
         }
         (_, _, Some(texture)) => {
-            let fitted = fit_within(texture.size_vec2(), rect);
+            let fitted = fit_within(texture.resolution_vec2(), rect);
             egui::Image::from_texture(texture)
                 .corner_radius(6.0)
                 .paint_at(ui, fitted);
@@ -1682,7 +1682,7 @@ fn paint_sticker(
             crate::animation::Frame::Ready(texture) => {
                 ui.painter().image(
                     texture.id(),
-                    fit_within(texture.size_vec2(), rect),
+                    fit_within(texture.resolution_vec2(), rect),
                     full,
                     egui::Color32::WHITE,
                 );

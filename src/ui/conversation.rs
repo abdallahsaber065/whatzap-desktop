@@ -12824,7 +12824,7 @@ fn motion_clip(
             ui.painter().rect_filled(picture, 6.0, Color32::BLACK);
             paint_texture(
                 ui,
-                fit_within(texture.size_vec2(), picture),
+                fit_within(texture.resolution_vec2(), picture),
                 texture.id(),
                 Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
                 6.0,
@@ -13143,7 +13143,7 @@ fn video(
                 ui.painter().rect_filled(rect, 6.0, Color32::BLACK);
                 paint_texture(
                     ui,
-                    fit_within(frame.size_vec2(), rect),
+                    fit_within(frame.resolution_vec2(), rect),
                     frame.id(),
                     Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
                     6.0,
@@ -13162,7 +13162,7 @@ fn video(
                     {
                         paint_texture(
                             ui,
-                            fit_within(texture.size_vec2(), rect),
+                            fit_within(texture.resolution_vec2(), rect),
                             texture.id(),
                             Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
                             6.0,
@@ -13611,7 +13611,7 @@ fn video_note(
         let frame = status
             .as_ref()
             .and_then(|status| status.frame.as_ref())
-            .map(|frame| (frame.id(), frame.size_vec2()));
+            .map(|frame| (frame.id(), frame.resolution_vec2()));
         let poster = || {
             let bytes = message.thumbnail.as_deref()?;
             let uri = thumbnail_uri(ui.ctx(), &message.chat, &message.id, bytes);
@@ -15910,7 +15910,7 @@ END:VCARD"
         );
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let galley = ui.painter().layout_job(job.clone());
-            let ink = margin.top as f32 + widgets::cap_middle(&galley).expect("H has ink");
+            let ink = margin.top as f32 + fastframe_ui::paint::cap_middle(ui.ctx(), &galley);
             let bubble = (margin.top + margin.bottom) as f32 / 2.0 + galley.rect.height() / 2.0;
             assert!(
                 (ink - bubble).abs() <= 0.5,

@@ -718,7 +718,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
             let turns = video_spec.map_or(0, |s| s.turns % 4);
             let fit = if let Some(ref frame) = active_frame {
-                let raw = frame.size_vec2();
+                let raw = frame.resolution_vec2();
                 let fsize = if turns % 2 == 1 {
                     vec2(raw.y, raw.x)
                 } else {
@@ -730,7 +730,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 super::image_editor::paint_turned(ui, frame.id(), fit, turns);
                 fit
             } else if let Some(ref tex) = poster {
-                let raw = tex.size_vec2();
+                let raw = tex.resolution_vec2();
                 let fsize = if turns % 2 == 1 {
                     vec2(raw.y, raw.x)
                 } else {

@@ -620,7 +620,7 @@ fn render_image_block(
 ) {
     match images.get(url) {
         Some(BrowserImageState::Ready(tex)) => {
-            let natural = tex.size_vec2();
+            let natural = tex.resolution_vec2();
             if natural.x > 0.0 && natural.y > 0.0 {
                 let max_w = ui.available_width().clamp(80.0, 680.0);
                 let max_h = 420.0;

@@ -6,6 +6,8 @@ use egui::{
     Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
+use fastframe_ui::MessageStatus;
+
 use crate::bidi;
 use crate::emoji;
 use crate::model::Delivery;
@@ -440,10 +442,26 @@ pub fn ticks(ui: &Ui, palette: &Palette, rect: Rect, status: Delivery) {
     ticks_in(ui, palette, rect, status, palette.secondary);
 }
 
+/// The fastframe-ui mark for a delivery state, if it has one: a clock while
+/// sending, one tick when sent, two as tall as each other when delivered,
+/// read or played, and an alert when sending failed. Drawn as strokes, they
+/// stay crisp at fractional scales.
+pub fn tick_status(status: Delivery) -> Option<MessageStatus> {
+    Some(match status {
+        Delivery::None => return None,
+        Delivery::Pending => MessageStatus::Sending,
+        Delivery::Sent => MessageStatus::Sent,
+        Delivery::Delivered => MessageStatus::Delivered,
+        Delivery::Read => MessageStatus::Read,
+        Delivery::Played => MessageStatus::Played,
+        Delivery::Failed => MessageStatus::Failed,
+    })
+}
+
 /// Status ticks with `plain` for the states that are not read or failed,
 /// for ticks drawn over a picture.
 pub fn ticks_in(ui: &Ui, palette: &Palette, rect: Rect, status: Delivery, plain: Color32) {
-    let Some(icon) = tick_icon(status) else {
+    let Some(mark) = tick_status(status) else {
         return;
     };
     let color = match status {
@@ -451,19 +469,8 @@ pub fn ticks_in(ui: &Ui, palette: &Palette, rect: Rect, status: Delivery, plain:
         Delivery::Failed => palette.danger,
         _ => plain,
     };
-    theme::paint_icon(ui, icon, rect, rect.height(), color);
-}
-
-/// The glyph for a delivery state: our own ticks, both as tall as each
-/// other, as people know them from their phone.
-pub fn tick_icon(status: Delivery) -> Option<Icon> {
-    Some(match status {
-        Delivery::None => return None,
-        Delivery::Pending => Icon::Clock,
-        Delivery::Sent => Icon::DeliveryTick,
-        Delivery::Delivered | Delivery::Read | Delivery::Played => Icon::DeliveryTicks,
-        Delivery::Failed => Icon::CircleAlert,
-    })
+    let square = Rect::from_center_size(rect.center(), Vec2::splat(rect.height()));
+    fastframe_ui::paint::message_status(ui.painter(), square, mark, color);
 }
 
 /// A badge's count, capped at "99+".
@@ -1049,22 +1056,8 @@ pub fn raised<R>(
     frame: egui::Frame,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<R> {
-    // Reserved before the frame paints, so the edge lies under its fill.
-    let edge_at = ui.painter().add(egui::Shape::Noop);
-    let (fill, radius) = (frame.fill, frame.corner_radius);
-    let shown = frame.shadow(palette.bubble_shadow()).show(ui, add);
-    ui.painter().set(
-        edge_at,
-        egui::Shape::rect_filled(
-            shown
-                .response
-                .rect
-                .translate(vec2(0.0, -theme::RAISED_EDGE)),
-            radius,
-            palette.raised_edge(fill),
-        ),
-    );
-    shown
+    let edge = palette.raised_edge(frame.fill);
+    fastframe_ui::paint::raised(ui, frame.shadow(palette.bubble_shadow()), edge, add)
 }
 
 /// Shared popup-menu frame.
@@ -1110,17 +1103,6 @@ pub fn ink_middle(galley: &egui::Galley) -> Option<f32> {
         .then(|| row.pos.y + (top + bottom) / 2.0)
 }
 
-/// Where a capital's ink centres in `galley`'s first row, from its top:
-/// halfway between the top and the bottom of its first glyph, laid out from
-/// "H", which stands on the baseline. `None` when the glyph has no ink.
-pub fn cap_middle(galley: &egui::Galley) -> Option<f32> {
-    let row = galley.rows.first()?;
-    let capital = row.glyphs.first()?;
-    let top = capital.pos.y + capital.uv_rect.offset.y;
-    let bottom = top + capital.uv_rect.size.y;
-    (!capital.uv_rect.is_nothing()).then(|| row.pos.y + (top + bottom) / 2.0)
-}
-
 /// Where a search field's text was laid out last frame, for layout tests.
 pub fn search_galley_id(field: egui::Id) -> egui::Id {
     field.with("galley")
@@ -1160,7 +1142,7 @@ pub fn search_field(
     // usual case, above it.
     let probe = bidi::layout_field(ui, "H", &format);
     let line_height = probe.size().y;
-    let middle = cap_middle(&probe).unwrap_or(line_height / 2.0);
+    let middle = fastframe_ui::paint::cap_middle(ui.ctx(), &probe);
     let top = fastframe_text::snap_to_pixels(rect.center().y - middle, ui.ctx().pixels_per_point());
     let field_rect = Rect::from_min_max(
         pos2(rect.left() + 34.0, top),
@@ -1413,13 +1395,8 @@ pub fn highlight_card(ui: &Ui, palette: &Palette, card: Rect, color: Color32) {
     // flat panel, and a hovered row should not jump out.
     let mut shadow = palette.bubble_shadow();
     shadow.color = shadow.color.gamma_multiply(0.6);
-    ui.painter().add(shadow.as_shape(card, radius));
-    ui.painter().rect_filled(
-        card.translate(vec2(0.0, -theme::RAISED_EDGE)),
-        radius,
-        palette.raised_edge(color),
-    );
-    ui.painter().rect_filled(card, radius, color);
+    let edge = palette.raised_edge(color);
+    fastframe_ui::paint::raised_rect(ui.painter(), card, radius, color, shadow, edge);
 }
 
 /// A round check box for a picking list, as WhatsApp draws one: an outlined
@@ -1668,8 +1645,16 @@ pub fn bubble_shape(
             ),
             _ => fill,
         };
-        let outline = messages_balloon(rect, tail, MESSAGES_SCALE);
-        return egui::Shape::mesh(fill_outline(&outline, color, 1.0 / pixels_per_point));
+        let tail = tail.map(|side| match side {
+            Side::Left => fastframe_ui::paint::Side::Left,
+            Side::Right => fastframe_ui::paint::Side::Right,
+        });
+        let outline = fastframe_ui::paint::messages_balloon(rect, tail, MESSAGES_SCALE);
+        return egui::Shape::mesh(fastframe_ui::paint::fill_outline(
+            &outline,
+            color,
+            1.0 / pixels_per_point,
+        ));
     }
     let corners = bubble_corners(tail);
     let shadow = palette.bubble_shadow();
@@ -2002,62 +1987,9 @@ fn trace(
     }
 }
 
-/// Fills a simple polygon, convex or not, in the colour `color` gives each
-/// point: triangulated by ear clipping, with a strip `feather` points wide
-/// around it that fades to clear, as egui anti-aliases its own shapes. The
-/// fill and its edge are one mesh, so no seam can open between them at any
-/// scale. A colour that changes linearly over the polygon, such as a
-/// vertical gradient, comes out exact, whatever the triangles.
-fn fill_outline(
-    points: &[egui::Pos2],
-    color: impl Fn(egui::Pos2) -> Color32,
-    feather: f32,
-) -> egui::Mesh {
-    let count = points.len();
-    let mut mesh = egui::Mesh::default();
-    if count < 3 {
-        return mesh;
-    }
-    let area: f32 = (0..count)
-        .map(|i| {
-            let (a, b) = (points[i], points[(i + 1) % count]);
-            a.x * b.y - b.x * a.y
-        })
-        .sum();
-    // Positive on screen, where y grows down, for a clockwise outline.
-    let winding = area.signum();
-    for i in 0..count {
-        let (previous, point, next) = (
-            points[(i + count - 1) % count],
-            points[i],
-            points[(i + 1) % count],
-        );
-        let outward = |from: egui::Pos2, to: egui::Pos2| {
-            let along = (to - from).normalized();
-            vec2(along.y, -along.x) * winding
-        };
-        let (before, after) = (outward(previous, point), outward(point, next));
-        let normal = (before + after).normalized();
-        // Keep the strip's width along both edges at a corner.
-        let scale = 1.0 / normal.dot(before).max(0.5);
-        let offset = normal * (feather / 2.0) * scale;
-        mesh.colored_vertex(point - offset, color(point));
-        mesh.colored_vertex(point + offset, Color32::TRANSPARENT);
-    }
-    // The edge strip: inner vertices are even, their faded partners odd.
-    for i in 0..count as u32 {
-        let next = (i + 1) % count as u32;
-        mesh.add_triangle(2 * i, 2 * next, 2 * next + 1);
-        mesh.add_triangle(2 * i, 2 * next + 1, 2 * i + 1);
-    }
-    for [a, b, c] in ear_clip(points, winding) {
-        mesh.add_triangle(2 * a, 2 * b, 2 * c);
-    }
-    mesh
-}
-
 /// Triangles covering a simple polygon whose vertices wind as `winding`
 /// says, by clipping its ears one at a time.
+#[cfg(test)]
 fn ear_clip(points: &[egui::Pos2], winding: f32) -> Vec<[u32; 3]> {
     let cross =
         |a: egui::Pos2, b: egui::Pos2, c: egui::Pos2| (b - a).x * (c - b).y - (b - a).y * (c - b).x;
@@ -2691,29 +2623,13 @@ mod tests {
     /// Sent shows one tick and delivered or read two, drawn from our own
     /// glyphs, where the second tick reaches as high as the first (#249).
     #[test]
-    fn delivery_ticks_are_our_own_equal_height_glyphs() {
-        assert_eq!(tick_icon(Delivery::Sent), Some(Icon::DeliveryTick));
+    fn delivery_states_map_to_fastframe_status_marks() {
+        assert_eq!(tick_status(Delivery::Sent), Some(MessageStatus::Sent));
         for status in [Delivery::Delivered, Delivery::Read, Delivery::Played] {
-            assert_eq!(tick_icon(status), Some(Icon::DeliveryTicks));
+            assert!(tick_status(status).is_some());
         }
-        assert_eq!(tick_icon(Delivery::None), None);
-        let svg = include_str!("../../assets/icons/delivery-ticks.svg");
-        let tops: Vec<(f32, f32)> = svg
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("<path d=\"M"))
-            .map(|path| {
-                let numbers: Vec<f32> = path
-                    .split(['"', ' '])
-                    .take(6)
-                    .map(|number| number.parse().expect("a coordinate"))
-                    .collect();
-                // The long arm ends at the path's last point, its top.
-                (numbers[4], numbers[5])
-            })
-            .collect();
-        assert_eq!(tops.len(), 2, "two ticks");
-        assert_eq!(tops[0].1, tops[1].1, "both ticks are as tall: {tops:?}");
-        assert!(tops[1].0 > tops[0].0, "the second tick sits to the right");
+        assert_eq!(tick_status(Delivery::None), None);
+        assert_eq!(tick_status(Delivery::Failed), Some(MessageStatus::Failed));
     }
 
     /// A raised frame lies on its edge: one point higher, under its fill, in

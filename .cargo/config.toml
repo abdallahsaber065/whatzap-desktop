@@ -1,0 +1,3 @@
+[env]
+# The egui fork carries glyph clusters fastframe-ui's BiDi reorder reads.
+FASTFRAME_EGUI_BIDI = "1"
