@@ -6675,13 +6675,33 @@ fn bubble_frame(
     let from_keys = ui.ctx().data(|data| data.get_temp::<bool>(from_keys_id));
     // Whether keyboard focus is on one of the menu's items (true), on a
     // widget elsewhere (false), or on nothing drawn (None, as between two
-    // items while Tab moves on).
+    // items while Tab moves on). Read `submenu_layer` dynamically so a
+    // submenu opened during `popup.show` counts in the same pass.
+    let focus_in_submenu = |ctx: &egui::Context| {
+        let submenu_layer =
+            ctx.data(|data| data.get_temp::<egui::LayerId>(submenu_layer_key(popup_id)));
+        submenu_layer.is_some_and(|layer| {
+            ctx.memory(|memory| memory.focused())
+                .and_then(|id| ctx.read_response(id))
+                .is_some_and(|response| response.layer_id == layer)
+        })
+    };
     let focus_in_menu = |ctx: &egui::Context| {
+        let submenu_layer =
+            ctx.data(|data| data.get_temp::<egui::LayerId>(submenu_layer_key(popup_id)));
         ctx.memory(|memory| memory.focused())
             .and_then(|id| ctx.read_response(id))
-            .map(|response| response.layer_id.id == popup_id)
+            .map(|response| {
+                response.layer_id.id == popup_id
+                    || submenu_layer.is_some_and(|layer| response.layer_id == layer)
+            })
     };
-    if from_keys == Some(false) && was_open && !reacting && focus_in_menu(ui.ctx()) == Some(true) {
+    if from_keys == Some(false)
+        && was_open
+        && !reacting
+        && focus_in_menu(ui.ctx()) == Some(true)
+        && !focus_in_submenu(ui.ctx())
+    {
         // Up and Down walk the items in order and wrap, as Tab does, as in
         // any desktop menu. egui's own arrow moves go to the nearest widget
         // on screen, which can be one under the menu.
@@ -6803,8 +6823,8 @@ fn bubble_frame(
         } else if let Some(menu) = &menu
             && !reacting
         {
-            // Tab stays among the menu's items. Not beside the reaction
-            // picker, whose own layer must keep its focus.
+            // Tab stays among the menu's items (or a submenu above it). Not
+            // beside the reaction picker, whose own layer must keep its focus.
             ui.memory_mut(|memory| memory.set_modal_layer(menu.response.layer_id));
             // The first item, drawn in this pass, takes focus once.
             if focus_pending
@@ -6825,8 +6845,10 @@ fn bubble_frame(
         }
     }
     if !open_now {
-        ui.ctx()
-            .data_mut(|data| data.remove::<String>(context_link_id(popup_id)));
+        ui.ctx().data_mut(|data| {
+            data.remove::<String>(context_link_id(popup_id));
+            data.remove::<egui::LayerId>(submenu_layer_key(popup_id));
+        });
     }
     if at_message || was_open {
         ui.ctx().data_mut(|data| {
@@ -7968,7 +7990,32 @@ pub(crate) fn menu_width(
     let quick = quick_reactions(message, reaction_emoji).len() as f32 + 1.0;
     let labels = message_menu_labels(locale);
     let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-    widgets::menu_width(ui, &refs, true).max(quick * 36.0 + 12.0)
+    // Submenu rows also carry a chevron.
+    let pin_submenu = widgets::menu_width(
+        ui,
+        &[crate::i18n::gettext(locale, "Pin message").as_ref()],
+        true,
+    ) + 24.0;
+    widgets::menu_width(ui, &refs, true)
+        .max(pin_submenu)
+        .max(quick * 36.0 + 12.0)
+}
+
+fn submenu_layer_key(popup_id: egui::Id) -> egui::Id {
+    popup_id.with("submenu-layer")
+}
+
+/// Localized label for a message pin duration choice.
+fn pin_duration_label(
+    locale: crate::i18n::Locale,
+    duration: crate::model::PinDuration,
+) -> std::borrow::Cow<'static, str> {
+    use crate::model::PinDuration;
+    match duration {
+        PinDuration::Hours24 => crate::i18n::gettext(locale, "24 hours"),
+        PinDuration::Days7 => crate::i18n::gettext(locale, "7 days"),
+        PinDuration::Days30 => crate::i18n::gettext(locale, "30 days"),
+    }
 }
 
 /// Every label the menu of a message other than a call can show, in `locale`.
@@ -8445,17 +8492,53 @@ fn context_menu(
         ui.close();
     }
     let pinned = view.pins.is_some_and(|ids| ids.contains(&message.id));
-    let pin_label = if pinned {
-        crate::i18n::gettext(view.locale, "Unpin message")
-    } else {
-        crate::i18n::gettext(view.locale, "Pin message")
-    };
-    if !matches!(message.content, Content::Revoked) && item(ui, Icon::Pin, &pin_label) {
-        actions.push(Action::SetMessagePinned {
-            chat: chat.clone(),
-            message: message.id.clone(),
-            pinned: !pinned,
-        });
+    if !matches!(message.content, Content::Revoked) {
+        if pinned {
+            if item(
+                ui,
+                Icon::Pin,
+                &crate::i18n::gettext(view.locale, "Unpin message"),
+            ) {
+                actions.push(Action::SetMessagePinned {
+                    chat: chat.clone(),
+                    message: message.id.clone(),
+                    duration: None,
+                });
+            }
+        } else {
+            let pin_label = crate::i18n::gettext(view.locale, "Pin message");
+            let options: Vec<_> = crate::model::PinDuration::ALL
+                .into_iter()
+                .map(|duration| (duration, pin_duration_label(view.locale, duration)))
+                .collect();
+            let option_refs: Vec<&str> = options.iter().map(|(_, label)| label.as_ref()).collect();
+            let submenu =
+                widgets::submenu(ui, &palette, Icon::Pin, &pin_label, &option_refs, |ui| {
+                    let mut picked = None;
+                    for (duration, label) in &options {
+                        if widgets::menu_item(ui, &palette, None, label.as_ref()) {
+                            picked = Some(*duration);
+                        }
+                    }
+                    if let Some(duration) = picked {
+                        actions.push(Action::SetMessagePinned {
+                            chat: chat.clone(),
+                            message: message.id.clone(),
+                            duration: Some(duration),
+                        });
+                        ui.close();
+                    }
+                    ui.layer_id()
+                });
+            let submenu_layer_id = submenu_layer_key(ui.layer_id().id);
+            ui.ctx().data_mut(|data| {
+                if let Some(inner) = submenu {
+                    data.insert_temp(submenu_layer_id, inner.inner);
+                } else {
+                    data.remove::<egui::LayerId>(submenu_layer_id);
+                }
+            });
+        }
     }
     let age = view.now - message.timestamp;
     let can_edit = message.from_me
