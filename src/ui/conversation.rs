@@ -3029,6 +3029,9 @@ pub(crate) fn reply_strip_id() -> egui::Id {
 struct View<'a> {
     palette: Palette,
     locale: crate::i18n::Locale,
+    /// The account on screen, for actions the bubble queues: applying
+    /// one after an account switch must not act for the wrong account.
+    account: crate::model::AccountId,
     chat: &'a Chat,
     me: Option<&'a str>,
     auto_download: bool,
@@ -3548,6 +3551,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     let view = View {
         palette,
         locale: app.locale,
+        account: app.account().id.clone(),
         chat,
         me: app.me.as_deref(),
         auto_download: app.account().settings.auto_download,
@@ -5576,9 +5580,12 @@ fn bubble(
         tailed,
     } = place;
     let own = message.from_me;
+    // The controls that float beside the bubble sit on the chat, not on it.
+    let chat_palette = view.palette;
     // Greys that read on the panel can vanish on the bubble; use its own.
     let view = &View {
         palette: view.palette.on_bubble(own),
+        account: view.account.clone(),
         ..*view
     };
     let with_avatar = !own && shows_sender_pictures(view.chat);
@@ -5630,6 +5637,7 @@ fn bubble(
                         response = Some(bubble_frame(
                             ui,
                             view,
+                            &chat_palette,
                             message,
                             album,
                             show_sender,
@@ -5682,6 +5690,7 @@ fn bubble(
                 response = Some(bubble_frame(
                     ui,
                     view,
+                    &chat_palette,
                     message,
                     album,
                     show_sender,
@@ -6295,11 +6304,13 @@ fn bubble_margin(palette: &Palette, message: &Message, over_picture: bool) -> Ma
     }
 }
 
-/// Draws a message bubble and its menu.
+/// Draws a message bubble and its menu. `view` is in the bubble's colours,
+/// `chat_palette` the conversation's, for what floats beside the bubble.
 #[allow(clippy::too_many_arguments)]
 fn bubble_frame(
     ui: &mut egui::Ui,
     view: &View<'_>,
+    chat_palette: &Palette,
     message: &Message,
     album: Option<&[Message]>,
     show_sender: bool,
@@ -6611,7 +6622,14 @@ fn bubble_frame(
         actions.push(Action::PointMessage(message.id.clone()));
     }
 
-    reaction_affordance(ui, view, message, &bubble, &tiles, actions);
+    // The hover controls float over the chat beside the bubble, so they take
+    // the chat's colours: the bubble's would draw them white on their white
+    // circles beside your own light Messages bubble (#1386).
+    let beside = &View {
+        palette: *chat_palette,
+        ..*view
+    };
+    reaction_affordance(ui, beside, message, &bubble, &tiles, actions);
     // Read right-click from input because inner widgets own their responses.
     // The whole row counts, the empty strip beside the bubble included, as in
     // other messaging apps (#240). Count only the part inside the transcript's
@@ -8139,6 +8157,7 @@ pub(crate) fn list_menu(
     let view = View {
         palette: app.palette,
         locale: app.locale,
+        account: app.account().id.clone(),
         chat,
         me: app.me.as_deref(),
         auto_download: app.settings.auto_download,
@@ -9069,35 +9088,34 @@ fn inner_entries(view: &View<'_>, message: &Message) -> Vec<InnerEntry> {
                 continue;
             };
             let id = format!("{account}@s.whatsapp.net");
+            // An unnamed card still has its number to name it by here.
+            let named = if contact.name.trim().is_empty() {
+                shared_contact_number(&contact)
+            } else {
+                contact.name.clone()
+            };
             entries.push(InnerEntry {
                 label: crate::a11y::fill(
                     &crate::i18n::gettext(view.locale, "Chat with {name}"),
-                    &[("name", &contact.name)],
+                    &[("name", &named)],
                 ),
                 icon: Icon::MessageCircle,
                 action: Some(Action::StartChat {
                     id: id.clone(),
-                    name: contact.name.clone(),
+                    name: named.clone(),
                     dismiss_dialog: true,
                 }),
                 enabled: true,
                 hint: None,
             });
             if !contact_is_saved(view.contacts, &id) {
-                let (first, last) =
-                    crate::util::editor_names(&contact.name, contact.first_name.as_deref());
                 entries.push(InnerEntry {
                     label: crate::a11y::fill(
                         &crate::i18n::gettext(view.locale, "Add {name} as a contact"),
-                        &[("name", &contact.name)],
+                        &[("name", &named)],
                     ),
                     icon: Icon::UserPlus,
-                    action: Some(Action::NewContact {
-                        phone: format!("+{account}"),
-                        first,
-                        last,
-                        to_phone: None,
-                    }),
+                    action: Some(add_contact_action(view, &contact, account)),
                     enabled: true,
                     hint: None,
                 });
@@ -9570,6 +9588,37 @@ fn parse_shared_contact(card: &[String], fallback_name: &str) -> Option<SharedCo
     })
 }
 
+/// What **Add** does for one shared contact: save it directly when the
+/// card names it, or open the new-contact editor with its number filled
+/// in when it does not. Saving an unnamed contact directly would open
+/// its chat without saving anything, which is not what **Add** promises.
+/// Split where the card's first name ends, so a first name of several
+/// words stays whole.
+fn add_contact_action(view: &View<'_>, contact: &SharedContact, account: &str) -> Action {
+    let phone = format!("+{account}");
+    let (first, last) = crate::util::editor_names(&contact.name, contact.first_name.as_deref());
+    if first.trim().is_empty() && last.trim().is_empty() {
+        Action::OpenNewContactEditor {
+            account: view.account.clone(),
+            phone,
+            first: contact
+                .first_name
+                .as_deref()
+                .unwrap_or("")
+                .trim()
+                .to_owned(),
+            last: String::new(),
+        }
+    } else {
+        Action::NewContact {
+            phone,
+            first,
+            last,
+            to_phone: None,
+        }
+    }
+}
+
 /// **Chat** and **Add** for one shared contact, when its number names a
 /// WhatsApp account.
 fn shared_contact_buttons(
@@ -9607,16 +9656,7 @@ fn shared_contact_buttons(
             )
             .clicked()
         {
-            // Split where the card's first name ends, so a
-            // first name of several words stays whole.
-            let (first, last) =
-                crate::util::editor_names(&contact.name, contact.first_name.as_deref());
-            actions.push(Action::NewContact {
-                phone: format!("+{account}"),
-                first,
-                last,
-                to_phone: None,
-            });
+            actions.push(add_contact_action(view, contact, account));
         }
     });
 }
@@ -14931,6 +14971,54 @@ END:VCARD"
         ));
     }
 
+    /// **Add** saves a named contact directly, and opens the name
+    /// editor (number filled in) for one the card does not name,
+    /// instead of opening its chat without saving anything.
+    #[test]
+    fn an_unnamed_shared_contact_opens_the_name_editor() {
+        with_still_view(|view| {
+            let contact = |name: &str, first_name: Option<&str>| SharedContact {
+                name: name.into(),
+                number: "+15550105678".into(),
+                account: Some("15550105678".into()),
+                first_name: first_name.map(str::to_owned),
+            };
+            assert!(
+                matches!(
+                    add_contact_action(view, &contact("Bob Smith", None), "15550105678"),
+                    Action::NewContact {
+                        ref first,
+                        ref last,
+                        ..
+                    } if first == "Bob Smith" && last.is_empty()
+                ),
+                "a named contact still saves directly"
+            );
+            assert!(
+                matches!(
+                    add_contact_action(view, &contact("", None), "15550105678"),
+                    Action::OpenNewContactEditor {
+                        ref account,
+                        ref phone,
+                        ref first,
+                        ref last,
+                    } if account == &view.account
+                        && phone == "+15550105678"
+                        && first.is_empty()
+                        && last.is_empty()
+                ),
+                "an unnamed contact opens its own account's editor with its number"
+            );
+            assert!(
+                matches!(
+                    add_contact_action(view, &contact("", Some("Bob")), "15550105678"),
+                    Action::OpenNewContactEditor { ref first, .. } if first == "Bob"
+                ),
+                "a first name from the card's N property prefills the editor"
+            );
+        });
+    }
+
     /// Every person a shared-contacts card names is reachable from the
     /// keys-opened message menu, as its **Chat** and **Add** are by pointer.
     #[test]
@@ -16175,6 +16263,7 @@ END:VCARD"
         let view = View {
             palette: Palette::dark(),
             locale: app.locale,
+            account: app.account().id.clone(),
             chat: &chat,
             me: None,
             auto_download: app.settings.auto_download,
