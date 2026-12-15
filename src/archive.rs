@@ -253,6 +253,43 @@ const CHAT_COLUMNS: &str =
                     c.info_locked, c.group_admin, c.group_description, c.voice_speed,
                     c.group_settings, c.is_community, c.is_community_announce, c.community_parent";
 
+/// The indexes `Archive::unread_mention` reads. They name columns that
+/// `MIGRATIONS` adds, so they are created after it.
+const UNREAD_MENTION_INDEXES: &str = "
+CREATE INDEX IF NOT EXISTS messages_unread_incoming ON messages (chat, timestamp, id)
+    WHERE from_me = 0 AND id NOT LIKE 'zapfast-timer-%'
+      AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call', 'revoked');
+CREATE INDEX IF NOT EXISTS messages_unread_mentioning ON messages (chat, timestamp)
+    WHERE from_me = 0
+      AND (mentions <> '[]' OR (quoted IS NOT NULL AND quoted <> ''))
+      AND id NOT LIKE 'zapfast-timer-%'
+      AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call', 'revoked');
+";
+
+/// The oldest second of a chat's `?2 + 1`th newest eligible incoming message.
+const UNREAD_WINDOW_START: &str = "SELECT timestamp FROM messages INDEXED BY messages_unread_incoming
+     WHERE chat = ?1 AND from_me = 0 AND id NOT LIKE 'zapfast-timer-%'
+       AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call', 'revoked')
+     ORDER BY timestamp DESC LIMIT 1 OFFSET ?2";
+
+/// How many eligible incoming messages are newer than second `?2`.
+const UNREAD_NEWER_THAN: &str = "SELECT COUNT(*) FROM messages INDEXED BY messages_unread_incoming
+     WHERE chat = ?1 AND from_me = 0 AND id NOT LIKE 'zapfast-timer-%'
+       AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call', 'revoked')
+       AND timestamp > ?2";
+
+/// A chat's eligible incoming messages from second `?2` on that mention
+/// someone or quote a message, oldest first.
+const UNREAD_MENTIONING: &str = "SELECT id, mentions, quoted, timestamp,
+            COALESCE(history_order, 9223372036854775807), rowid
+     FROM messages INDEXED BY messages_unread_mentioning
+     WHERE chat = ?1 AND from_me = 0
+       AND (mentions <> '[]' OR (quoted IS NOT NULL AND quoted <> ''))
+       AND id NOT LIKE 'zapfast-timer-%'
+       AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call', 'revoked')
+       AND timestamp >= ?2
+     ORDER BY timestamp, 5, rowid";
+
 /// Adds columns introduced after the initial schema when missing.
 const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("message_removals", "account", "TEXT NOT NULL DEFAULT ''"),
@@ -660,6 +697,7 @@ impl Archive {
             }
         }
         connection.execute_batch(broadcast_lists::INDEX)?;
+        connection.execute_batch(UNREAD_MENTION_INDEXES)?;
         favorites::adopt_local_marks(&connection)?;
         Self::prune_receipts(&connection)?;
         Ok(Self { connection })
@@ -2893,28 +2931,65 @@ impl Archive {
     /// The oldest of a chat's `unread` newest incoming messages that mentions
     /// us (under any id in `ours`), mentions everyone, or replies to one of
     /// our messages.
+    ///
+    /// It runs for every message a group receives, so it does not read the
+    /// window's messages: each row is a page to find and decrypt, and a
+    /// catch-up into a group with many unread messages grew quadratically.
+    /// The window's oldest second is counted out on `messages_unread_incoming`,
+    /// from the index alone, and only the rows that mention someone or quote a
+    /// message are read, through `messages_unread_mentioning`.
     pub fn unread_mention(&self, chat: &str, unread: u32, ours: &[&str]) -> Result<Option<String>> {
         if unread == 0 {
             return Ok(None);
         }
-        let mut statement = self.connection.prepare(
-            "SELECT id, mentions, quoted FROM messages WHERE chat = ?1 AND from_me = 0
-             AND id NOT LIKE 'zapfast-timer-%'
-             AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call', 'revoked')
-             ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC,
-                      rowid DESC
-             LIMIT ?2",
-        )?;
-        let rows = statement.query_map(params![chat, unread], |row| {
+        let oldest_second: Option<i64> = self
+            .connection
+            .prepare_cached(UNREAD_WINDOW_START)?
+            .query_row(params![chat, unread - 1], |row| row.get(0))
+            .optional()?;
+        // Of the window's messages in its oldest second, the newest `room`.
+        let mut room_at_start = None;
+        if let Some(second) = oldest_second {
+            let newer: u32 = self
+                .connection
+                .prepare_cached(UNREAD_NEWER_THAN)?
+                .query_row(params![chat, second], |row| row.get(0))?;
+            let room = unread.saturating_sub(newer);
+            let positions = self
+                .connection
+                .prepare_cached(
+                    "SELECT COALESCE(history_order, 9223372036854775807), rowid FROM messages
+                     WHERE chat = ?1 AND from_me = 0 AND id NOT LIKE 'zapfast-timer-%'
+                       AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call', 'revoked')
+                       AND timestamp = ?2
+                     ORDER BY 1 DESC, 2 DESC LIMIT ?3",
+                )?
+                .query_map(params![chat, second, room], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+                })?
+                .collect::<Result<std::collections::HashSet<_>>>()?;
+            room_at_start = Some(positions);
+        }
+        let from = oldest_second.unwrap_or(i64::MIN);
+        let mut statement = self.connection.prepare_cached(UNREAD_MENTIONING)?;
+        let rows = statement.query_map(params![chat, from], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, i64>(3)?,
+                (row.get::<_, i64>(4)?, row.get::<_, i64>(5)?),
             ))
         })?;
-        let mut oldest = None;
         for row in rows {
-            let (id, mentions, quoted) = row?;
+            let (id, mentions, quoted, timestamp, position) = row?;
+            if Some(timestamp) == oldest_second
+                && !room_at_start
+                    .as_ref()
+                    .is_some_and(|room| room.contains(&position))
+            {
+                continue;
+            }
             let mentions: Vec<crate::model::MentionRef> =
                 serde_json::from_str(&mentions).unwrap_or_default();
             let mentioned_us = mentions
@@ -2927,10 +3002,10 @@ impl Archive {
                     .and_then(|raw| serde_json::from_str::<crate::model::Quoted>(raw).ok())
                     .is_some_and(|q| crate::mentions::same_user(&q.sender, ours));
             if mentioned_us || replied_to_us {
-                oldest = Some(id);
+                return Ok(Some(id));
             }
         }
-        Ok(oldest)
+        Ok(None)
     }
 
     pub fn message(&self, chat: &str, id: &str) -> Result<Option<Message>> {
@@ -6871,6 +6946,130 @@ pub(crate) mod tests {
         );
         let reread = archive.message(chat, "p1").expect("read").expect("exists");
         assert_eq!(reread.content, updated.content);
+    }
+
+    /// What `unread_mention` returned when it read every message in the
+    /// window.
+    fn unread_mention_by_reading(
+        archive: &Archive,
+        chat: &str,
+        unread: u32,
+        ours: &[&str],
+    ) -> Option<String> {
+        let mut statement = archive
+            .connection
+            .prepare(
+                "SELECT id, mentions, quoted FROM messages WHERE chat = ?1 AND from_me = 0
+                 AND id NOT LIKE 'zapfast-timer-%'
+                 AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call', 'revoked')
+                 ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC,
+                          rowid DESC
+                 LIMIT ?2",
+            )
+            .unwrap();
+        let rows = statement
+            .query_map(params![chat, unread], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .unwrap();
+        let mut oldest = None;
+        for row in rows {
+            let (id, mentions, quoted) = row.unwrap();
+            let mentions: Vec<crate::model::MentionRef> =
+                serde_json::from_str(&mentions).unwrap_or_default();
+            let mentioned_us = mentions
+                .iter()
+                .any(|mention| crate::mentions::names_us(mention, ours));
+            let replied_to_us = !mentioned_us
+                && !ours.is_empty()
+                && quoted
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str::<crate::model::Quoted>(raw).ok())
+                    .is_some_and(|q| crate::mentions::same_user(&q.sender, ours));
+            if mentioned_us || replied_to_us {
+                oldest = Some(id);
+            }
+        }
+        oldest
+    }
+
+    /// The indexed lookup agrees with reading every unread message, with many
+    /// messages to a second, history order, our own messages and timer
+    /// notices mixed in.
+    #[test]
+    fn the_indexed_unread_mention_matches_reading_every_message() {
+        let archive = Archive::in_memory().expect("opens");
+        let chat = "1-3@g.us";
+        archive.ensure_chat(chat, "Club").expect("chat");
+        let me = "15550001111@s.whatsapp.net";
+        let ours = [me];
+        let ping = crate::model::MentionRef {
+            user: "15550001111".into(),
+            id: me.into(),
+        };
+        let other = crate::model::MentionRef {
+            user: "15550002222".into(),
+            id: "15550002222@s.whatsapp.net".into(),
+        };
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        let count = 400;
+        for n in 0..count {
+            let id = if next(25) == 0 {
+                format!("zapfast-timer-{n}")
+            } else {
+                format!("m{n}")
+            };
+            let mut row = message(chat, &id, 1_000 + next(80) as i64, next(5) == 0);
+            row.mentions = match next(6) {
+                0 => vec![ping.clone()],
+                1 => vec![other.clone()],
+                _ => Vec::new(),
+            };
+            row.history_order = (next(3) == 0).then(|| next(1_000) as i64);
+            archive.insert_message(&row, None).expect("insert");
+        }
+        let mut found = 0;
+        for unread in 0..=count + 5 {
+            let indexed = archive.unread_mention(chat, unread, &ours).unwrap();
+            assert_eq!(
+                indexed,
+                unread_mention_by_reading(&archive, chat, unread, &ours),
+                "{unread} unread"
+            );
+            found += usize::from(indexed.is_some());
+        }
+        assert!(found > 300, "the mentions were found: {found}");
+    }
+
+    /// Counting out the unread window reads the index alone.
+    #[test]
+    fn the_unread_window_is_counted_on_the_index() {
+        let archive = Archive::in_memory().expect("opens");
+        for query in [UNREAD_WINDOW_START, UNREAD_NEWER_THAN] {
+            let plan: Vec<String> = archive
+                .connection
+                .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
+                .unwrap()
+                .query_map(params!["1-3@g.us", 5], |row| row.get(3))
+                .unwrap()
+                .collect::<Result<_>>()
+                .unwrap();
+            assert!(
+                plan.iter()
+                    .any(|step| step.contains("messages_unread_incoming")),
+                "{query}: {plan:?}"
+            );
+        }
     }
 
     #[test]
