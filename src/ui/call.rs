@@ -1062,7 +1062,7 @@ fn ringing(
             palette.on_accent,
             &accept,
             palette,
-            // Answering takes a few seconds; a second click would only ask again.
+            // Keep Accept disabled while the answer is pending.
             !app.call_being_answered(),
         )
         .clicked()
