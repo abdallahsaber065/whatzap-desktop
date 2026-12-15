@@ -493,6 +493,7 @@ pub enum Command {
         chat: ChatId,
         id: String,
         files: Vec<std::path::PathBuf>,
+        session: u64,
     },
     /// Internal: WhatsApp refused our revoke of `id`; `restore` is the
     /// content (and edited flag) it showed before.
@@ -501,6 +502,7 @@ pub enum Command {
         id: String,
         restore: Option<(crate::model::Content, bool)>,
         error: String,
+        session: u64,
     },
     DeleteLocal {
         chat: ChatId,

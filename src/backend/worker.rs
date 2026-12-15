@@ -1390,6 +1390,7 @@ pub async fn run(
         description_generation: HashMap::new(),
         group_info_generation: HashMap::new(),
         edits: HashMap::new(),
+        revokes: HashSet::new(),
         edit_sequence: 0,
         group_info_queue: std::collections::VecDeque::new(),
         group_info_tries: HashMap::new(),
@@ -2298,6 +2299,8 @@ struct Worker {
     /// The newest edit sent from here and the newest one applied, per
     /// message. The archive changes only when WhatsApp accepts an edit.
     edits: HashMap<(ChatId, String), EditGenerations>,
+    /// Deletes for everyone sent from here that WhatsApp has not answered.
+    revokes: HashSet<(ChatId, String)>,
     edit_sequence: u64,
     group_info_tries: HashMap<String, u32>,
     /// Next retry time for failed group metadata requests.
@@ -6302,6 +6305,7 @@ impl Worker {
         // later write its record into the archive this logout is about to clear.
         self.shutdown_call().await;
         self.edits.clear();
+        self.revokes.clear();
         self.sticker_download_failed.clear();
         self.sticker_clicked.clear();
         self.sticker_retried.clear();
@@ -7101,9 +7105,10 @@ impl Worker {
             match protocol.r#type {
                 Some(Type::REVOKE) => {
                     let old = self.archive.message(&chat, &target).ok().flatten();
-                    // A late answer to an edit sent from here must not
-                    // replace what the phone did since.
+                    // A late answer to an edit or delete for everyone sent
+                    // from here must not replace what the phone did since.
                     self.edits.remove(&(chat.clone(), target.clone()));
+                    self.revokes.remove(&(chat.clone(), target.clone()));
                     if self.gb.anti_delete_messages && !from_me && old.is_some() {
                         self.emit(Event::MessageRevokeBlocked {
                             chat: chat.clone(),
@@ -8742,6 +8747,7 @@ impl Worker {
                 );
             }
             for revoked in chat.revoked {
+                self.revokes.remove(&(id.clone(), revoked.clone()));
                 if self
                     .archive
                     .message(&id, &revoked)
@@ -9874,13 +9880,27 @@ impl Worker {
                 accepted,
             } => self.edit_settled(chat, id, generation, accepted),
             Command::Revoke { chat, id } => self.revoke(chat, id),
-            Command::RevokeAccepted { chat, id, files } => self.revoke_accepted(&chat, &id, files),
+            Command::RevokeAccepted {
+                chat,
+                id,
+                files,
+                session,
+            } => {
+                if session == self.account_session {
+                    self.revoke_accepted(&chat, &id, files);
+                }
+            }
             Command::RevokeFailed {
                 chat,
                 id,
                 restore,
                 error,
-            } => self.revoke_failed(&chat, &id, restore, error),
+                session,
+            } => {
+                if session == self.account_session {
+                    self.revoke_failed(&chat, &id, restore, error);
+                }
+            }
             Command::DeleteLocal { chat, id } => {
                 self.delete_message_for_me(chat, id);
             }
@@ -15115,6 +15135,11 @@ impl Worker {
     }
 
     fn revoke(&mut self, chat: ChatId, id: String) {
+        // One answer settles a message's pending delete: a second request
+        // would race it and could undo the other.
+        if self.revokes.contains(&(chat.clone(), id.clone())) {
+            return;
+        }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
             self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
             return;
@@ -15124,7 +15149,10 @@ impl Worker {
         // server refuses it unless we administer the group.
         let admin_sender = match old.as_ref().filter(|old| old.admin_revocable()) {
             Some(old) => match Self::jid_of(&old.sender) {
-                Some(sender) => Some(sender),
+                Some(sender) => {
+                    let known_lid = self.known_lid(&sender);
+                    Some((sender, known_lid))
+                }
                 None => {
                     self.emit(Event::Error(
                         crate::i18n::gettext(
@@ -15139,25 +15167,51 @@ impl Worker {
             None => None,
         };
         let (files, restore) = self.start_revoke(&chat, &id);
+        self.revokes.insert((chat.clone(), id.clone()));
         let commands = self.commands.clone();
+        let session = self.account_session;
         tokio::spawn(async move {
             let kind = match admin_sender {
-                Some(sender) => RevokeType::Admin {
-                    original_sender: original_participant(&client, &jid, sender).await,
-                },
-                None => RevokeType::Sender,
+                Some((sender, known_lid)) => {
+                    original_participant(&client, &jid, sender, known_lid)
+                        .await
+                        .map(|original_sender| RevokeType::Admin { original_sender })
+                }
+                None => Ok(RevokeType::Sender),
             };
-            let command = match client.revoke_message_raw(jid, id.clone(), kind).await {
-                Ok(_) => Command::RevokeAccepted { chat, id, files },
+            let result = match kind {
+                Ok(kind) => client.revoke_message_raw(jid, id.clone(), kind).await,
+                Err(error) => Err(error),
+            };
+            let command = match result {
+                Ok(_) => Command::RevokeAccepted {
+                    chat,
+                    id,
+                    files,
+                    session,
+                },
                 Err(error) => Command::RevokeFailed {
                     chat,
                     id,
                     restore,
                     error: format!("Could not delete the message for everyone: {error}"),
+                    session,
                 },
             };
             let _ = commands.send(command);
         });
+    }
+
+    /// The privacy id this worker learned for a member it files under their
+    /// phone number, which the library may not know.
+    fn known_lid(&self, sender: &Jid) -> Option<String> {
+        if !sender.is_pn() {
+            return None;
+        }
+        self.lid_to_pn
+            .iter()
+            .find(|(_, pn)| **pn == sender.user)
+            .map(|(lid, _)| lid.clone())
     }
 
     /// Shows our own message deleted for everyone at once, but keeps its
@@ -15190,7 +15244,8 @@ impl Worker {
     }
 
     /// WhatsApp accepted our revoke: what the message kept for a retry goes.
-    fn revoke_accepted(&self, chat: &str, id: &str, files: Vec<std::path::PathBuf>) {
+    fn revoke_accepted(&mut self, chat: &str, id: &str, files: Vec<std::path::PathBuf>) {
+        self.revokes.remove(&(chat.to_owned(), id.to_owned()));
         match self.archive.forget_revoked(chat, id) {
             Ok(true) => {
                 // A forward made here since may have come to use a file.
@@ -15208,13 +15263,15 @@ impl Worker {
     }
 
     /// WhatsApp refused our revoke: the message comes back as it was.
-    fn revoke_failed(&self, chat: &str, id: &str, restore: Option<(Content, bool)>, error: String) {
-        let still_revoking = self
-            .archive
-            .message(chat, id)
-            .ok()
-            .flatten()
-            .is_some_and(|row| matches!(row.content, Content::Revoked));
+    fn revoke_failed(&mut self, chat: &str, id: &str, restore: Option<(Content, bool)>, error: String) {
+        let pending = self.revokes.remove(&(chat.to_owned(), id.to_owned()));
+        let still_revoking = pending
+            && self
+                .archive
+                .message(chat, id)
+                .ok()
+                .flatten()
+                .is_some_and(|row| matches!(row.content, Content::Revoked));
         if let Some((content, edited)) = restore
             && still_revoking
             && let Ok(true) = self.archive.set_content(chat, id, &content, edited)
@@ -15222,6 +15279,8 @@ impl Worker {
             self.emit_message(chat, id);
             self.emit_chat(chat);
             self.media_changed(chat, None, Some(&content));
+            self.emit_pins(chat);
+            self.emit_starred();
         }
         self.emit(Event::Error(error));
     }
@@ -18236,13 +18295,22 @@ fn has_downloadable_media(base: &wa::Message) -> bool {
 /// known, but a group that addresses its members by privacy id (LID) keyed
 /// the message with that id, and a revoke naming the number matches nothing
 /// on the other devices: WhatsApp accepts it and nobody's copy goes away.
-async fn original_participant(client: &Client, group: &Jid, sender: Jid) -> Jid {
+async fn original_participant(
+    client: &Client,
+    group: &Jid,
+    sender: Jid,
+    known_lid: Option<String>,
+) -> Result<Jid, String> {
     if !sender.is_pn() {
-        return sender;
+        return Ok(sender);
     }
-    let Ok(routing) = client.groups().routing_info(group).await else {
-        return sender;
-    };
+    // Without the group's addressing mode the number might name nobody, and
+    // WhatsApp would accept a revoke that deletes nothing: better to say so.
+    let routing = client
+        .groups()
+        .routing_info(group)
+        .await
+        .map_err(|error| format!("could not read the group: {error}"))?;
     let mut lid = routing
         .lid_user_for_phone_user(&sender.user)
         .map(|lid| lid.to_string());
@@ -18252,9 +18320,14 @@ async fn original_participant(client: &Client, group: &Jid, sender: Jid) -> Jid 
             .await
             .ok()
             .flatten()
-            .map(|entry| entry.lid.to_string());
+            .map(|entry| entry.lid.to_string())
+            .or(known_lid);
     }
-    keyed_participant(sender, routing.addressing_mode, lid.as_deref())
+    Ok(keyed_participant(
+        sender,
+        routing.addressing_mode,
+        lid.as_deref(),
+    ))
 }
 
 /// The participant a group message was keyed with: the member's privacy id
@@ -27851,6 +27924,7 @@ mod receipt_tests {
             description_generation: HashMap::new(),
             group_info_generation: HashMap::new(),
             edits: HashMap::new(),
+            revokes: HashSet::new(),
             edit_sequence: 0,
             group_info_queue: std::collections::VecDeque::new(),
             group_info_tries: HashMap::new(),
