@@ -3531,6 +3531,29 @@ fn status_media_studio(app: &mut App, ui: &mut egui::Ui) {
     status_privacy_popover(app, ui, stage_rect, locale, &palette, busy);
 }
 
+/// Paints wrapped text centred in `rect` through the bidi-aware layout, so
+/// Arabic and Hebrew status text and captions read right to left.
+fn paint_bidi_center(
+    ui: &egui::Ui,
+    rect: Rect,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+) {
+    let mut job = egui::text::LayoutJob::simple_section(text.to_owned(), font, color);
+    job.halign = Align::Center;
+    job.wrap.max_width = rect.width().max(1.0);
+    job.wrap.break_on_newline = true;
+    let galley = crate::bidi::layout_job(ui, job);
+    let pos = pos2(
+        rect.center().x - galley.size().x / 2.0,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    let rect = Rect::from_min_size(pos, galley.size());
+    ui.interact(rect, ui.scope_id().with(("status-text", text)), Sense::hover());
+    ui.painter().galley(pos, galley, color);
+}
+
 /// Seamless right-hand Status viewer & creation stage rendered inside `CentralPanel`
 /// when `app.page == Page::Status`.
 pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
@@ -4136,18 +4159,12 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
             ui.painter()
                 .rect_filled(media_rect, CornerRadius::same(14), bg_color);
             let txt = entry.text.as_deref().unwrap_or("");
-            let mut text_ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(media_rect.shrink(32.0))
-                    .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
-            );
-            text_ui.add(
-                egui::Label::new(
-                    egui::RichText::new(txt)
-                        .font(status_font_id(entry.font, 24.0))
-                        .color(Color32::WHITE),
-                )
-                .wrap(),
+            paint_bidi_center(
+                ui,
+                media_rect.shrink(32.0),
+                txt,
+                status_font_id(entry.font, 24.0),
+                Color32::WHITE,
             );
         }
     }
@@ -4162,18 +4179,12 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
         );
         ui.painter()
             .rect_filled(cap_rect, CornerRadius::same(8), Color32::from_black_alpha(150));
-        let mut cap_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(cap_rect.shrink(8.0))
-                .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
-        );
-        cap_ui.add(
-            egui::Label::new(
-                egui::RichText::new(caption)
-                    .font(theme::regular(13.5))
-                    .color(Color32::WHITE),
-            )
-            .wrap(),
+        paint_bidi_center(
+            ui,
+            cap_rect.shrink(8.0),
+            caption,
+            theme::regular(13.5),
+            Color32::WHITE,
         );
     }
 
@@ -5712,20 +5723,12 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                             ui.painter()
                                 .rect_filled(media_rect, CornerRadius::same(14), card_bg);
                             let txt = entry.text.as_deref().unwrap_or("");
-                            let mut text_ui = ui.new_child(
-                                egui::UiBuilder::new()
-                                    .max_rect(media_rect.shrink(32.0))
-                                    .layout(Layout::centered_and_justified(
-                                        egui::Direction::TopDown,
-                                    )),
-                            );
-                            text_ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(txt)
-                                        .font(theme::semibold(22.0))
-                                        .color(Color32::WHITE),
-                                )
-                                .wrap(),
+                            paint_bidi_center(
+                                ui,
+                                media_rect.shrink(32.0),
+                                txt,
+                                status_font_id(entry.font, 22.0),
+                                Color32::WHITE,
                             );
                         }
                     }
@@ -5743,18 +5746,12 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                             CornerRadius::same(8),
                             Color32::from_black_alpha(150),
                         );
-                        let mut cap_ui = ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(cap_rect.shrink(8.0))
-                                .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
-                        );
-                        cap_ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(caption)
-                                    .font(theme::regular(13.5))
-                                    .color(Color32::WHITE),
-                            )
-                            .wrap(),
+                        paint_bidi_center(
+                            ui,
+                            cap_rect.shrink(8.0),
+                            caption,
+                            theme::regular(13.5),
+                            Color32::WHITE,
                         );
                     }
 
