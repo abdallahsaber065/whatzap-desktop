@@ -1476,6 +1476,32 @@ pub enum Command {
         mode: crate::gb::StatusAudienceMode,
         user_jids: Vec<ChatId>,
     },
+    /// Refreshes WhatsApp Communities and their linked subgroups from WhatsApp.
+    RefreshCommunities,
+    /// Internal result of refreshing participating communities and subgroups.
+    CommunitiesLoaded {
+        session: u64,
+        generation: u64,
+        communities: Vec<(crate::model::CommunityInfo, bool)>,
+    },
+    /// Internal failure when participating communities could not be refreshed.
+    CommunitiesRefreshFailed {
+        session: u64,
+        generation: u64,
+        error: String,
+    },
+    /// Joins a subgroup inside a community.
+    JoinCommunitySubgroup {
+        community: ChatId,
+        subgroup: ChatId,
+    },
+    /// Internal result of joining a community subgroup.
+    JoinSubgroupResult {
+        session: u64,
+        community: ChatId,
+        subgroup: ChatId,
+        result: Result<(), String>,
+    },
     /// Hides or shows a contact's status updates on this and linked devices.
     SetStatusMute {
         sender: ChatId,
@@ -2098,6 +2124,16 @@ pub enum Event {
     },
     /// A captured `status@broadcast` entry (or updated local media path for one).
     StatusUpdate(crate::gb::StatusEntry),
+    /// Participating WhatsApp Communities and their linked subgroups.
+    Communities(Vec<crate::model::CommunityInfo>),
+    /// Failed attempt to refresh participating WhatsApp Communities.
+    CommunitiesRefreshFailed(String),
+    /// Outcome of joining a community subgroup.
+    SubgroupJoined {
+        community: ChatId,
+        subgroup: ChatId,
+        error: Option<String>,
+    },
     /// A contact's status updates were hidden or shown again.
     StatusMuted {
         sender: ChatId,

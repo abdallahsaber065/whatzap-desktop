@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::model::{
-    Chat, ChatKind, Contact, Content, Delivery, GroupSettings, LastMessage, MediaItem, Message,
+    Chat, ChatKind, CommunityInfo, CommunitySubgroup, Contact, Content, Delivery, GroupSettings,
+    LastMessage, MediaItem, Message,
 };
 
 pub mod backup;
@@ -242,6 +243,22 @@ CREATE INDEX IF NOT EXISTS edit_ids_by_message ON edit_ids (chat, id);
 CREATE TRIGGER IF NOT EXISTS delete_edit_ids AFTER DELETE ON messages BEGIN
     DELETE FROM edit_ids WHERE chat = OLD.chat AND id = OLD.id;
 END;
+CREATE TABLE IF NOT EXISTS communities (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT,
+    participant_count INTEGER
+);
+CREATE TABLE IF NOT EXISTS community_subgroups (
+    community_id TEXT NOT NULL,
+    subgroup_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    participant_count INTEGER,
+    is_default_sub_group INTEGER NOT NULL DEFAULT 0,
+    is_general_chat INTEGER NOT NULL DEFAULT 0,
+    is_hidden_group INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (community_id, subgroup_id)
+);
 ";
 
 const CHAT_COLUMNS: &str =
@@ -3467,6 +3484,151 @@ impl Archive {
         rows.collect()
     }
 
+    /// Replaces cached communities and their linked subgroups in a savepoint,
+    /// preserving a community's prior subgroups when its lookup failed and
+    /// propagating links onto existing chat rows.
+    pub fn save_communities(&self, communities: &[(CommunityInfo, bool)]) -> Result<()> {
+        let batch = Batch::begin(&self.connection)?;
+        let previous: std::collections::HashMap<String, Vec<CommunitySubgroup>> = self
+            .communities()?
+            .into_iter()
+            .map(|community| (community.id, community.subgroups))
+            .collect();
+        let next_ids: std::collections::HashSet<&str> =
+            communities.iter().map(|(c, _)| c.id.as_str()).collect();
+        let old: Vec<String> = previous.keys().cloned().collect();
+        for old_id in old {
+            if !next_ids.contains(old_id.as_str()) {
+                self.connection.execute(
+                    "UPDATE chats SET is_community = 0 WHERE id = ?1",
+                    params![old_id],
+                )?;
+                self.connection.execute(
+                    "UPDATE chats SET community_parent = NULL, is_community_announce = 0
+                     WHERE community_parent = ?1",
+                    params![old_id],
+                )?;
+            }
+        }
+        for (community, loaded) in communities {
+            if *loaded {
+                self.connection.execute(
+                    "UPDATE chats SET community_parent = NULL, is_community_announce = 0
+                     WHERE community_parent = ?1",
+                    params![community.id],
+                )?;
+            }
+        }
+        self.connection
+            .execute("DELETE FROM community_subgroups", [])?;
+        self.connection.execute("DELETE FROM communities", [])?;
+        for (community, loaded) in communities {
+            self.connection.execute(
+                "INSERT INTO communities (id, name, description, participant_count)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    community.id,
+                    community.name,
+                    community.description,
+                    community.participant_count,
+                ],
+            )?;
+            self.connection.execute(
+                "UPDATE chats SET is_community = 1 WHERE id = ?1",
+                params![community.id],
+            )?;
+            let subgroups: &[CommunitySubgroup] = if *loaded {
+                &community.subgroups
+            } else {
+                previous
+                    .get(&community.id)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[])
+            };
+            for subgroup in subgroups {
+                self.connection.execute(
+                    "INSERT INTO community_subgroups (
+                        community_id, subgroup_id, name, participant_count,
+                        is_default_sub_group, is_general_chat, is_hidden_group
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        community.id,
+                        subgroup.id,
+                        subgroup.name,
+                        subgroup.participant_count,
+                        subgroup.is_default_sub_group,
+                        subgroup.is_general_chat,
+                        subgroup.is_hidden_group,
+                    ],
+                )?;
+                if *loaded {
+                    self.connection.execute(
+                        "UPDATE chats SET community_parent = ?2, is_community_announce = ?3
+                         WHERE id = ?1",
+                        params![subgroup.id, community.id, subgroup.is_default_sub_group],
+                    )?;
+                }
+            }
+        }
+        batch.commit()?;
+        Ok(())
+    }
+
+    /// Whether `id` is a WhatsApp Community parent (cached or flagged on its chat).
+    pub fn is_community(&self, id: &str) -> bool {
+        self.connection
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM communities WHERE id = ?1
+                    UNION ALL
+                    SELECT 1 FROM chats WHERE id = ?1 AND is_community = 1
+                )",
+                params![id],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap_or(false)
+    }
+
+    /// Loads cached communities with their subgroups, announcements first.
+    pub fn communities(&self) -> Result<Vec<CommunityInfo>> {
+        let mut stmt = self.connection.prepare(
+            "SELECT id, name, description, participant_count
+             FROM communities ORDER BY name COLLATE NOCASE",
+        )?;
+        let mut communities: Vec<CommunityInfo> = stmt
+            .query_map([], |row| {
+                Ok(CommunityInfo {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    description: row.get(2)?,
+                    participant_count: row.get(3)?,
+                    subgroups: Vec::new(),
+                })
+            })?
+            .collect::<Result<Vec<_>>>()?;
+        let mut sub_stmt = self.connection.prepare(
+            "SELECT subgroup_id, name, participant_count, is_default_sub_group,
+                    is_general_chat, is_hidden_group
+             FROM community_subgroups WHERE community_id = ?1
+             ORDER BY is_default_sub_group DESC, is_general_chat DESC, name COLLATE NOCASE",
+        )?;
+        for community in &mut communities {
+            community.subgroups = sub_stmt
+                .query_map(params![community.id], |row| {
+                    Ok(CommunitySubgroup {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        participant_count: row.get(2)?,
+                        is_default_sub_group: row.get(3)?,
+                        is_general_chat: row.get(4)?,
+                        is_hidden_group: row.get(5)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>>>()?;
+        }
+        Ok(communities)
+    }
+
     /// Marks stale outgoing `Pending` (clock) messages older than `cutoff_ts`
     /// as `Failed` so interrupted sends never stay stuck on the clock icon.
     pub fn fail_stale_pending(&self, cutoff_ts: i64) -> Result<Vec<(String, String)>> {
@@ -3594,7 +3756,7 @@ impl Archive {
     pub fn clear(&self) -> Result<()> {
         let batch = Batch::begin(&self.connection)?;
         batch.execute_batch(
-            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM stickers; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",
+            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM stickers; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",
         )?;
         batch.commit()
     }
@@ -8230,4 +8392,53 @@ mod media_path_tests {
             .expect("query reply");
         assert_eq!(found.as_deref(), Some("m-quote"));
     }
+    #[test]
+    fn communities_round_trip_preserve_failed_lookups_and_clear() {
+        let archive = Archive::in_memory().expect("opens");
+        archive.ensure_chat("comm-1@g.us", "Rust Berlin").unwrap();
+        archive.ensure_chat("ann-1@g.us", "Announcements").unwrap();
+        archive.ensure_chat("sub-1@g.us", "Async WG").unwrap();
+        let subgroup = |id: &str, name: &str, announce: bool| crate::model::CommunitySubgroup {
+            id: id.into(),
+            name: name.into(),
+            participant_count: Some(12),
+            is_default_sub_group: announce,
+            is_general_chat: false,
+            is_hidden_group: false,
+        };
+        let community = crate::model::CommunityInfo {
+            id: "comm-1@g.us".into(),
+            name: "Rust Berlin".into(),
+            description: Some("Systems programming".into()),
+            participant_count: Some(42),
+            subgroups: vec![
+                subgroup("sub-1@g.us", "Async WG", false),
+                subgroup("ann-1@g.us", "Announcements", true),
+            ],
+        };
+        archive
+            .save_communities(&[(community.clone(), true)])
+            .unwrap();
+        let loaded = archive.communities().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].subgroups[0].id, "ann-1@g.us");
+        assert!(archive.is_community("comm-1@g.us"));
+        assert_eq!(
+            archive
+                .chat("ann-1@g.us")
+                .unwrap()
+                .unwrap()
+                .community_parent
+                .as_deref(),
+            Some("comm-1@g.us")
+        );
+        // A transient lookup failure preserves cached subgroups.
+        let mut failed = community.clone();
+        failed.subgroups.clear();
+        archive.save_communities(&[(failed, false)]).unwrap();
+        assert_eq!(archive.communities().unwrap()[0].subgroups.len(), 2);
+        archive.clear().unwrap();
+        assert!(archive.communities().unwrap().is_empty());
+    }
+
 }

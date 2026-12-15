@@ -1,6 +1,6 @@
 //! The left panel: the chat list.
 
-use egui::{Align, Frame, Key, Layout, Margin, Rect, Sense, Vec2, pos2, vec2};
+use egui::{Align, Color32, Frame, Key, Layout, Margin, Rect, Sense, Stroke, Vec2, pos2, vec2};
 
 use crate::app::App;
 use crate::model::{
@@ -1467,6 +1467,13 @@ struct CommunityGroupSummary {
 }
 
 fn community_title(app: &App, parent_id: &str) -> String {
+    if let Some(name) = app
+        .community(parent_id)
+        .map(|community| community.name.trim())
+        .filter(|name| !name.is_empty())
+    {
+        return name.to_owned();
+    }
     if let Some(parent) = app.chats.iter().find(|c| c.id == parent_id) {
         let title = app.chat_title(parent);
         if !title.is_empty() {
@@ -1739,12 +1746,14 @@ fn community_group_row(app: &mut App, ui: &mut egui::Ui, group: &CommunityGroupS
 
 fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
     let palette = app.palette;
+    let cached = app.community(parent_id).cloned();
     let mut members: Vec<usize> = app
         .chats
         .iter()
         .enumerate()
         .filter(|(_, c)| {
             !c.locked
+                && !c.left
                 && (c.community_parent.as_deref() == Some(parent_id)
                     || (c.id == parent_id && c.is_community_announce))
         })
@@ -1754,7 +1763,7 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
         && let Some(index) = app
             .chats
             .iter()
-            .position(|c| c.id == parent_id && !c.locked)
+            .position(|c| c.id == parent_id && !c.locked && !c.left)
     {
         members.push(index);
     }
@@ -1766,15 +1775,37 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
             .cmp(&a.is_community_announce)
             .then_with(|| b.last_activity.cmp(&a.last_activity))
     });
+    let joined_ids: std::collections::HashSet<ChatId> = members
+        .iter()
+        .map(|&index| app.chats[index].id.clone())
+        .collect();
+    let unjoined: Vec<crate::model::CommunitySubgroup> = cached
+        .as_ref()
+        .map(|community| {
+            community
+                .subgroups
+                .iter()
+                .filter(|subgroup| {
+                    !subgroup.is_hidden_group
+                        && !joined_ids.contains(&subgroup.id)
+                        && !app
+                            .chat(&subgroup.id)
+                            .is_some_and(|chat| !chat.left && !chat.locked)
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
 
     let comm_name = community_title(app, parent_id);
+    let total_groups = members.len() + unjoined.len();
     let count_text = crate::i18n::ngettext(
         app.locale,
         "{count} group",
         "{count} groups",
-        members.len() as u32,
+        total_groups as u32,
     )
-    .replace("{count}", &members.len().to_string());
+    .replace("{count}", &total_groups.to_string());
 
     // Compact community banner header inside the drill-down pane.
     Frame::new()
@@ -1804,12 +1835,50 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     theme::text(ui, &comm_name, theme::semibold(13.5), palette.text);
-                    theme::text(ui, &count_text, theme::regular(11.5), palette.secondary);
+                    let subtitle = match cached.as_ref().and_then(|c| c.participant_count) {
+                        Some(count) if count > 0 => format!(
+                            "{count_text} · {}",
+                            crate::i18n::gettext(app.locale, "{count} members")
+                                .replace("{count}", &count.to_string())
+                        ),
+                        _ => count_text.clone(),
+                    };
+                    theme::text(ui, subtitle, theme::regular(11.5), palette.secondary);
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let loading = app.communities_loading;
+                    if loading {
+                        theme::spinner(ui, 14.0, palette.secondary);
+                    } else if theme::icon_button(
+                        ui,
+                        Icon::Refresh,
+                        16.0,
+                        palette.secondary,
+                        palette.text,
+                        crate::i18n::gettext(app.locale, "Refresh communities").as_ref(),
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::RefreshCommunities);
+                    }
                 });
             });
+            if let Some(description) = cached
+                .as_ref()
+                .and_then(|c| c.description.as_deref())
+                .filter(|text| !text.trim().is_empty())
+            {
+                ui.add_space(6.0);
+                theme::paragraph(
+                    ui,
+                    description,
+                    theme::regular(12.0),
+                    palette.secondary,
+                );
+            }
         });
 
-    if members.is_empty() {
+    if members.is_empty() && unjoined.is_empty() {
         widgets::empty_state(
             ui,
             &palette,
@@ -1824,9 +1893,9 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
     egui::ScrollArea::vertical()
         .id_salt(("community-drilldown", parent_id))
         .auto_shrink([false, false])
-        .show_rows(ui, theme::ROW_HEIGHT, members.len(), |ui, range| {
-            for index in range {
-                let chat = app.chats[members[index]].clone();
+        .show(ui, |ui| {
+            for &index in &members {
+                let chat = app.chats[index].clone();
                 let response = ui
                     .push_id(("comm-chat", &chat.id), |ui| row(app, ui, &chat))
                     .inner;
@@ -1834,9 +1903,126 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
                     app.actions.push(Action::KeepUnread(chat.id.clone()));
                 }
             }
+            for subgroup in &unjoined {
+                let (rect, response) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), theme::ROW_HEIGHT),
+                    Sense::click(),
+                );
+                if ui.is_rect_visible(rect) {
+                    if response.hovered() {
+                        widgets::row_highlight(ui, &palette, rect, palette.surface_hover);
+                    }
+                    let avatar_rect = Rect::from_center_size(
+                        pos2(rect.left() + 38.0, rect.center().y),
+                        Vec2::splat(44.0),
+                    );
+                    ui.painter().circle_filled(
+                        avatar_rect.center(),
+                        22.0,
+                        palette.avatar(crate::util::hue(&subgroup.id)),
+                    );
+                    theme::paint_icon(
+                        ui,
+                        if subgroup.is_default_sub_group {
+                            Icon::Bell
+                        } else {
+                            Icon::Users
+                        },
+                        avatar_rect,
+                        20.0,
+                        palette.secondary,
+                    );
+                    let left = rect.left() + 76.0;
+                    let name_font = theme::medium(14.5);
+                    let join_width = 64.0;
+                    theme::text(
+                        ui,
+                        subgroup.name.as_str(),
+                        name_font,
+                        palette.text,
+                    );
+                    let count = subgroup.participant_count.unwrap_or(0);
+                    let sub_label = if count > 0 {
+                        crate::i18n::ngettext(
+                            app.locale,
+                            "{count} member",
+                            "{count} members",
+                            count,
+                        )
+                        .replace("{count}", &count.to_string())
+                    } else if subgroup.is_default_sub_group {
+                        crate::i18n::gettext(app.locale, "Announcements").into_owned()
+                    } else {
+                        crate::i18n::gettext(app.locale, "Community group").into_owned()
+                    };
+                    let name_rect = Rect::from_min_max(
+                        pos2(left, rect.top() + 10.0),
+                        pos2(rect.right() - join_width - 12.0, rect.top() + 30.0),
+                    );
+                    ui.painter().text(
+                        pos2(name_rect.left(), rect.top() + 25.0),
+                        egui::Align2::LEFT_BOTTOM,
+                        &subgroup.name,
+                        theme::medium(14.5),
+                        palette.text,
+                    );
+                    ui.painter().text(
+                        pos2(left, rect.top() + 41.0),
+                        egui::Align2::LEFT_TOP,
+                        &sub_label,
+                        theme::regular(12.5),
+                        palette.secondary,
+                    );
+                    let joining = app.joining_subgroups.contains(&subgroup.id);
+                    let join_rect = Rect::from_center_size(
+                        pos2(rect.right() - 42.0, rect.center().y),
+                        vec2(64.0, 28.0),
+                    );
+                    let join_clicked = ui
+                        .interact(
+                            join_rect,
+                            ui.make_persistent_id(("community-join", &subgroup.id)),
+                            Sense::click(),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked();
+                    if joining {
+                        theme::paint_spinner(ui, join_rect, 16.0, palette.accent);
+                    } else {
+                        ui.painter().rect_filled(
+                            join_rect,
+                            14.0,
+                            Color32::TRANSPARENT,
+                        );
+                        ui.painter().rect_stroke(
+                            join_rect,
+                            14.0,
+                            Stroke::new(1.0, palette.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                        ui.painter().text(
+                            join_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            crate::i18n::gettext(app.locale, "Join"),
+                            theme::medium(12.5),
+                            palette.accent,
+                        );
+                        if join_clicked {
+                            app.actions.push(Action::JoinCommunitySubgroup {
+                                community: parent_id.to_owned(),
+                                subgroup: subgroup.id.clone(),
+                            });
+                        } else if response.clicked() {
+                            app.actions.push(Action::JoinCommunitySubgroup {
+                                community: parent_id.to_owned(),
+                                subgroup: subgroup.id.clone(),
+                            });
+                        }
+                    }
+                }
+            }
         });
 }
-
 fn paint_community_sub_badge(
     ui: &egui::Ui,
     palette: &Palette,

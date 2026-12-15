@@ -2191,6 +2191,9 @@ impl App {
         self.forget_unstaged_pictures();
         self.reply_to = None;
         self.editing = None;
+        self.communities.clear();
+        self.communities_loading = false;
+        self.joining_subgroups.clear();
         self.recording = None;
         self.emoji_start = None;
         self.mention_start = None;
@@ -2265,6 +2268,24 @@ impl App {
         // Chats belong to the account that owns them; another account's chat
         // cannot be restored into this one.
         self.nav_history.clear();
+    }
+
+    /// The WhatsApp Community with this id, when known.
+    pub fn community(&self, id: &str) -> Option<&crate::model::CommunityInfo> {
+        self.communities.iter().find(|c| c.id == id)
+    }
+
+    /// The WhatsApp Community that `chat` belongs to, if any.
+    pub fn community_of_chat(&self, chat: &Chat) -> Option<&crate::model::CommunityInfo> {
+        if !chat.is_group() {
+            return None;
+        }
+        if let Some(parent) = chat.community_parent.as_deref()
+            && let Some(community) = self.community(parent)
+        {
+            return Some(community);
+        }
+        chat.is_community.then(|| self.community(&chat.id)).flatten()
     }
 
     /// Drops App-owned pointers into the previous account's chats and media.
@@ -4663,6 +4684,33 @@ impl App {
                 self.labels = labels;
                 self.prune_labels();
             }
+            Event::Communities(communities) => {
+                self.communities = communities;
+                self.communities_loading = false;
+            }
+            Event::CommunitiesRefreshFailed(error) => {
+                self.communities_loading = false;
+                if live {
+                    self.toast_error(error);
+                }
+            }
+            Event::SubgroupJoined {
+                community: _,
+                subgroup,
+                error,
+            } => {
+                self.joining_subgroups.remove(&subgroup);
+                if live {
+                    if let Some(error) = error {
+                        self.toast_error(error);
+                    } else {
+                        self.toast(
+                            crate::i18n::gettext(self.locale, "Joined community group.")
+                                .into_owned(),
+                        );
+                    }
+                }
+            }
             Event::Drafts(drafts) => {
                 // Unsent text stored by an earlier session. Text typed in
                 // this session wins over the stored copy.
@@ -6934,6 +6982,9 @@ impl App {
                 self.forward_titles.borrow_mut().clear();
                 self.conversations.clear();
                 self.contacts.clear();
+                self.communities.clear();
+                self.communities_loading = false;
+                self.joining_subgroups.clear();
                 self.avatars.clear();
                 self.starred.clear();
                 self.show_starred = false;
@@ -11888,6 +11939,23 @@ impl App {
             }
             Action::GbOpenCommunity(parent) => {
                 self.gb.open_community = parent;
+            }
+            Action::RefreshCommunities => {
+                if self.is_connected() {
+                    self.communities_loading = true;
+                    self.backend.send(Command::RefreshCommunities);
+                }
+            }
+            Action::JoinCommunitySubgroup {
+                community,
+                subgroup,
+            } => {
+                if self.is_connected() && self.joining_subgroups.insert(subgroup.clone()) {
+                    self.backend.send(Command::JoinCommunitySubgroup {
+                        community,
+                        subgroup,
+                    });
+                }
             }
             Action::GbToggleWatchStatus(chat) => {
                 let watching = self.settings.gb.toggle_watch_status(&chat);

@@ -126,6 +126,37 @@ pub struct Label {
     pub created_at: i64,
 }
 
+/// A subgroup linked to a WhatsApp Community.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommunitySubgroup {
+    pub id: ChatId,
+    pub name: String,
+    pub participant_count: Option<u32>,
+    /// Whether this is the community's default Announcements group.
+    pub is_default_sub_group: bool,
+    /// Whether this is the community's General chat subgroup.
+    pub is_general_chat: bool,
+    /// Whether this subgroup is hidden from non-members.
+    pub is_hidden_group: bool,
+}
+
+/// A WhatsApp Community parent group and its linked subgroups.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommunityInfo {
+    pub id: ChatId,
+    pub name: String,
+    pub description: Option<String>,
+    pub participant_count: Option<u32>,
+    pub subgroups: Vec<CommunitySubgroup>,
+}
+
+impl CommunityInfo {
+    /// Returns the community's default Announcements subgroup, when present.
+    pub fn announcements(&self) -> Option<&CommunitySubgroup> {
+        self.subgroups.iter().find(|sg| sg.is_default_sub_group)
+    }
+}
+
 /// Chat-list filter chosen from the chips under the search field.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChatFilter {
@@ -4620,6 +4651,13 @@ pub enum Action {
     GbToggleCommunityGrouping,
     /// Opens or closes a Community drill-down folder in the chat sidebar.
     GbOpenCommunity(Option<ChatId>),
+    /// Refreshes WhatsApp Communities and their linked subgroups from the server.
+    RefreshCommunities,
+    /// Joins a subgroup inside a community.
+    JoinCommunitySubgroup {
+        community: ChatId,
+        subgroup: ChatId,
+    },
     /// Toggles per-contact new-status notifications (module 32).
     GbToggleWatchStatus(ChatId),
     /// Hides or shows a contact's status updates.

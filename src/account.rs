@@ -128,6 +128,11 @@ pub struct Account {
     /// The chip the Calls page's history shows.
     pub call_filter: crate::model::CallFilter,
     pub labels: Vec<Label>,
+    /// Participating WhatsApp Communities and their linked subgroups.
+    pub communities: Vec<crate::model::CommunityInfo>,
+    pub communities_loading: bool,
+    /// Community subgroups the reader asked to join, waiting for an answer.
+    pub joining_subgroups: HashSet<ChatId>,
     /// Starred messages, newest star first, and whether the left panel lists
     /// them instead of the chats.
     pub starred: Vec<crate::archive::Starred>,
@@ -267,6 +272,9 @@ impl Account {
             chat_filter,
             call_filter,
             labels: Vec::new(),
+            communities: Vec::new(),
+            communities_loading: false,
+            joining_subgroups: HashSet::new(),
             starred: Vec::new(),
             show_starred: false,
             stars: HashMap::new(),
