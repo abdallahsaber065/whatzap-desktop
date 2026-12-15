@@ -1830,6 +1830,33 @@ const MAKER_VIEW: f32 = 300.0;
 /// Full sticker creator: pick a static image, animated GIF/WebP, or video,
 /// adjust square crop (and trim range for videos), generate the 512x512 WebP,
 /// preview it live, and add it directly to the user's WhatsApp favorites.
+/// Maximum video loop length for a sticker with or without companion audio.
+fn sticker_video_cap(is_audio_sticker: bool) -> f32 {
+    if is_audio_sticker {
+        crate::backend::sticker_maker::MAX_AUDIO_STICKER_VIDEO_SECS
+    } else {
+        crate::backend::sticker_maker::MAX_VIDEO_STICKER_SECS
+    }
+}
+
+/// Audio duration when using the full video: either it ends with the video
+/// clip ("no loop") or runs independently up to the sticker audio limit.
+fn sticker_full_audio_duration(total: f32, trim_duration: f32, no_loop: bool) -> f32 {
+    if no_loop {
+        trim_duration
+    } else {
+        total.min(crate::backend::sticker_maker::MAX_STICKER_AUDIO_SECS)
+    }
+}
+
+/// Clamps a requested preview seek time and returns it with its tenth-of-a-
+/// second bucket, used to skip redundant frame extraction requests.
+fn sticker_preview_seek(total: f32, at: f32) -> (f32, i32) {
+    let clamped = at.clamp(0.0, (total - 0.05).max(0.0));
+    let tenths = (clamped * 10.0).round() as i32;
+    (clamped, tenths)
+}
+
 fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
     use crate::i18n::gettext;
     use crate::model::StickerSourceKind;
@@ -2329,11 +2356,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         }
 
         let is_audio_sticker = draft.has_audio && draft.include_audio;
-        let max_loop_cap = if is_audio_sticker {
-            crate::backend::sticker_maker::MAX_AUDIO_STICKER_VIDEO_SECS
-        } else {
-            crate::backend::sticker_maker::MAX_VIDEO_STICKER_SECS
-        };
+        let max_loop_cap = sticker_video_cap(is_audio_sticker);
         let max_dur = total.min(max_loop_cap);
 
         ui.horizontal_wrapped(|ui| {
@@ -2349,11 +2372,8 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 if draft.use_full_video {
                     draft.trim_start = 0.0;
                     draft.trim_duration = max_dur;
-                    draft.audio_duration = if draft.no_loop {
-                        draft.trim_duration
-                    } else {
-                        total.min(crate::backend::sticker_maker::MAX_STICKER_AUDIO_SECS)
-                    };
+                    draft.audio_duration =
+                        sticker_full_audio_duration(total, draft.trim_duration, draft.no_loop);
                     if !draft.live_preview_active
                         && !draft.seeking_frame
                         && draft.preview_start_tenths != 0
@@ -2401,8 +2421,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                             seeking: bool,
                             shown_tenths: i32,
                             at: f32| {
-            let clamped = at.clamp(0.0, (total - 0.05).max(0.0));
-            let tenths = (clamped * 10.0).round() as i32;
+            let (clamped, tenths) = sticker_preview_seek(total, at);
             if !live_active && !seeking && tenths != shown_tenths {
                 actions.push(Action::SeekStickerPreviewFrame(clamped));
             }
@@ -2411,11 +2430,8 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         if draft.use_full_video {
             draft.trim_start = 0.0;
             draft.trim_duration = max_dur;
-            draft.audio_duration = if draft.no_loop {
-                draft.trim_duration
-            } else {
-                total.min(crate::backend::sticker_maker::MAX_STICKER_AUDIO_SECS)
-            };
+            draft.audio_duration =
+                sticker_full_audio_duration(total, draft.trim_duration, draft.no_loop);
             let summary = if total > max_loop_cap + 0.05 {
                 gettext(locale, "Using full video: 0.0s – {s}s (max {max}s)")
                     .replace("{s}", &format!("{:.1}", draft.trim_duration))
@@ -3844,6 +3860,25 @@ mod tests {
 
         chat.kind = ChatKind::Broadcast;
         assert!(!super::forwardable(&chat));
+    }
+
+    #[test]
+    fn sticker_video_limits_follow_audio_no_loop_and_seek_clamping() {
+        assert_eq!(super::sticker_video_cap(false), 6.0);
+        assert_eq!(super::sticker_video_cap(true), 60.0);
+        assert_eq!(super::sticker_full_audio_duration(30.0, 6.0, true), 6.0);
+        assert_eq!(super::sticker_full_audio_duration(30.0, 6.0, false), 30.0);
+        assert_eq!(super::sticker_full_audio_duration(90.0, 6.0, false), 60.0);
+
+        let (clamped, tenths) = super::sticker_preview_seek(10.0, 3.27);
+        assert!((clamped - 3.27).abs() < 1e-6);
+        assert_eq!(tenths, 33);
+        let (clamped, tenths) = super::sticker_preview_seek(10.0, 20.0);
+        assert!((clamped - 9.95).abs() < 1e-6);
+        assert_eq!(tenths, 100);
+        let (clamped, tenths) = super::sticker_preview_seek(10.0, -1.0);
+        assert_eq!(clamped, 0.0);
+        assert_eq!(tenths, 0);
     }
 }
 

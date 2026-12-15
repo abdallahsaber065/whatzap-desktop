@@ -25842,6 +25842,61 @@ mod tests {
     }
 
     #[test]
+    fn opening_an_unread_group_places_the_divider_at_its_first_unread() {
+        let mut app = app();
+        let mut group = Chat::new("99@g.us".into(), "Rust Berlin".into());
+        group.unread = 3;
+        app.chats = vec![group];
+        app.open_chat("99@g.us".into());
+        let divider = app.unread_divider.as_ref().expect("divider");
+        assert_eq!(divider.count, 3);
+        assert!(
+            !divider.placed,
+            "a group opens with its unread divider at the first unread message"
+        );
+        assert_eq!(app.chat("99@g.us").unwrap().unread, 0);
+    }
+
+    #[test]
+    fn an_incoming_message_ends_typing_for_its_sender_and_direct_chats() {
+        assert!(App::message_ends_typing(5.0, 1_000.0, 999));
+        assert!(App::message_ends_typing(5.0, 1_000.0, 996));
+        assert!(App::message_ends_typing(15.0, 1_000.0, 995));
+        assert!(!App::message_ends_typing(5.0, 1_000.0, 900));
+
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _events) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let now = Instant::now();
+        let wall = crate::util::now();
+        let alice = "1@s.whatsapp.net".to_owned();
+        let bob = "2@s.whatsapp.net".to_owned();
+        let group = "1-2@g.us".to_owned();
+        let direct = "3@s.whatsapp.net".to_owned();
+        let typer = |who: &str| (who.to_owned(), crate::model::ChatActivity::Typing, now);
+
+        app.typing
+            .insert(group.clone(), vec![typer(&alice), typer(&bob)]);
+        app.end_typing(&group, &alice, wall - 60);
+        assert_eq!(
+            app.typing.get(&group).map(Vec::len),
+            Some(2),
+            "an old delayed message does not end typing"
+        );
+        app.end_typing(&group, &alice, wall);
+        let group_typers = app.typing.get(&group).expect("group typers");
+        assert_eq!(group_typers.len(), 1);
+        assert_eq!(group_typers[0].0, bob);
+
+        app.typing
+            .insert(direct.clone(), vec![typer(&alice), typer(&bob)]);
+        app.end_typing(&direct, &alice, wall);
+        assert!(
+            app.typing.get(&direct).is_none_or(Vec::is_empty),
+            "a direct chat clears every typing state when the message arrives"
+        );
+    }
+
+    #[test]
     fn an_invite_link_is_previewed_and_joined_inside_the_app() {
         use crate::model::{InviteInfo, InviteState};
         let mut app = app();
@@ -35918,5 +35973,108 @@ mod app_lock_tests {
         assert!(!app.status_sender_muted(sender));
         app.apply_backend_event(Event::StatusUpdate(entry()), true);
         assert_eq!(app.gb.statuses.len(), 1);
+    }
+
+    #[test]
+    fn refreshing_and_joining_communities_uses_the_account_backend() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _events) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands) = crate::backend::Backend::recording();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        let ctx = egui::Context::default();
+
+        app.apply(Action::RefreshCommunities, &ctx);
+        assert!(app.communities_loading);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::RefreshCommunities)
+        ));
+        let community = crate::model::CommunityInfo {
+            id: "comm@g.us".into(),
+            name: "Rust Berlin".into(),
+            description: Some("Systems programming".into()),
+            participant_count: Some(42),
+            subgroups: vec![crate::model::CommunitySubgroup {
+                id: "ann@g.us".into(),
+                name: "Announcements".into(),
+                participant_count: Some(42),
+                is_default_sub_group: true,
+                is_general_chat: false,
+                is_hidden_group: false,
+            }],
+        };
+        app.apply_backend_event(Event::Communities(vec![community]), true);
+        assert!(!app.communities_loading);
+        assert_eq!(
+            app.community("comm@g.us")
+                .map(|community| community.name.as_str()),
+            Some("Rust Berlin")
+        );
+        let mut child = Chat::new("ann@g.us".into(), "Announcements".into());
+        child.community_parent = Some("comm@g.us".into());
+        assert_eq!(
+            app.community_of_chat(&child)
+                .map(|community| community.id.as_str()),
+            Some("comm@g.us")
+        );
+
+        let join = Action::JoinCommunitySubgroup {
+            community: "comm@g.us".into(),
+            subgroup: "ann@g.us".into(),
+        };
+        app.apply(join.clone(), &ctx);
+        assert!(app.joining_subgroups.contains("ann@g.us"));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::JoinCommunitySubgroup { community, subgroup })
+                if community == "comm@g.us" && subgroup == "ann@g.us"
+        ));
+        app.apply(join.clone(), &ctx);
+        assert!(
+            commands.try_recv().is_err(),
+            "a duplicate click while joining does not send another request"
+        );
+        app.apply_backend_event(
+            Event::SubgroupJoined {
+                community: "comm@g.us".into(),
+                subgroup: "ann@g.us".into(),
+                error: None,
+            },
+            true,
+        );
+        assert!(!app.joining_subgroups.contains("ann@g.us"));
+        assert!(
+            app.toasts
+                .iter()
+                .any(|toast| toast.message == "Joined community group.")
+        );
+
+        app.apply(Action::RefreshCommunities, &ctx);
+        assert!(commands.try_recv().is_ok());
+        app.apply_backend_event(
+            Event::CommunitiesRefreshFailed("could not reach WhatsApp".into()),
+            true,
+        );
+        assert!(!app.communities_loading);
+        assert!(app.toasts.iter().any(|toast| {
+            toast.message == "could not reach WhatsApp"
+                && toast.kind == crate::model::ToastKind::Error
+        }));
+
+        app.apply(join, &ctx);
+        assert!(commands.try_recv().is_ok());
+        app.apply_backend_event(
+            Event::SubgroupJoined {
+                community: "comm@g.us".into(),
+                subgroup: "ann@g.us".into(),
+                error: Some("invite refused".into()),
+            },
+            true,
+        );
+        assert!(!app.joining_subgroups.contains("ann@g.us"));
+        assert!(app.toasts.iter().any(|toast| {
+            toast.message == "invite refused" && toast.kind == crate::model::ToastKind::Error
+        }));
     }
 }

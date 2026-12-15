@@ -424,6 +424,19 @@ mod tests {
         assert!(first_success(&[]).is_err());
     }
 
+    #[test]
+    fn revealing_a_missing_or_non_file_path_is_refused() {
+        let directory = tempfile::tempdir().unwrap();
+        let missing = directory.path().join("missing.pdf");
+        assert_eq!(show_in_folder(&missing), Err(RevealError::Missing));
+        match show_in_folder(directory.path()) {
+            Err(RevealError::Other(error)) => {
+                assert_eq!(error, "The file is unavailable");
+            }
+            other => panic!("unexpected reveal result: {other:?}"),
+        }
+    }
+
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn file_uris_escape_what_a_path_segment_cannot_carry() {

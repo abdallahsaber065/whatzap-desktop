@@ -895,6 +895,18 @@ async fn publish_attachment(temporary: &Path, path: &Path) -> Result<(), String>
     Ok(())
 }
 
+/// Windows' Mark of the Web stream contents for a file downloaded from the
+/// internet (ZoneId 3).
+#[cfg(any(windows, test))]
+const MARK_OF_THE_WEB: &str = "[ZoneTransfer]\r\nZoneId=3\r\n";
+
+/// macOS' `com.apple.quarantine` value, naming WhatZap Desktop as the
+/// downloading application.
+#[cfg(any(target_os = "macos", test))]
+fn quarantine_attribute(timestamp_secs: u64) -> String {
+    format!("0081;{timestamp_secs:x};WhatZap Desktop;")
+}
+
 /// Marks a published download as coming from the internet, so the operating
 /// system warns before opening it: Windows Mark of the Web, or macOS quarantine.
 fn mark_downloaded_from_internet(path: &Path) {
@@ -904,10 +916,7 @@ fn mark_downloaded_from_internet(path: &Path) {
         let mut stream = path.as_os_str().to_os_string().into_vec();
         stream.extend(":Zone.Identifier".encode_utf16());
         let stream = std::ffi::OsString::from_wide(&stream);
-        if let Err(error) = std::fs::write(
-            std::path::PathBuf::from(stream),
-            "[ZoneTransfer]\r\nZoneId=3\r\n",
-        ) {
+        if let Err(error) = std::fs::write(std::path::PathBuf::from(stream), MARK_OF_THE_WEB) {
             log::debug!("could not mark a downloaded file: {error}");
         }
     }
@@ -917,7 +926,7 @@ fn mark_downloaded_from_internet(path: &Path) {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_secs())
             .unwrap_or(0);
-        let value = format!("0081;{stamp:x};WhatZap Desktop;");
+        let value = quarantine_attribute(stamp);
         if let Err(error) = std::process::Command::new("xattr")
             .args(["-w", "com.apple.quarantine", &value])
             .arg(path)
@@ -17662,10 +17671,12 @@ impl Worker {
         use whatsapp_rust::StatusPrivacySetting;
 
         // Build reverse PN -> LID lookup from archive mappings so we hand
-        // whatsapp-rust ready LID JIDs whenever we already know them.
+        // whatsapp-rust ready LID JIDs whenever we already know them. Keys are
+        // bare phone numbers, matching `user_base()` lookups below.
         let mut pn_to_lid: HashMap<&str, &str> = HashMap::with_capacity(self.lid_to_pn.len());
         for (lid, pn) in &self.lid_to_pn {
-            pn_to_lid.entry(pn.as_str()).or_insert(lid.as_str());
+            let pn = pn.split_once('@').map_or(pn.as_str(), |(number, _)| number);
+            pn_to_lid.entry(pn).or_insert(lid.as_str());
         }
 
         let is_eligible_user = |jid: &Jid| -> bool {
@@ -17700,10 +17711,21 @@ impl Worker {
             }
             // Prefer known @lid JID when archive already mapped PN -> LID.
             let preferred = if bare.server.as_str() == "s.whatsapp.net" {
+                let canonical_number = canonical
+                    .split_once('@')
+                    .map_or(canonical.as_str(), |(number, _)| number);
                 pn_to_lid
-                    .get(canonical.as_str())
-                    .or_else(|| pn_to_lid.get(bare.to_string().as_str()))
-                    .and_then(|lid| lid.parse::<Jid>().ok())
+                    .get(bare.user_base())
+                    .or_else(|| pn_to_lid.get(canonical_number))
+                    .and_then(|lid| {
+                        let lid = *lid;
+                        let lid = if lid.contains('@') {
+                            lid.to_owned()
+                        } else {
+                            format!("{lid}@lid")
+                        };
+                        lid.parse::<Jid>().ok()
+                    })
                     .map(|lid| lid.to_non_ad())
                     .unwrap_or(bare)
             } else {
@@ -25014,6 +25036,18 @@ mod tests {
             proto
         });
         assert_eq!(classify(&proto), None);
+        let mut mention = wa::Message::default();
+        mention.status_mention_message = MessageField::some({
+            let mut proto = wa::message::FutureProofMessage::default();
+            proto.message = MessageField::some(wa::Message::default());
+            proto
+        });
+        assert_eq!(
+            classify(&mention),
+            Some(Content::Unsupported {
+                what: "status_mention".into()
+            })
+        );
     }
 
     #[test]
@@ -28594,6 +28628,211 @@ mod receipt_tests {
     const ME: &str = "15550001111@s.whatsapp.net";
     pub(super) const PEER: &str = "4917663430455@s.whatsapp.net";
     const PEER_LID: &str = "167650256810092@lid";
+
+    #[test]
+    fn downloaded_files_carry_platform_origin_metadata() {
+        assert_eq!(MARK_OF_THE_WEB, "[ZoneTransfer]\r\nZoneId=3\r\n");
+        assert_eq!(
+            quarantine_attribute(0x6789_abcd),
+            "0081;6789abcd;WhatZap Desktop;"
+        );
+    }
+
+    #[tokio::test]
+    async fn muting_a_status_sender_persists_and_suppresses_updates() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        let sender = PEER.to_owned();
+        worker.set_status_muted(sender.clone(), true);
+        let stored: Vec<String> =
+            serde_json::from_str(&worker.archive.meta("status_muted").unwrap().unwrap()).unwrap();
+        assert_eq!(stored, vec![sender.clone()]);
+        assert!(matches!(
+            events.try_recv().unwrap(),
+            Event::StatusMuted { sender: who, muted: true } if who == sender
+        ));
+
+        let info = |id: &str| MessageInfo {
+            id: id.into(),
+            source: MessageSource {
+                chat: "status@broadcast".parse().unwrap(),
+                sender: sender.parse().unwrap(),
+                is_from_me: false,
+                is_group: false,
+                ..Default::default()
+            },
+            timestamp: whatsapp_rust::wacore::time::from_secs(crate::util::now()).unwrap(),
+            ..Default::default()
+        };
+        worker.ingest_status(
+            &Arc::new(wa::Message::text("hidden")),
+            &info("hidden-status"),
+        );
+        assert!(
+            events
+                .try_iter()
+                .all(|event| !matches!(event, Event::StatusUpdate(_))),
+            "a hidden sender's status update is dropped before capture"
+        );
+
+        worker.set_status_muted(sender.clone(), false);
+        assert_eq!(worker.archive.meta("status_muted").unwrap().unwrap(), "[]");
+        assert!(matches!(
+            events.try_recv().unwrap(),
+            Event::StatusMuted { sender: who, muted: false } if who == sender
+        ));
+        worker.ingest_status(
+            &Arc::new(wa::Message::text("visible")),
+            &info("shown-status"),
+        );
+        assert!(events.try_iter().any(|event| matches!(
+            event,
+            Event::StatusUpdate(entry)
+                if entry.id == "shown-status"
+                    && entry.sender == sender
+                    && entry.text.as_deref() == Some("visible")
+        )));
+    }
+
+    #[tokio::test]
+    async fn status_mute_rolls_back_without_a_connection() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        let sender = PEER.to_owned();
+        worker
+            .handle_command(Command::SetStatusMute {
+                sender: sender.clone(),
+                muted: true,
+            })
+            .await;
+        assert!(matches!(
+            events.try_recv().unwrap(),
+            Event::StatusMuted { sender: who, muted: false } if who == sender
+        ));
+        assert!(worker.status_muted.is_empty());
+    }
+
+    #[test]
+    fn status_privacy_sync_maps_deny_list_and_reports_offline_save() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        worker.learn_lid("333333333", "15550003333");
+        let mut action = wa::sync_action_value::StatusPrivacyAction::default();
+        action.mode = Some(
+            wa::sync_action_value::status_privacy_action::StatusDistributionMode::DENY_LIST.into(),
+        );
+        action.user_jid = vec![
+            "333333333@lid".into(),
+            "15550004444@s.whatsapp.net".into(),
+            "15550004444@s.whatsapp.net".into(),
+            ME.into(),
+        ];
+        worker.emit_status_privacy_action(&action);
+        match events.try_recv().unwrap() {
+            Event::StatusPrivacy(privacy) => {
+                assert_eq!(privacy.mode, crate::gb::StatusAudienceMode::Exclude);
+                assert_eq!(
+                    privacy.user_jids,
+                    vec![
+                        "15550003333@s.whatsapp.net".to_owned(),
+                        "15550004444@s.whatsapp.net".to_owned()
+                    ]
+                );
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        worker.save_status_privacy(
+            crate::gb::StatusAudienceMode::Exclude,
+            vec!["15550003333@s.whatsapp.net".into()],
+        );
+        assert!(matches!(
+            events.try_recv().unwrap(),
+            Event::StatusPrivacySaved(Err(error)) if error.contains("Not connected")
+        ));
+    }
+
+    #[test]
+    fn communities_refresh_and_join_require_a_connection() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        worker.refresh_communities();
+        assert!(matches!(
+            events.try_recv().unwrap(),
+            Event::CommunitiesRefreshFailed(error) if !error.is_empty()
+        ));
+        worker.join_community_subgroup("1@g.us".into(), "2@g.us".into());
+        assert!(matches!(
+            events.try_recv().unwrap(),
+            Event::SubgroupJoined { community, subgroup, error: Some(_) }
+                if community == "1@g.us" && subgroup == "2@g.us"
+        ));
+    }
+
+    #[tokio::test]
+    async fn status_deny_list_with_unknown_privacy_id_never_widens_audience() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        let alice = "15550003333@s.whatsapp.net";
+        let bob = "15550004444@s.whatsapp.net";
+        let alice_lid = "333333333@lid";
+        let bob_lid = "444444444@lid";
+        let unknown_lid = "999999999@lid";
+        for (id, name) in [(alice, "Alice"), (bob, "Bob")] {
+            worker
+                .archive
+                .upsert_contact(&crate::model::Contact {
+                    id: id.into(),
+                    full_name: Some(name.into()),
+                    first_name: None,
+                    push_name: None,
+                })
+                .unwrap();
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let store = whatsapp_rust::store::SqliteStore::open(
+            directory.path().join("session.db").to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        let bot = Bot::builder().with_backend(store).build().await.unwrap();
+        let client = bot.client();
+        let exclude = |jids: &[&str]| crate::gb::StatusAudienceSpec {
+            mode: crate::gb::StatusAudienceMode::Exclude,
+            jids: jids.iter().map(|jid| (*jid).into()).collect(),
+        };
+
+        // No pairings are known yet: an unknown privacy id could be either
+        // contact, so refusing to publish is safer than widening the audience.
+        let error = worker
+            .resolve_status_recipients(&client, exclude(&[unknown_lid]))
+            .unwrap_err();
+        assert!(error.contains("No eligible contacts remain"));
+
+        // Once Bob's privacy id is paired, only Bob is provably not the
+        // unknown denied id and may remain.
+        worker.learn_lid("444444444", "15550004444");
+        let (recipients, privacy) = worker
+            .resolve_status_recipients(&client, exclude(&[unknown_lid]))
+            .unwrap();
+        assert_eq!(privacy, whatsapp_rust::StatusPrivacySetting::DenyList);
+        assert_eq!(recipients, vec![bob_lid.parse::<Jid>().unwrap()]);
+
+        // With both pairings known, the unknown id matches neither contact and
+        // both are eligible.
+        worker.learn_lid("333333333", "15550003333");
+        let (mut recipients, _) = worker
+            .resolve_status_recipients(&client, exclude(&[unknown_lid]))
+            .unwrap();
+        recipients.sort_by_key(|jid| jid.to_string());
+        let mut expected = vec![
+            alice_lid.parse::<Jid>().unwrap(),
+            bob_lid.parse::<Jid>().unwrap(),
+        ];
+        expected.sort_by_key(|jid| jid.to_string());
+        assert_eq!(recipients, expected);
+
+        // A known denied privacy id blocks its paired phone-number contact.
+        let (recipients, _) = worker
+            .resolve_status_recipients(&client, exclude(&[alice_lid]))
+            .unwrap();
+        assert_eq!(recipients, vec![bob_lid.parse::<Jid>().unwrap()]);
+    }
 
     #[tokio::test]
     async fn empty_group_metadata_preserves_titles_and_retries_with_backoff() {
@@ -37790,6 +38029,93 @@ mod missing_attachment_tests {
         let other = cache.join("other.jpg");
         worker.attachment_missing(&row.chat, &row.id, None, &other);
         assert_eq!(path_of(&worker, &row), Some(newer), "another file");
+    }
+
+    #[tokio::test]
+    async fn revoke_answers_only_apply_to_the_session_that_started_them() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        let cache = worker.dirs.media_cache_dir();
+        std::fs::create_dir_all(&cache).unwrap();
+        let file = cache.join("session-revoke.jpg");
+        std::fs::write(&file, b"jpeg").unwrap();
+        let row = stored(&worker, &file);
+        let original = row.content.clone();
+        let key = (row.chat.clone(), row.id.clone());
+
+        let (_files, restore) = worker.start_revoke(&row.chat, &row.id);
+        assert!(worker.revokes.contains(&key));
+        let stale = worker.account_session.wrapping_add(1);
+        worker
+            .handle_command(Command::RevokeFailed {
+                chat: row.chat.clone(),
+                id: row.id.clone(),
+                restore: restore.clone(),
+                error: "stale answer".into(),
+                session: stale,
+            })
+            .await;
+        assert!(worker.revokes.contains(&key));
+        assert!(matches!(
+            worker
+                .archive
+                .message(&row.chat, &row.id)
+                .unwrap()
+                .unwrap()
+                .content,
+            Content::Revoked
+        ));
+        assert!(
+            events
+                .try_iter()
+                .all(|event| !matches!(event, Event::Error(_))),
+            "a stale failure is ignored"
+        );
+
+        worker
+            .handle_command(Command::RevokeFailed {
+                chat: row.chat.clone(),
+                id: row.id.clone(),
+                restore,
+                error: "offline".into(),
+                session: worker.account_session,
+            })
+            .await;
+        assert!(!worker.revokes.contains(&key));
+        let restored = worker.archive.message(&row.chat, &row.id).unwrap().unwrap();
+        assert_eq!(restored.content, original);
+        assert!(restored.edited);
+        assert!(events.try_iter().any(|event| matches!(
+            event,
+            Event::Error(message) if message == "offline"
+        )));
+
+        let (files, _) = worker.start_revoke(&row.chat, &row.id);
+        worker
+            .handle_command(Command::RevokeAccepted {
+                chat: row.chat.clone(),
+                id: row.id.clone(),
+                files: files.clone(),
+                session: stale,
+            })
+            .await;
+        assert!(worker.revokes.contains(&key));
+        assert_eq!(
+            worker.archive.raw(&row.chat, &row.id).unwrap().as_deref(),
+            Some(b"keys".as_slice())
+        );
+        assert!(file.exists());
+
+        worker
+            .handle_command(Command::RevokeAccepted {
+                chat: row.chat.clone(),
+                id: row.id.clone(),
+                files,
+                session: worker.account_session,
+            })
+            .await;
+        assert!(!worker.revokes.contains(&key));
+        assert_eq!(worker.archive.raw(&row.chat, &row.id).unwrap(), None);
+        assert!(!file.exists());
     }
 }
 

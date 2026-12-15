@@ -4612,6 +4612,65 @@ mod tests {
     }
 
     #[test]
+    fn community_grouping_folds_subgroups_and_sums_unread() {
+        let (_directory, mut app, _ids, _ctx) = rail_app(0);
+        let mut parent = Chat::new("comm@g.us".into(), "Rust Berlin".into());
+        parent.is_community = true;
+        parent.last_activity = 100;
+        let mut announce = Chat::new("ann@g.us".into(), "Announcements".into());
+        announce.is_community_announce = true;
+        announce.community_parent = Some("comm@g.us".into());
+        announce.unread = 2;
+        announce.last_activity = 300;
+        let mut general = Chat::new("gen@g.us".into(), "General".into());
+        general.community_parent = Some("comm@g.us".into());
+        general.unread = 3;
+        general.last_activity = 200;
+        let mut direct = Chat::new("1@s.whatsapp.net".into(), "Ada".into());
+        direct.last_activity = 250;
+        app.chats = vec![parent, announce, general, direct];
+        app.communities.push(crate::model::CommunityInfo {
+            id: "comm@g.us".into(),
+            name: "Rust Berlin".into(),
+            description: Some("Systems programming".into()),
+            participant_count: Some(42),
+            subgroups: vec![crate::model::CommunitySubgroup {
+                id: "ann@g.us".into(),
+                name: "Announcements".into(),
+                participant_count: Some(42),
+                is_default_sub_group: true,
+                is_general_chat: false,
+                is_hidden_group: false,
+            }],
+        });
+
+        let order: Vec<usize> = (0..app.chats.len()).collect();
+        let items = build_grouped_chat_items(&app, &order);
+        assert_eq!(items.len(), 2);
+        match &items[0] {
+            ChatListItem::Community(group) => {
+                assert_eq!(group.parent_id, "comm@g.us");
+                assert_eq!(group.title, "Rust Berlin");
+                assert_eq!(group.unread_total, 5);
+                assert_eq!(group.subgroup_count, 2);
+                assert!(group.has_announce);
+                assert_eq!(group.member_ids.len(), 3);
+                assert_eq!(group.latest_subgroup_name.as_deref(), Some("Announcements"));
+            }
+            ChatListItem::Chat(_) => panic!("the community should come first by activity"),
+        }
+        assert!(matches!(
+            &items[1],
+            ChatListItem::Chat(index) if app.chats[*index].id == "1@s.whatsapp.net"
+        ));
+        assert_eq!(community_title(&app, "comm@g.us"), "Rust Berlin");
+        assert_eq!(
+            community_title(&app, "missing@g.us"),
+            crate::i18n::gettext(app.locale, "Community")
+        );
+    }
+
+    #[test]
     fn collapsing_and_expanding_keeps_the_saved_list_width() {
         let (_directory, mut app, _ids, ctx) = rail_app(3);
         app.settings.sidebar_width = 400.0;

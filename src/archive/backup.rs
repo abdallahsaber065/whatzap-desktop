@@ -1712,4 +1712,140 @@ mod tests {
             "expected checksum mismatch, got: {err}"
         );
     }
+
+    /// Format 1 bundles kept plaintext media, stickers and statuses beside the
+    /// encrypted database. Restoring one must still work and re-encrypt the
+    /// restored statuses inside the local archive layout.
+    #[test]
+    fn legacy_format_one_bundle_still_restores_plaintext_attachments() {
+        let src_dir = tempfile::tempdir().unwrap();
+        let src_db = src_dir.path().join("archive.db");
+        let src_key = [61u8; 32];
+        drop(populate_encrypted_archive(&src_db, &src_key));
+
+        let passphrase = "legacy-passphrase";
+        let salt = [7u8; 16];
+        let backup_key = derive_sqlcipher_key(passphrase, &salt, PBKDF2_ROUNDS);
+        let exported_db = src_dir.path().join("exported.db");
+        let source = open_db_for_export(&src_db, Some(&src_key)).unwrap();
+        sqlcipher_export_db(&source, &exported_db, Some(&backup_key)).unwrap();
+        drop(source);
+        let db_sha256 = sha256_file(&exported_db).unwrap();
+
+        let bundle = src_dir.path().join("legacy.zfbackup");
+        {
+            let file = fs::File::create(&bundle).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let options = SimpleFileOptions::default();
+            write_file_to_zip(
+                &mut zip,
+                "archive.db",
+                &exported_db,
+                zip::CompressionMethod::Stored,
+            )
+            .unwrap();
+            zip.start_file("statuses.json", options).unwrap();
+            zip.write_all(br#"[{"id":"legacy-status"}]"#).unwrap();
+            zip.start_file("stickers/pack.webp", options).unwrap();
+            zip.write_all(b"legacy-sticker").unwrap();
+            zip.start_file("media/photo.jpg", options).unwrap();
+            zip.write_all(b"legacy-media").unwrap();
+            let manifest = BackupManifest {
+                format_version: 1,
+                created_at: 1,
+                app_version: "0.0.1".into(),
+                me_pn: None,
+                chat_count: 2,
+                message_count: 2,
+                media_files: 1,
+                sticker_files: 1,
+                encrypted: true,
+                kdf_salt_hex: Some(hex_encode(&salt)),
+                kdf_rounds: Some(PBKDF2_ROUNDS),
+                db_sha256,
+                has_statuses: true,
+            };
+            zip.start_file("manifest.json", options).unwrap();
+            zip.write_all(&serde_json::to_vec_pretty(&manifest).unwrap())
+                .unwrap();
+            zip.finish().unwrap();
+        }
+
+        let dst_dir = tempfile::tempdir().unwrap();
+        let dst_db = dst_dir.path().join("archive.db");
+        let dst_key = [62u8; 32];
+        assert!(
+            prepare_restore_with_key(&bundle, Some("wrong"), &dst_db, &dst_key).is_err(),
+            "a format 1 encrypted database still requires its passphrase"
+        );
+        let prepared =
+            prepare_restore_with_key(&bundle, Some(passphrase), &dst_db, &dst_key).unwrap();
+        assert_eq!(prepared.manifest.format_version, 1);
+        finalize_restore_files(
+            &prepared,
+            &dst_db,
+            &dst_dir.path().join("media"),
+            &dst_dir.path().join("stickers"),
+            &dst_dir.path().join("statuses.json"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            fs::read(dst_dir.path().join("media/photo.jpg")).unwrap(),
+            b"legacy-media"
+        );
+        assert_eq!(
+            fs::read(dst_dir.path().join("stickers/pack.webp")).unwrap(),
+            b"legacy-sticker"
+        );
+        let statuses = fs::read_to_string(dst_dir.path().join("statuses.json")).unwrap();
+        assert!(crate::archive::is_encrypted_blob(&statuses));
+        let reopened = Archive::open_encrypted_for_test(&dst_db, &dst_key).unwrap();
+        assert!(
+            reopened
+                .message("1@s.whatsapp.net", "m1")
+                .unwrap()
+                .is_some()
+        );
+        assert!(reopened.message("2@g.us", "m2").unwrap().is_some());
+    }
+
+    #[test]
+    fn unsupported_backup_format_versions_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let target_db = dir.path().join("archive.db");
+        for version in [0u32, BACKUP_FORMAT_VERSION + 1] {
+            let bundle = dir.path().join(format!("format-{version}.zfbackup"));
+            {
+                let file = fs::File::create(&bundle).unwrap();
+                let mut zip = zip::ZipWriter::new(file);
+                let manifest = BackupManifest {
+                    format_version: version,
+                    created_at: 1,
+                    app_version: "0.0.0".into(),
+                    me_pn: None,
+                    chat_count: 0,
+                    message_count: 0,
+                    media_files: 0,
+                    sticker_files: 0,
+                    encrypted: false,
+                    kdf_salt_hex: None,
+                    kdf_rounds: None,
+                    db_sha256: "0".repeat(64),
+                    has_statuses: false,
+                };
+                zip.start_file("manifest.json", SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(&serde_json::to_vec(&manifest).unwrap())
+                    .unwrap();
+                zip.finish().unwrap();
+            }
+            let error =
+                prepare_restore_with_key(&bundle, None, &target_db, &[63u8; 32]).unwrap_err();
+            assert!(
+                error.contains(&format!("Unsupported backup format version: {version}")),
+                "got: {error}"
+            );
+        }
+    }
 }

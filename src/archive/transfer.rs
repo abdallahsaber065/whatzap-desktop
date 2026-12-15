@@ -1793,4 +1793,115 @@ mod tests {
         assert!(refused.is_err());
         assert!(refused.unwrap_err().contains("session.db"));
     }
+
+    /// Format 1 transfer bundles encrypted the history database but stored
+    /// media files as plaintext ZIP entries. Importing one must still merge
+    /// the history and copy its media into the destination cache.
+    #[test]
+    fn legacy_format_one_transfer_imports_plaintext_media() {
+        let src_dir = tempfile::tempdir().unwrap();
+        let src_db = src_dir.path().join("archive.db");
+        let src_media = src_dir.path().join("media");
+        fs::create_dir_all(&src_media).unwrap();
+        let photo = src_media.join("legacy.jpg");
+        fs::write(&photo, b"legacy-media-bytes").unwrap();
+
+        let src_key = [71u8; 32];
+        let src_archive = Archive::open_encrypted_for_test(&src_db, &src_key).unwrap();
+        let chat = "alice@s.whatsapp.net";
+        src_archive.ensure_chat(chat, "Alice").unwrap();
+        let mut message = message(chat, "photo-1", 1000, false);
+        message.content = Content::Image {
+            caption: None,
+            media: make_media(photo.clone(), "image/jpeg"),
+            motion: None,
+        };
+        src_archive.insert_message(&message, None).unwrap();
+        drop(src_archive);
+
+        let passphrase = "legacy-pass";
+        let bundle = src_dir.path().join("v2.zftransfer");
+        export_transfer_with_key(
+            &src_db,
+            &src_key,
+            &src_media,
+            None,
+            &bundle,
+            &TransferOptions {
+                passphrase: passphrase.into(),
+                include_media: true,
+            },
+        )
+        .unwrap();
+
+        let manifest: TransferManifest = {
+            let mut zip = zip::ZipArchive::new(fs::File::open(&bundle).unwrap()).unwrap();
+            read_zip_json(&mut zip, "manifest.json").unwrap()
+        };
+        let salt = hex_decode(&manifest.kdf_salt_hex).unwrap();
+        let entries_key = derive_entries_key(passphrase, &salt, manifest.kdf_rounds);
+        let legacy = src_dir.path().join("legacy.zftransfer");
+        {
+            let file = fs::File::create(&legacy).unwrap();
+            let mut output = zip::ZipWriter::new(file);
+            let mut input = zip::ZipArchive::new(fs::File::open(&bundle).unwrap()).unwrap();
+            for index in 0..input.len() {
+                let mut entry = input.by_index(index).unwrap();
+                let name = entry.name().unwrap().into_owned();
+                if name == "manifest.json" {
+                    let mut old = manifest.clone();
+                    old.format_version = 1;
+                    output
+                        .start_file("manifest.json", SimpleFileOptions::default())
+                        .unwrap();
+                    output
+                        .write_all(&serde_json::to_vec_pretty(&old).unwrap())
+                        .unwrap();
+                } else if name.starts_with("media/") {
+                    let temp = tempfile::NamedTempFile::new().unwrap();
+                    copy_zip_entry_with_key(&mut entry, temp.path(), Some(&entries_key), &name)
+                        .unwrap();
+                    let bytes = fs::read(temp.path()).unwrap();
+                    output
+                        .start_file(
+                            &name,
+                            SimpleFileOptions::default()
+                                .compression_method(zip::CompressionMethod::Stored),
+                        )
+                        .unwrap();
+                    output.write_all(&bytes).unwrap();
+                } else {
+                    let mut bytes = Vec::new();
+                    entry.read_to_end(&mut bytes).unwrap();
+                    output
+                        .start_file(
+                            &name,
+                            SimpleFileOptions::default()
+                                .compression_method(zip::CompressionMethod::Stored),
+                        )
+                        .unwrap();
+                    output.write_all(&bytes).unwrap();
+                }
+            }
+            output.finish().unwrap();
+        }
+
+        let dst_dir = tempfile::tempdir().unwrap();
+        let dst_media = dst_dir.path().join("media");
+        let dst_archive = Archive::in_memory().unwrap();
+        let imported =
+            import_transfer_merge(&dst_archive, &dst_media, &legacy, passphrase).unwrap();
+        assert_eq!(imported.chats_merged, 1);
+        assert_eq!(imported.messages_imported, 1);
+        assert_eq!(imported.media_copied, 1);
+        let imported_message = dst_archive.message(chat, "photo-1").unwrap().unwrap();
+        match imported_message.content {
+            Content::Image { media, .. } => {
+                let path = media.path.expect("media path");
+                assert!(path.starts_with(&dst_media));
+                assert_eq!(fs::read(path).unwrap(), b"legacy-media-bytes");
+            }
+            other => panic!("unexpected content: {other:?}"),
+        }
+    }
 }

@@ -145,6 +145,38 @@ pub const MAX_AUDIO_STICKER_VIDEO_SECS: f32 = 60.0;
 /// Maximum companion audio duration in seconds for an audio sticker (1 minute).
 pub const MAX_STICKER_AUDIO_SECS: f32 = 60.0;
 
+/// Video duration cap, target payload budget, and final size limit for a
+/// video sticker, according to whether it carries companion audio and whether
+/// High Quality mode allows the 1 MB cap.
+fn video_sticker_limits(include_audio: bool, high_quality: bool) -> (f32, usize, usize) {
+    let max_secs = if include_audio {
+        MAX_AUDIO_STICKER_VIDEO_SECS
+    } else {
+        MAX_VIDEO_STICKER_SECS
+    };
+    if high_quality {
+        (
+            max_secs,
+            HIGH_QUALITY_PAYLOAD_BUDGET,
+            HIGH_QUALITY_ANIMATED_LIMIT,
+        )
+    } else {
+        (max_secs, ANIMATED_PAYLOAD_BUDGET, ANIMATED_LIMIT)
+    }
+}
+
+/// Live preview frame rate for a clip length: keep 30 FPS for short clips,
+/// then step down so long audio-sticker loops preview quickly.
+fn preview_fps_for(duration: f32) -> u32 {
+    if duration > 25.0 {
+        12
+    } else if duration > 12.0 {
+        18
+    } else {
+        30
+    }
+}
+
 /// A picture's size and whether it has any transparent pixel.
 pub fn inspect(bytes: &[u8]) -> Result<(u32, u32, bool), String> {
     let picture = image::load_from_memory(bytes)
@@ -385,16 +417,8 @@ pub fn make_media(
             Ok((attach_metadata(&webp, pack_name, emojis, None), true, None))
         }
         StickerSourceKind::Video => {
-            let max_video_secs = if include_audio {
-                MAX_AUDIO_STICKER_VIDEO_SECS
-            } else {
-                MAX_VIDEO_STICKER_SECS
-            };
-            let (payload_budget, final_limit) = if high_quality {
-                (HIGH_QUALITY_PAYLOAD_BUDGET, HIGH_QUALITY_ANIMATED_LIMIT)
-            } else {
-                (ANIMATED_PAYLOAD_BUDGET, ANIMATED_LIMIT)
-            };
+            let (max_video_secs, payload_budget, final_limit) =
+                video_sticker_limits(include_audio, high_quality);
             let (webp_res, audio_res) = std::thread::scope(|scope| {
                 let audio_handle = include_audio.then(|| {
                     scope.spawn(|| extract_video_audio(source, trim_start, audio_duration))
@@ -537,8 +561,9 @@ pub fn extract_video_frame(
     Ok(frame_path)
 }
 
-/// Builds a fast 30 FPS cropped/trimmed live preview (WebP + optional OGG audio)
-/// so the user can watch and listen to the exact chosen moment before creating the sticker.
+/// Builds a fast adaptive-FPS cropped/trimmed live preview (WebP + optional OGG
+/// audio) so the user can watch and listen to the exact chosen moment before
+/// creating the sticker.
 pub fn make_video_preview(
     source: &Path,
     crop: StickerCrop,
@@ -551,19 +576,9 @@ pub fn make_video_preview(
     crate::ffmpeg::ensure_available()?;
     std::fs::create_dir_all(cache_dir).map_err(|error| error.to_string())?;
     let (fast, fine) = hybrid_seek_args(trim_start);
-    let max_video_secs = if include_audio {
-        MAX_AUDIO_STICKER_VIDEO_SECS
-    } else {
-        MAX_VIDEO_STICKER_SECS
-    };
+    let (max_video_secs, _, _) = video_sticker_limits(include_audio, false);
     let duration = trim_duration.clamp(0.5, max_video_secs);
-    let preview_fps = if duration > 25.0 {
-        12
-    } else if duration > 12.0 {
-        18
-    } else {
-        30
-    };
+    let preview_fps = preview_fps_for(duration);
     let vf = format!(
         "setpts=PTS-STARTPTS,crop={}:{}:{}:{},scale=320:320:flags=bilinear,fps={preview_fps}",
         crop.side.max(1),
@@ -1420,5 +1435,62 @@ mod tests {
         let dec = webp_animation::Decoder::new(&preview_bytes).expect("webp_animation decodes");
         assert!(dec.into_iter().count() >= 10);
         assert!(preview_audio.expect("preview audio").is_file());
+    }
+
+    #[test]
+    fn video_sticker_limits_follow_audio_and_quality_choices() {
+        assert_eq!(
+            video_sticker_limits(false, false),
+            (
+                MAX_VIDEO_STICKER_SECS,
+                ANIMATED_PAYLOAD_BUDGET,
+                ANIMATED_LIMIT
+            )
+        );
+        assert_eq!(
+            video_sticker_limits(true, false),
+            (
+                MAX_AUDIO_STICKER_VIDEO_SECS,
+                ANIMATED_PAYLOAD_BUDGET,
+                ANIMATED_LIMIT
+            )
+        );
+        assert_eq!(
+            video_sticker_limits(false, true),
+            (
+                MAX_VIDEO_STICKER_SECS,
+                HIGH_QUALITY_PAYLOAD_BUDGET,
+                HIGH_QUALITY_ANIMATED_LIMIT
+            )
+        );
+        assert_eq!(
+            video_sticker_limits(true, true),
+            (
+                MAX_AUDIO_STICKER_VIDEO_SECS,
+                HIGH_QUALITY_PAYLOAD_BUDGET,
+                HIGH_QUALITY_ANIMATED_LIMIT
+            )
+        );
+        // Standard animated stickers stay within WhatsApp's 500 KB cap, while
+        // High Quality mode allows up to 1 MB and keeps the payload budget
+        // below that final limit for metadata.
+        assert_eq!(ANIMATED_LIMIT, 500 * 1024);
+        const {
+            assert!(ANIMATED_PAYLOAD_BUDGET < ANIMATED_LIMIT);
+            assert!(HIGH_QUALITY_PAYLOAD_BUDGET < HIGH_QUALITY_ANIMATED_LIMIT);
+        }
+        assert_eq!(HIGH_QUALITY_ANIMATED_LIMIT, 1024 * 1024);
+        assert_eq!(MAX_AUDIO_STICKER_VIDEO_SECS, 60.0);
+        assert_eq!(MAX_VIDEO_STICKER_SECS, 6.0);
+    }
+
+    #[test]
+    fn long_video_previews_step_down_frame_rate() {
+        assert_eq!(preview_fps_for(6.0), 30);
+        assert_eq!(preview_fps_for(12.0), 30);
+        assert_eq!(preview_fps_for(12.1), 18);
+        assert_eq!(preview_fps_for(25.0), 18);
+        assert_eq!(preview_fps_for(25.1), 12);
+        assert_eq!(preview_fps_for(60.0), 12);
     }
 }
