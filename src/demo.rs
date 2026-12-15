@@ -23215,6 +23215,48 @@ mod tests {
         assert!(!after.iter().any(|(_, fill)| *fill == band));
     }
 
+    /// A chat link pasted into New chat or the search bar offers its chat,
+    /// and Enter opens it with the link's text unsent in the composer.
+    #[test]
+    fn enter_on_a_pasted_chat_link_opens_its_chat() {
+        const LINK: &str = "https://web.whatsapp.com/send?phone=15550100123&text=Hello%20there";
+        const CHAT: &str = "15550100123@s.whatsapp.net";
+        for (field, dialog) in [
+            ("chat-search", None),
+            ("new-chat-search", Some(Dialog::NewChat)),
+        ] {
+            let mut app = app();
+            if dialog.is_none() {
+                app.search = LINK.into();
+            } else {
+                app.new_chat_search = LINK.into();
+            }
+            app.dialog = dialog;
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            app.attach(&ctx);
+            for _ in 0..3 {
+                frame_sized(&mut app, &ctx, 1180.0, Vec::new());
+            }
+            ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique(field)));
+            frame_sized(&mut app, &ctx, 1180.0, Vec::new());
+            let enter = egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame_sized(&mut app, &ctx, 1180.0, vec![enter]);
+            for _ in 0..3 {
+                frame_sized(&mut app, &ctx, 1180.0, Vec::new());
+            }
+            assert_eq!(app.open_chat.as_deref(), Some(CHAT), "{field}");
+            assert_eq!(app.composer, "Hello there", "{field}");
+            assert_eq!(app.dialog, None, "{field}");
+        }
+    }
+
     /// Runs one frame of the given height with these input events.
     fn frame_sized(
         app: &mut App,
@@ -24497,6 +24539,7 @@ mod tests {
                 Stop::Settings,
                 Stop::Profile,
                 Stop::NewChat,
+                Stop::MarkAllRead,
                 Stop::Sidebar,
                 Stop::Search,
                 Stop::All,
@@ -24771,6 +24814,50 @@ mod tests {
         frame_sized(&mut app, &ctx, 780.0, Vec::new());
         frame_sized(&mut app, &ctx, 780.0, events());
         assert_eq!(app.dialog, Some(crate::model::Dialog::Shortcuts));
+    }
+
+    /// Ctrl+. and Ctrl+; in the message field open the emoji picker with
+    /// its search focused, and Escape closes it and gives the message field
+    /// its focus back (#822).
+    #[test]
+    fn the_emoji_keys_open_the_picker_and_escape_returns_to_the_message() {
+        // What a real Control press carries: Ctrl alone on macOS, and Ctrl
+        // and Command elsewhere.
+        let control = if cfg!(target_os = "macos") {
+            egui::Modifiers::CTRL
+        } else {
+            egui::Modifiers {
+                ctrl: true,
+                command: true,
+                ..egui::Modifiers::NONE
+            }
+        };
+        let composer = egui::Id::unique("composer-text");
+        for key in [egui::Key::Period, egui::Key::Semicolon] {
+            let mut app = app();
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            render(&mut app, &ctx);
+            assert_eq!(ctx.memory(|memory| memory.focused()), Some(composer));
+            press_key(&mut app, &ctx, key, control);
+            assert_eq!(
+                app.picker,
+                Some(crate::model::PickerTab::Emoji),
+                "{key:?} opened the picker"
+            );
+            assert_eq!(
+                ctx.memory(|memory| memory.focused()),
+                Some(egui::Id::unique("emoji-search")),
+                "{key:?} focused the picker's search"
+            );
+            press_key(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+            assert!(app.picker.is_none(), "Escape closed the picker");
+            assert_eq!(
+                ctx.memory(|memory| memory.focused()),
+                Some(composer),
+                "Escape after {key:?} returned to the message"
+            );
+        }
     }
 
     #[test]
@@ -27910,9 +27997,7 @@ mod rail_tests {
         }
     }
 
-    /// The list header keeps only New chat and Hide the chat list beside its
-    /// title; the starred messages' header has only Back and its title, and
-    /// the Calls tab's only New call.
+    /// Only the Chats header offers Mark all as read alongside its other controls.
     #[test]
     fn the_list_header_has_only_its_own_buttons() {
         let in_header = |ctx: &egui::Context| {
@@ -27928,12 +28013,25 @@ mod rail_tests {
         };
         for macos in [false, true] {
             let (_app, ctx) = open("chat", macos);
-            assert_eq!(in_header(&ctx), [Stop::NewChat, Stop::Sidebar], "{macos}");
+            assert_eq!(
+                in_header(&ctx),
+                [Stop::NewChat, Stop::MarkAllRead, Stop::Sidebar],
+                "{macos}"
+            );
             let (_app, ctx) = open("starred", macos);
             assert_eq!(in_header(&ctx), [Stop::Back], "{macos}");
             let (_app, ctx) = open("calls", macos);
             assert_eq!(in_header(&ctx), [Stop::NewChat], "{macos}: New call");
         }
+    }
+
+    #[test]
+    fn mark_all_read_button_clears_unread_chats_and_disables_itself() {
+        let (mut app, ctx) = open("chat", false);
+        let button = stop_rect(&ctx, Stop::MarkAllRead).expect("unread chats enable the button");
+        click(&mut app, &ctx, 1180.0, button.center());
+        assert!(app.unread_unlocked_chats().next().is_none());
+        assert!(stop_rect(&ctx, Stop::MarkAllRead).is_none());
     }
 
     /// Opening Calls keeps the open chat beside the history; picking a row
