@@ -1,16 +1,16 @@
 <!--
-  ZapFast as a per-user Windows Installer package (WiX Toolset 5).
+  WhatZap Desktop as a per-user Windows Installer package (WiX Toolset 5).
 
-  - Installs zapfast.exe to %LOCALAPPDATA%\Programs\ZapFast, per user, so no
+  - Installs zapfast.exe to %LOCALAPPDATA%\Programs\WhatZap Desktop, per user, so no
     UAC prompt. A Start menu shortcut opens it; a desktop shortcut is kept
     when one exists, as the Inno Setup installer offered it.
-  - zapfast-installer.txt tells ZapFast's updater that this copy came from an
+  - zapfast-installer.txt tells WhatZap Desktop's updater that this copy came from an
     installer, so an update downloads and runs the next package with
-    INSTALLFOLDER set to the folder ZapFast runs from.
+    INSTALLFOLDER set to the folder WhatZap Desktop runs from.
   - Takes over a copy installed by the Inno Setup installer: it installs into
     that folder, then removes Inno's uninstaller and its Settings > Apps
     entry. Chats, settings and the login live elsewhere and stay.
-  - Refuses to install or uninstall while ZapFast runs, so it never leaves
+  - Refuses to install or uninstall while WhatZap Desktop runs, so it never leaves
     half a program behind.
 
   Build (see packaging/windows/msi.rb):
@@ -40,7 +40,7 @@
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/abdallahsaber065/whatzap-desktop" />
     <Property Id="ARPHELPLINK" Value="https://github.com/abdallahsaber065/whatzap-desktop/issues" />
     <Property Id="ARPURLUPDATEINFO" Value="https://github.com/abdallahsaber065/whatzap-desktop/releases" />
-    <Property Id="ARPCOMMENTS" Value="© 2026 Abdallah Saber (based on ZapFast by Carmine Paolino). MIT License. Not affiliated with WhatsApp or Meta." />
+    <Property Id="ARPCOMMENTS" Value="© 2026 Abdallah Saber. MIT License. Not affiliated with WhatsApp or Meta." />
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="ARPNOREPAIR" Value="1" />
     <!--
@@ -71,7 +71,7 @@
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsFolder" Name="Programs">
-        <Directory Id="INSTALLFOLDER" Name="ZapFast" />
+        <Directory Id="INSTALLFOLDER" Name="WhatZap Desktop" />
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
@@ -104,7 +104,7 @@
         Taking over an Inno Setup install: its uninstaller and Settings > Apps
         entry go, and never run, because they would delete these files. The
         fastsapp.exe copy Inno kept for updaters up to 0.16.5 goes too: those
-        updaters only run the setup program, and ZapFast deletes the copy itself.
+        updaters only run the setup program, and WhatZap Desktop deletes the copy itself.
       -->
       <Component Id="InnoTakeover" Guid="{3C068BE2-C306-4ECD-BE60-510E137D8AB2}" Condition="INNOFOLDER">
         <RemoveFile Id="InnoUninstaller" Name="unins000.*" On="install" />

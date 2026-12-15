@@ -3,8 +3,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: WhatZap Desktop\n"
-"Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/issues\n"
-"POT-Creation-Date: 2026-12-15 12:48+0000\n"
+"Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/"
+"issues\n"
+"POT-Creation-Date: 2026-12-15 13:04+0000\n"
 "PO-Revision-Date: 2026-11-01 23:47+0100\n"
 "Last-Translator: TheDutchSmoke\n"
 "Language-Team: Dutch\n"
@@ -110,163 +111,163 @@ msgstr ""
 msgid "Each answer must be different."
 msgstr ""
 
-#: src/model.rs:2034 src/ui/conversation.rs:2861 src/ui/conversation.rs:11237
-#: src/ui/image_preview.rs:1147 src/ui/info.rs:2823 src/a11y.rs:203
+#: src/model.rs:2045 src/ui/conversation.rs:2861 src/ui/conversation.rs:11237
+#: src/ui/image_preview.rs:1183 src/ui/info.rs:2823 src/a11y.rs:203
 #: src/ui/gb.rs:6446 src/ui/gb.rs:7751
 msgid "Photo"
 msgstr "Foto"
 
-#: src/model.rs:2035 src/ui/conversation.rs:11239 src/ui/conversation.rs:13240
-#: src/ui/image_preview.rs:1145 src/ui/info.rs:2821 src/a11y.rs:221
+#: src/model.rs:2046 src/ui/conversation.rs:11239 src/ui/conversation.rs:13240
+#: src/ui/image_preview.rs:1181 src/ui/info.rs:2821 src/a11y.rs:221
 #: src/ui/gb.rs:6447 src/ui/gb.rs:7752
 msgid "Video"
 msgstr "Video"
 
-#: src/model.rs:2036 src/ui/picker.rs:150 src/a11y.rs:217
+#: src/model.rs:2047 src/ui/picker.rs:150 src/a11y.rs:217
 msgid "GIF"
 msgstr "GIF"
 
-#: src/model.rs:2037 src/a11y.rs:219
+#: src/model.rs:2048 src/a11y.rs:219
 msgid "Video message"
 msgstr "Videobericht"
 
-#: src/model.rs:2038 src/app.rs:15565 src/a11y.rs:234
+#: src/model.rs:2049 src/app.rs:15565 src/a11y.rs:234
 msgid "Voice message"
 msgstr "Spraakbericht"
 
-#: src/model.rs:2039 src/ui/conversation.rs:14684 src/ui/settings.rs:1462
+#: src/model.rs:2050 src/ui/conversation.rs:14684 src/ui/settings.rs:1462
 #: src/backend/worker.rs:11153 src/backend/worker.rs:11393 src/a11y.rs:235
 #: src/ui/gb.rs:7753
 msgid "Audio"
 msgstr "Audio"
 
-#: src/model.rs:2040 src/a11y.rs:240 src/ui/gb.rs:7755
+#: src/model.rs:2051 src/a11y.rs:240 src/ui/gb.rs:7755
 msgid "Document"
 msgstr "Document"
 
-#: src/model.rs:2041 src/a11y.rs:245 src/ui/gb.rs:7754
+#: src/model.rs:2052 src/a11y.rs:245 src/ui/gb.rs:7754
 msgid "Sticker"
 msgstr "Sticker"
 
-#: src/model.rs:2042 src/ui/dialogs.rs:1782 src/a11y.rs:247
+#: src/model.rs:2053 src/ui/dialogs.rs:1782 src/a11y.rs:247
 msgid "Sticker pack"
 msgstr "Stickerpakket"
 
-#: src/model.rs:2043 src/ui/call.rs:1555
+#: src/model.rs:2054 src/ui/call.rs:1555
 msgid "Invited"
 msgstr "Uitgenodigd"
 
-#: src/model.rs:2044 src/ui/conversation.rs:10419 src/a11y.rs:252
+#: src/model.rs:2055 src/ui/conversation.rs:10419 src/a11y.rs:252
 msgid "Location"
 msgstr "Locatie"
 
-#: src/model.rs:2045 src/ui/conversation.rs:10466 src/ui/conversation.rs:10711
+#: src/model.rs:2056 src/ui/conversation.rs:10466 src/ui/conversation.rs:10711
 #: src/a11y.rs:256 src/a11y.rs:293
 msgid "Live location"
 msgstr "Live locatie"
 
-#: src/model.rs:2046 src/ui/conversation.rs:10464 src/a11y.rs:280
+#: src/model.rs:2057 src/ui/conversation.rs:10464 src/a11y.rs:280
 msgid "Live location ended"
 msgstr "Live locatie beëindigd"
 
-#: src/model.rs:2047 src/a11y.rs:263
+#: src/model.rs:2058 src/a11y.rs:263
 msgid "Contact"
 msgstr "Contact"
 
-#: src/model.rs:2048
+#: src/model.rs:2059
 msgid "Poll"
 msgstr "Peiling"
 
-#: src/model.rs:2049 src/ui/conversation.rs:9607 src/ui/conversation.rs:10688
+#: src/model.rs:2060 src/ui/conversation.rs:9607 src/ui/conversation.rs:10688
 #: src/a11y.rs:285 src/a11y.rs:750
 msgid "This message was deleted"
 msgstr "Dit bericht is verwijderd"
 
-#: src/model.rs:2050 src/model.rs:5747 src/model.rs:5759
+#: src/model.rs:2061 src/model.rs:5758 src/model.rs:5770
 msgid "Unsupported message"
 msgstr "Niet-ondersteund bericht"
 
-#: src/model.rs:2051 src/a11y.rs:201 src/a11y.rs:297
+#: src/model.rs:2062 src/a11y.rs:201 src/a11y.rs:297
 msgid "View once photo"
 msgstr "Eenmalig te bekijken foto"
 
-#: src/model.rs:2052 src/a11y.rs:215 src/a11y.rs:298
+#: src/model.rs:2063 src/a11y.rs:215 src/a11y.rs:298
 msgid "View once video"
 msgstr "Eenmalig te bekijken video"
 
-#: src/model.rs:2053 src/a11y.rs:232 src/a11y.rs:299
+#: src/model.rs:2064 src/a11y.rs:232 src/a11y.rs:299
 msgid "View once voice message"
 msgstr "Eenmalig te beluisteren spraakbericht"
 
-#: src/model.rs:2054 src/a11y.rs:233 src/a11y.rs:300
+#: src/model.rs:2065 src/a11y.rs:233 src/a11y.rs:300
 msgid "View once audio"
 msgstr "Eenmalig te beluisteren audio"
 
-#: src/model.rs:2055 src/a11y.rs:305
+#: src/model.rs:2066 src/a11y.rs:305
 msgid "View once message"
 msgstr "Eenmalig te bekijken bericht"
 
-#: src/model.rs:2056 src/a11y.rs:306
+#: src/model.rs:2067 src/a11y.rs:306
 msgid "Message on your phone"
 msgstr "Bericht op je telefoon"
 
-#: src/model.rs:2057 src/ui/calls.rs:100
+#: src/model.rs:2068 src/ui/calls.rs:100
 msgid "Missed voice call"
 msgstr "Gemiste spraakoproep"
 
-#: src/model.rs:2058 src/ui/calls.rs:101
+#: src/model.rs:2069 src/ui/calls.rs:101
 msgid "Missed video call"
 msgstr "Gemiste video-oproep"
 
-#: src/model.rs:2059 src/ui/conversation.rs:727 src/ui/conversation.rs:1007
+#: src/model.rs:2070 src/ui/conversation.rs:727 src/ui/conversation.rs:1007
 #: src/ui/conversation.rs:6184 src/ui/calls.rs:104 src/ui/calls.rs:390
 msgid "Voice call"
 msgstr "Spraakoproep"
 
-#: src/model.rs:2060 src/ui/conversation.rs:728 src/ui/conversation.rs:1035
+#: src/model.rs:2071 src/ui/conversation.rs:728 src/ui/conversation.rs:1035
 #: src/ui/conversation.rs:6201 src/ui/calls.rs:105 src/ui/calls.rs:388
 msgid "Video call"
 msgstr "Video-oproep"
 
-#: src/model.rs:2070 src/util.rs:393 src/ui/info.rs:736 src/a11y.rs:283
+#: src/model.rs:2081 src/util.rs:393 src/ui/info.rs:736 src/a11y.rs:283
 msgid "Disappearing messages"
 msgstr "Verdwijnende berichten"
 
-#: src/model.rs:2078
+#: src/model.rs:2089
 msgctxt "unsupported message"
 msgid "group invite"
 msgstr ""
 
-#: src/model.rs:2079
+#: src/model.rs:2090
 msgctxt "unsupported message"
 msgid "event"
 msgstr ""
 
-#: src/model.rs:2080
+#: src/model.rs:2091
 msgctxt "unsupported message"
 msgid "product"
 msgstr ""
 
-#: src/model.rs:2081
+#: src/model.rs:2092
 msgctxt "unsupported message"
 msgid "payment"
 msgstr ""
 
-#: src/model.rs:2082
+#: src/model.rs:2093
 msgctxt "unsupported message"
 msgid "call"
 msgstr ""
 
-#: src/model.rs:2083
+#: src/model.rs:2094
 msgctxt "unsupported message"
 msgid "message"
 msgstr ""
 
-#: src/model.rs:2086
+#: src/model.rs:2097
 msgid "Waiting for this message. Open WhatsApp on your phone"
 msgstr ""
 
-#: src/model.rs:2088
+#: src/model.rs:2099
 msgid "edited message"
 msgstr ""
 
@@ -709,7 +710,8 @@ msgstr ""
 #: src/ui/conversation.rs:7385 src/ui/conversation.rs:8140 src/ui/call.rs:1331
 #: src/app/calls.rs:148 src/app.rs:3710 src/app.rs:3725 src/app.rs:3770
 #: src/app.rs:3789 src/app.rs:3931 src/app.rs:4053 src/app.rs:9817
-#: src/app.rs:33613 src/ui/accounts.rs:36
+#: src/app.rs:33617 src/ui/image_preview.rs:288 src/ui/image_preview.rs:299
+#: src/ui/accounts.rs:36
 msgid "You"
 msgstr "Jij"
 
@@ -1271,18 +1273,18 @@ msgstr ""
 msgid "Load older messages from phone"
 msgstr ""
 
-#: src/ui/conversation.rs:5592 src/ui/image_preview.rs:459
+#: src/ui/conversation.rs:5592 src/ui/image_preview.rs:495
 msgid "React"
 msgstr "Reageren"
 
 #: src/ui/conversation.rs:5619 src/ui/conversation.rs:8411
-#: src/ui/conversation.rs:8776 src/ui/image_preview.rs:446
+#: src/ui/conversation.rs:8776 src/ui/image_preview.rs:482
 msgid "Reply"
 msgstr "Beantwoorden"
 
 #: src/ui/conversation.rs:5643 src/ui/conversation.rs:8417
 #: src/ui/conversation.rs:8871 src/ui/dialogs.rs:1272 src/ui/dialogs.rs:1301
-#: src/ui/image_preview.rs:480 src/ui/browser.rs:115
+#: src/ui/image_preview.rs:516 src/ui/browser.rs:115
 msgid "Forward"
 msgstr "Doorsturen"
 
@@ -1451,13 +1453,13 @@ msgid "More actions"
 msgstr ""
 
 #: src/ui/conversation.rs:8441 src/ui/conversation.rs:8834
-#: src/ui/image_preview.rs:336 src/ui/image_preview.rs:711
+#: src/ui/image_preview.rs:372 src/ui/image_preview.rs:747
 msgid "Copy image"
 msgstr "Afbeelding kopiëren"
 
 #: src/ui/conversation.rs:8442 src/ui/conversation.rs:9024
-#: src/ui/image_preview.rs:431 src/ui/image_preview.rs:505
-#: src/ui/image_preview.rs:712
+#: src/ui/image_preview.rs:467 src/ui/image_preview.rs:541
+#: src/ui/image_preview.rs:748
 msgid "Save as…"
 msgstr "Opslaan als…"
 
@@ -1472,8 +1474,8 @@ msgstr "Bezig met downloaden…"
 
 #: src/ui/conversation.rs:8445 src/ui/conversation.rs:9041
 #: src/ui/conversation.rs:11249 src/ui/conversation.rs:14502
-#: src/ui/image_preview.rs:521 src/ui/image_preview.rs:900
-#: src/ui/image_preview.rs:908 src/ui/image_preview.rs:990 src/ui/files.rs:479
+#: src/ui/image_preview.rs:557 src/ui/image_preview.rs:936
+#: src/ui/image_preview.rs:944 src/ui/image_preview.rs:1026 src/ui/files.rs:479
 msgid "Download"
 msgstr "Downloaden"
 
@@ -1506,7 +1508,7 @@ msgstr "{option}, niet beschikbaar: {reason}"
 msgid "Remind me"
 msgstr ""
 
-#: src/ui/conversation.rs:9153 src/ui/image_preview.rs:826
+#: src/ui/conversation.rs:9153 src/ui/image_preview.rs:862
 #: src/ui/browser.rs:175 src/ui/browser.rs:341 src/ui/browser.rs:478
 msgid "Open externally"
 msgstr "Extern openen"
@@ -1824,7 +1826,7 @@ msgstr "Venster vullen"
 msgid "Volume: {pct}%"
 msgstr ""
 
-#: src/ui/conversation.rs:14180 src/ui/image_preview.rs:569
+#: src/ui/conversation.rs:14180 src/ui/image_preview.rs:605
 msgid "View-once"
 msgstr "Eenmalige weergave"
 
@@ -1951,8 +1953,8 @@ msgid ""
 "Enter your local WhatZap Desktop code. Leaving the Locked tab or closing the "
 "window locks it again."
 msgstr ""
-"Voer je lokale WhatZap Desktop-code in. Als je het tabblad Vergrendeld verlaat of "
-"het venster sluit, wordt het weer vergrendeld."
+"Voer je lokale WhatZap Desktop-code in. Als je het tabblad Vergrendeld "
+"verlaat of het venster sluit, wordt het weer vergrendeld."
 
 #: src/ui/dialogs.rs:432
 msgid ""
@@ -2324,7 +2326,9 @@ msgstr "Pakket: {name}"
 #: src/ui/dialogs.rs:2026
 msgid ""
 "Saved to WhatZap Desktop Favorites with audio (not synced silently to phone)."
-msgstr "Met audio opgeslagen in WhatZap Desktop-favorieten (zonder stille kopie op je telefoon)."
+msgstr ""
+"Met audio opgeslagen in WhatZap Desktop-favorieten (zonder stille kopie op "
+"je telefoon)."
 
 #: src/ui/dialogs.rs:2029
 msgid "Saved to your Favorites and synced with WhatsApp."
@@ -2487,10 +2491,10 @@ msgid ""
 "history from your phone. Afterwards, remove the old WhatZap Desktop entry "
 "under Linked devices on your phone."
 msgstr ""
-"WhatZap Desktop bewaart je onleesbare archief als een apart bestand, maakt een nieuw"
-" archief en vraagt je opnieuw te koppelen. Opnieuw koppelen haalt de recente"
-" geschiedenis van je telefoon terug. Verwijder daarna de oude WhatZap Desktop-"
-"vermelding onder Gekoppelde apparaten op je telefoon."
+"WhatZap Desktop bewaart je onleesbare archief als een apart bestand, maakt "
+"een nieuw archief en vraagt je opnieuw te koppelen. Opnieuw koppelen haalt "
+"de recente geschiedenis van je telefoon terug. Verwijder daarna de oude "
+"WhatZap Desktop-vermelding onder Gekoppelde apparaten op je telefoon."
 
 #: src/ui/dialogs.rs:2754
 msgid ""
@@ -2880,7 +2884,7 @@ msgstr ""
 msgid "Wallpaper"
 msgstr "Achtergrond"
 
-#: src/ui/settings.rs:696 src/app.rs:4485 src/ui/image_preview.rs:270
+#: src/ui/settings.rs:696 src/app.rs:4485 src/ui/image_preview.rs:277
 msgid "Image"
 msgstr "Afbeelding"
 
@@ -2914,8 +2918,8 @@ msgid ""
 "Draw WhatZap Desktop's own title bar and window buttons instead of the "
 "desktop's."
 msgstr ""
-"Tekent de eigen titelbalk en vensterknoppen van WhatZap Desktop in plaats van die "
-"van het bureaublad."
+"Tekent de eigen titelbalk en vensterknoppen van WhatZap Desktop in plaats "
+"van die van het bureaublad."
 
 #: src/ui/settings.rs:762
 msgid "Enter sends"
@@ -3084,8 +3088,8 @@ msgid ""
 "Could not load your account privacy. Trying again when WhatZap Desktop "
 "reconnects."
 msgstr ""
-"Je accountprivacy kon niet worden geladen. WhatZap Desktop probeert het opnieuw "
-"zodra er weer verbinding is."
+"Je accountprivacy kon niet worden geladen. WhatZap Desktop probeert het "
+"opnieuw zodra er weer verbinding is."
 
 #: src/ui/settings.rs:1195
 msgid "Connect to WhatsApp to change your account privacy."
@@ -3134,7 +3138,8 @@ msgstr "Controleren op updates"
 #: src/ui/settings.rs:1294
 msgid "Asks GitHub once a day, sending only the WhatZap Desktop version."
 msgstr ""
-"Controleert GitHub één keer per dag en verstuurt alleen de WhatZap Desktop-versie."
+"Controleert GitHub één keer per dag en verstuurt alleen de WhatZap Desktop-"
+"versie."
 
 #: src/ui/settings.rs:1299
 msgid "Download updates automatically"
@@ -3145,8 +3150,8 @@ msgid ""
 "You still choose when to restart. Package managers and Flatpak update "
 "WhatZap Desktop themselves."
 msgstr ""
-"Je kiest zelf wanneer je opnieuw opstart. Pakketbeheerders en Flatpak werken"
-" WhatZap Desktop zelf bij."
+"Je kiest zelf wanneer je opnieuw opstart. Pakketbeheerders en Flatpak werken "
+"WhatZap Desktop zelf bij."
 
 #: src/ui/settings.rs:1315
 msgid ""
@@ -3328,8 +3333,8 @@ msgid ""
 "Time without using WhatZap Desktop, also counted while it is in the tray. "
 "Ctrl+Shift+L locks it at once."
 msgstr ""
-"Tijd zonder WhatZap Desktop te gebruiken, ook terwijl de app in het systeemvak "
-"staat. Ctrl+Shift+L vergrendelt de app meteen."
+"Tijd zonder WhatZap Desktop te gebruiken, ook terwijl de app in het "
+"systeemvak staat. Ctrl+Shift+L vergrendelt de app meteen."
 
 #: src/ui/settings.rs:1717
 msgid "Set an app lock"
@@ -3843,8 +3848,8 @@ msgid ""
 "{caller} is calling {group}. WhatZap Desktop can't join group calls yet: "
 "answer on your phone."
 msgstr ""
-"{caller} belt {group}. WhatZap Desktop kan nog niet deelnemen aan groepsoproepen: "
-"neem op via je telefoon."
+"{caller} belt {group}. WhatZap Desktop kan nog niet deelnemen aan "
+"groepsoproepen: neem op via je telefoon."
 
 #: src/app/calls.rs:728
 #, rust-format
@@ -3957,15 +3962,15 @@ msgstr "Niet verbonden met WhatsApp"
 msgid "Enter a valid international phone number"
 msgstr "Voer een geldig internationaal telefoonnummer in"
 
-#: src/app.rs:1542 src/app.rs:2802 src/app.rs:25061
+#: src/app.rs:1542 src/app.rs:2802 src/app.rs:25065
 msgid "Show or hide WhatZap Desktop"
 msgstr ""
 
-#: src/app.rs:1543 src/app.rs:2804 src/app.rs:25065
+#: src/app.rs:1543 src/app.rs:2804 src/app.rs:25069
 msgid "Lock WhatZap Desktop"
 msgstr ""
 
-#: src/app.rs:1545 src/app.rs:2805 src/app.rs:25071 src/ui/keys.rs:1422
+#: src/app.rs:1545 src/app.rs:2805 src/app.rs:25075 src/ui/keys.rs:1422
 msgid "Quit"
 msgstr ""
 
@@ -4168,8 +4173,8 @@ msgstr ""
 msgid ""
 "WhatZap Desktop can't join group calls yet: open the link on your phone."
 msgstr ""
-"WhatZap Desktop kan nog niet deelnemen aan groepsoproepen: open de link op je "
-"telefoon."
+"WhatZap Desktop kan nog niet deelnemen aan groepsoproepen: open de link op "
+"je telefoon."
 
 #: src/app.rs:6834
 msgid "Connect to WhatsApp to change disappearing messages."
@@ -4208,8 +4213,8 @@ msgstr ""
 msgid ""
 "WhatsApp updated this chat, but WhatZap Desktop could not save the change"
 msgstr ""
-"WhatsApp heeft deze chat bijgewerkt, maar WhatZap Desktop kon de wijziging niet "
-"opslaan"
+"WhatsApp heeft deze chat bijgewerkt, maar WhatZap Desktop kon de wijziging "
+"niet opslaan"
 
 #: src/app.rs:6989
 msgid "Connecting"
@@ -5128,51 +5133,51 @@ msgstr ""
 msgid "Blur size"
 msgstr ""
 
-#: src/ui/image_preview.rs:315
+#: src/ui/image_preview.rs:351
 msgid "Close preview (Esc)"
 msgstr "Voorbeeld sluiten (Esc)"
 
-#: src/ui/image_preview.rs:328 src/ui/image_preview.rs:713
+#: src/ui/image_preview.rs:364 src/ui/image_preview.rs:749
 msgid "Open in another app"
 msgstr "Openen in een andere app"
 
-#: src/ui/image_preview.rs:370
+#: src/ui/image_preview.rs:406
 msgid "Zoom in"
 msgstr "Inzoomen"
 
-#: src/ui/image_preview.rs:380
+#: src/ui/image_preview.rs:416
 msgid "Fit"
 msgstr "Passend"
 
-#: src/ui/image_preview.rs:381
+#: src/ui/image_preview.rs:417
 msgid "Show at original size"
 msgstr "Op oorspronkelijke grootte tonen"
 
-#: src/ui/image_preview.rs:387
+#: src/ui/image_preview.rs:423
 msgid "Fit to the window (0)"
 msgstr "Aan venster aanpassen (0)"
 
-#: src/ui/image_preview.rs:403
+#: src/ui/image_preview.rs:439
 msgid "Zoom out"
 msgstr "Uitzoomen"
 
-#: src/ui/image_preview.rs:542
+#: src/ui/image_preview.rs:578
 msgid "Show in the chat"
 msgstr "Tonen in de chat"
 
-#: src/ui/image_preview.rs:614
+#: src/ui/image_preview.rs:650
 msgid "Show the photo"
 msgstr "Foto tonen"
 
-#: src/ui/image_preview.rs:618
+#: src/ui/image_preview.rs:654
 msgid "Play motion photo"
 msgstr "Bewegende foto afspelen"
 
-#: src/ui/image_preview.rs:823
+#: src/ui/image_preview.rs:859
 msgid "This image could not be displayed in WhatZap Desktop."
 msgstr "Deze afbeelding kon niet worden weergegeven in WhatZap Desktop."
 
-#: src/ui/image_preview.rs:988
+#: src/ui/image_preview.rs:1024
 msgid "Play or pause the video"
 msgstr "Video afspelen of pauzeren"
 
@@ -7486,7 +7491,9 @@ msgstr "Update klaar om te installeren"
 msgid ""
 "WhatZap Desktop will restart briefly to apply the new version and reconnect "
 "automatically."
-msgstr "WhatZap Desktop wordt kort opnieuw opgestart om de nieuwe versie toe te passen en automatisch opnieuw te verbinden."
+msgstr ""
+"WhatZap Desktop wordt kort opnieuw opgestart om de nieuwe versie toe te "
+"passen en automatisch opnieuw te verbinden."
 
 #: src/ui/update.rs:215
 msgid "Installing update and restarting..."
@@ -7751,7 +7758,8 @@ msgstr "Laatst gezien bevriezen"
 msgid ""
 "Prevents WhatZap Desktop from announcing online presence while the app is "
 "open."
-msgstr "Voorkomt dat WhatZap Desktop je online-status meldt terwijl de app open is."
+msgstr ""
+"Voorkomt dat WhatZap Desktop je online-status meldt terwijl de app open is."
 
 #: src/ui/gb.rs:103
 msgid "Hide 2nd tick (1 tick)"
@@ -7762,7 +7770,10 @@ msgid ""
 "WhatZap Desktop sends only passive receipts (inactive) and blocks all local "
 "leaks (typing, read, played audio, status, and call receipts). Your linked "
 "primary phone still confirms delivery while online."
-msgstr "WhatZap Desktop stuurt alleen passieve bewijzen (inactive) en blokkeert lokale lekken (typen, lezen, audio, status en oproepen). Je gekoppelde telefoon bevestigt nog steeds bezorging zolang hij online is."
+msgstr ""
+"WhatZap Desktop stuurt alleen passieve bewijzen (inactive) en blokkeert "
+"lokale lekken (typen, lezen, audio, status en oproepen). Je gekoppelde "
+"telefoon bevestigt nog steeds bezorging zolang hij online is."
 
 #: src/ui/gb.rs:117
 msgid "Read receipts only after replying"
@@ -7863,7 +7874,9 @@ msgstr "Statussen anoniem bekijken"
 msgid ""
 "Does not send a view receipt when opening statuses in WhatZap Desktop's "
 "viewer."
-msgstr "Stuurt geen weergavebewijs bij het openen van statussen in de WhatZap Desktop-viewer."
+msgstr ""
+"Stuurt geen weergavebewijs bij het openen van statussen in de WhatZap "
+"Desktop-viewer."
 
 #: src/ui/gb.rs:264
 msgid "Screen privacy mode"
@@ -8174,7 +8187,9 @@ msgstr ""
 msgid ""
 "Sent automatically at the scheduled time while WhatZap Desktop is open (also "
 "available in the chat menu)."
-msgstr "Worden automatisch verzonden op het geplande tijdstip zolang WhatZap Desktop open is (ook in het chatmenu)."
+msgstr ""
+"Worden automatisch verzonden op het geplande tijdstip zolang WhatZap Desktop "
+"open is (ook in het chatmenu)."
 
 #: src/ui/gb.rs:914
 msgid "No scheduled messages."
@@ -8947,7 +8962,9 @@ msgstr "• Anoniem bekijken actief"
 msgid ""
 "New statuses received while WhatZap Desktop is connected appear here "
 "automatically."
-msgstr "Nieuwe statussen die worden ontvangen terwijl WhatZap Desktop verbonden is, verschijnen hier automatisch."
+msgstr ""
+"Nieuwe statussen die worden ontvangen terwijl WhatZap Desktop verbonden is, "
+"verschijnen hier automatisch."
 
 #: src/ui/gb.rs:6482
 msgid "• Deleted by sender (preserved)"
@@ -10739,31 +10756,3 @@ msgstr ""
 #, rust-format
 msgid "{count} parts · {s}s"
 msgstr ""
-
-#, rust-format
-#~ msgid ""
-#~ "{caller} is calling {group}. ZapFast can't join group calls yet: answer "
-#~ "on your phone."
-#~ msgstr ""
-#~ "{caller} belt {group}. ZapFast kan nog niet deelnemen aan groepsoproepen: "
-#~ "neem op via je telefoon."
-
-#, rust-format
-#~ msgid ""
-#~ "{caller} is calling you and others. ZapFast can't join group calls yet: "
-#~ "answer on your phone."
-#~ msgstr ""
-#~ "{caller} belt jou en anderen. ZapFast kan nog niet deelnemen aan "
-#~ "groepsoproepen: neem op via je telefoon."
-
-#, rust-format
-#~ msgid "Built with love by {name}"
-#~ msgstr "Met liefde gemaakt door {name}"
-
-#, rust-format
-#~ msgid "You have {limit} labels, the most ZapFast keeps."
-#~ msgstr "Je hebt {limit} labels, het maximum dat ZapFast bewaart."
-
-#, rust-format
-#~ msgid "ZapFast {version} is available"
-#~ msgstr "ZapFast {version} is beschikbaar"

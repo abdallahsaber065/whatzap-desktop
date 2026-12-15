@@ -4,8 +4,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: WhatZap Desktop\n"
-"Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/issues\n"
-"POT-Creation-Date: 2026-12-15 12:48+0000\n"
+"Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/"
+"issues\n"
+"POT-Creation-Date: 2026-12-15 13:04+0000\n"
 "PO-Revision-Date: 2026-09-22 00:00-0300\n"
 "Last-Translator: ZapFast contributors\n"
 "Language-Team: Russian\n"
@@ -13,7 +14,8 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
 #. Translators: one word, no spaces. The word after @ that mentions everyone.
 #: src/mentions.rs:95
@@ -111,163 +113,163 @@ msgstr ""
 msgid "Each answer must be different."
 msgstr ""
 
-#: src/model.rs:2034 src/ui/conversation.rs:2861 src/ui/conversation.rs:11237
-#: src/ui/image_preview.rs:1147 src/ui/info.rs:2823 src/a11y.rs:203
+#: src/model.rs:2045 src/ui/conversation.rs:2861 src/ui/conversation.rs:11237
+#: src/ui/image_preview.rs:1183 src/ui/info.rs:2823 src/a11y.rs:203
 #: src/ui/gb.rs:6446 src/ui/gb.rs:7751
 msgid "Photo"
 msgstr "Фото"
 
-#: src/model.rs:2035 src/ui/conversation.rs:11239 src/ui/conversation.rs:13240
-#: src/ui/image_preview.rs:1145 src/ui/info.rs:2821 src/a11y.rs:221
+#: src/model.rs:2046 src/ui/conversation.rs:11239 src/ui/conversation.rs:13240
+#: src/ui/image_preview.rs:1181 src/ui/info.rs:2821 src/a11y.rs:221
 #: src/ui/gb.rs:6447 src/ui/gb.rs:7752
 msgid "Video"
 msgstr "Видео"
 
-#: src/model.rs:2036 src/ui/picker.rs:150 src/a11y.rs:217
+#: src/model.rs:2047 src/ui/picker.rs:150 src/a11y.rs:217
 msgid "GIF"
 msgstr "GIF"
 
-#: src/model.rs:2037 src/a11y.rs:219
+#: src/model.rs:2048 src/a11y.rs:219
 msgid "Video message"
 msgstr "Видеосообщение"
 
-#: src/model.rs:2038 src/app.rs:15565 src/a11y.rs:234
+#: src/model.rs:2049 src/app.rs:15565 src/a11y.rs:234
 msgid "Voice message"
 msgstr "Голосовое сообщение"
 
-#: src/model.rs:2039 src/ui/conversation.rs:14684 src/ui/settings.rs:1462
+#: src/model.rs:2050 src/ui/conversation.rs:14684 src/ui/settings.rs:1462
 #: src/backend/worker.rs:11153 src/backend/worker.rs:11393 src/a11y.rs:235
 #: src/ui/gb.rs:7753
 msgid "Audio"
 msgstr "Аудио"
 
-#: src/model.rs:2040 src/a11y.rs:240 src/ui/gb.rs:7755
+#: src/model.rs:2051 src/a11y.rs:240 src/ui/gb.rs:7755
 msgid "Document"
 msgstr "Документ"
 
-#: src/model.rs:2041 src/a11y.rs:245 src/ui/gb.rs:7754
+#: src/model.rs:2052 src/a11y.rs:245 src/ui/gb.rs:7754
 msgid "Sticker"
 msgstr "Стикер"
 
-#: src/model.rs:2042 src/ui/dialogs.rs:1782 src/a11y.rs:247
+#: src/model.rs:2053 src/ui/dialogs.rs:1782 src/a11y.rs:247
 msgid "Sticker pack"
 msgstr "Набор стикеров"
 
-#: src/model.rs:2043 src/ui/call.rs:1555
+#: src/model.rs:2054 src/ui/call.rs:1555
 msgid "Invited"
 msgstr "Приглашён"
 
-#: src/model.rs:2044 src/ui/conversation.rs:10419 src/a11y.rs:252
+#: src/model.rs:2055 src/ui/conversation.rs:10419 src/a11y.rs:252
 msgid "Location"
 msgstr "Геопозиция"
 
-#: src/model.rs:2045 src/ui/conversation.rs:10466 src/ui/conversation.rs:10711
+#: src/model.rs:2056 src/ui/conversation.rs:10466 src/ui/conversation.rs:10711
 #: src/a11y.rs:256 src/a11y.rs:293
 msgid "Live location"
 msgstr "Геоданные в реальном времени"
 
-#: src/model.rs:2046 src/ui/conversation.rs:10464 src/a11y.rs:280
+#: src/model.rs:2057 src/ui/conversation.rs:10464 src/a11y.rs:280
 msgid "Live location ended"
 msgstr "Трансляция геоданных завершена"
 
-#: src/model.rs:2047 src/a11y.rs:263
+#: src/model.rs:2058 src/a11y.rs:263
 msgid "Contact"
 msgstr "Контакт"
 
-#: src/model.rs:2048
+#: src/model.rs:2059
 msgid "Poll"
 msgstr "Опрос"
 
-#: src/model.rs:2049 src/ui/conversation.rs:9607 src/ui/conversation.rs:10688
+#: src/model.rs:2060 src/ui/conversation.rs:9607 src/ui/conversation.rs:10688
 #: src/a11y.rs:285 src/a11y.rs:750
 msgid "This message was deleted"
 msgstr "Это сообщение удалено"
 
-#: src/model.rs:2050 src/model.rs:5747 src/model.rs:5759
+#: src/model.rs:2061 src/model.rs:5758 src/model.rs:5770
 msgid "Unsupported message"
 msgstr "Неподдерживаемое сообщение"
 
-#: src/model.rs:2051 src/a11y.rs:201 src/a11y.rs:297
+#: src/model.rs:2062 src/a11y.rs:201 src/a11y.rs:297
 msgid "View once photo"
 msgstr "Фото для однократного просмотра"
 
-#: src/model.rs:2052 src/a11y.rs:215 src/a11y.rs:298
+#: src/model.rs:2063 src/a11y.rs:215 src/a11y.rs:298
 msgid "View once video"
 msgstr "Видео для однократного просмотра"
 
-#: src/model.rs:2053 src/a11y.rs:232 src/a11y.rs:299
+#: src/model.rs:2064 src/a11y.rs:232 src/a11y.rs:299
 msgid "View once voice message"
 msgstr "Голосовое сообщение для однократного прослушивания"
 
-#: src/model.rs:2054 src/a11y.rs:233 src/a11y.rs:300
+#: src/model.rs:2065 src/a11y.rs:233 src/a11y.rs:300
 msgid "View once audio"
 msgstr "Аудио для однократного прослушивания"
 
-#: src/model.rs:2055 src/a11y.rs:305
+#: src/model.rs:2066 src/a11y.rs:305
 msgid "View once message"
 msgstr "Сообщение для однократного просмотра"
 
-#: src/model.rs:2056 src/a11y.rs:306
+#: src/model.rs:2067 src/a11y.rs:306
 msgid "Message on your phone"
 msgstr "Сообщение на телефоне"
 
-#: src/model.rs:2057 src/ui/calls.rs:100
+#: src/model.rs:2068 src/ui/calls.rs:100
 msgid "Missed voice call"
 msgstr "Пропущенный аудиозвонок"
 
-#: src/model.rs:2058 src/ui/calls.rs:101
+#: src/model.rs:2069 src/ui/calls.rs:101
 msgid "Missed video call"
 msgstr "Пропущенный видеозвонок"
 
-#: src/model.rs:2059 src/ui/conversation.rs:727 src/ui/conversation.rs:1007
+#: src/model.rs:2070 src/ui/conversation.rs:727 src/ui/conversation.rs:1007
 #: src/ui/conversation.rs:6184 src/ui/calls.rs:104 src/ui/calls.rs:390
 msgid "Voice call"
 msgstr "Аудиозвонок"
 
-#: src/model.rs:2060 src/ui/conversation.rs:728 src/ui/conversation.rs:1035
+#: src/model.rs:2071 src/ui/conversation.rs:728 src/ui/conversation.rs:1035
 #: src/ui/conversation.rs:6201 src/ui/calls.rs:105 src/ui/calls.rs:388
 msgid "Video call"
 msgstr "Видеозвонок"
 
-#: src/model.rs:2070 src/util.rs:393 src/ui/info.rs:736 src/a11y.rs:283
+#: src/model.rs:2081 src/util.rs:393 src/ui/info.rs:736 src/a11y.rs:283
 msgid "Disappearing messages"
 msgstr "Исчезающие сообщения"
 
-#: src/model.rs:2078
+#: src/model.rs:2089
 msgctxt "unsupported message"
 msgid "group invite"
 msgstr ""
 
-#: src/model.rs:2079
+#: src/model.rs:2090
 msgctxt "unsupported message"
 msgid "event"
 msgstr ""
 
-#: src/model.rs:2080
+#: src/model.rs:2091
 msgctxt "unsupported message"
 msgid "product"
 msgstr ""
 
-#: src/model.rs:2081
+#: src/model.rs:2092
 msgctxt "unsupported message"
 msgid "payment"
 msgstr ""
 
-#: src/model.rs:2082
+#: src/model.rs:2093
 msgctxt "unsupported message"
 msgid "call"
 msgstr ""
 
-#: src/model.rs:2083
+#: src/model.rs:2094
 msgctxt "unsupported message"
 msgid "message"
 msgstr ""
 
-#: src/model.rs:2086
+#: src/model.rs:2097
 msgid "Waiting for this message. Open WhatsApp on your phone"
 msgstr ""
 
-#: src/model.rs:2088
+#: src/model.rs:2099
 msgid "edited message"
 msgstr ""
 
@@ -714,7 +716,8 @@ msgstr ""
 #: src/ui/conversation.rs:7385 src/ui/conversation.rs:8140 src/ui/call.rs:1331
 #: src/app/calls.rs:148 src/app.rs:3710 src/app.rs:3725 src/app.rs:3770
 #: src/app.rs:3789 src/app.rs:3931 src/app.rs:4053 src/app.rs:9817
-#: src/app.rs:33613 src/ui/accounts.rs:36
+#: src/app.rs:33617 src/ui/image_preview.rs:288 src/ui/image_preview.rs:299
+#: src/ui/accounts.rs:36
 msgid "You"
 msgstr "Вы"
 
@@ -1293,18 +1296,18 @@ msgstr ""
 msgid "Load older messages from phone"
 msgstr ""
 
-#: src/ui/conversation.rs:5592 src/ui/image_preview.rs:459
+#: src/ui/conversation.rs:5592 src/ui/image_preview.rs:495
 msgid "React"
 msgstr "Реакция"
 
 #: src/ui/conversation.rs:5619 src/ui/conversation.rs:8411
-#: src/ui/conversation.rs:8776 src/ui/image_preview.rs:446
+#: src/ui/conversation.rs:8776 src/ui/image_preview.rs:482
 msgid "Reply"
 msgstr "Ответить"
 
 #: src/ui/conversation.rs:5643 src/ui/conversation.rs:8417
 #: src/ui/conversation.rs:8871 src/ui/dialogs.rs:1272 src/ui/dialogs.rs:1301
-#: src/ui/image_preview.rs:480 src/ui/browser.rs:115
+#: src/ui/image_preview.rs:516 src/ui/browser.rs:115
 msgid "Forward"
 msgstr "Переслать"
 
@@ -1475,13 +1478,13 @@ msgid "More actions"
 msgstr ""
 
 #: src/ui/conversation.rs:8441 src/ui/conversation.rs:8834
-#: src/ui/image_preview.rs:336 src/ui/image_preview.rs:711
+#: src/ui/image_preview.rs:372 src/ui/image_preview.rs:747
 msgid "Copy image"
 msgstr "Копировать изображение"
 
 #: src/ui/conversation.rs:8442 src/ui/conversation.rs:9024
-#: src/ui/image_preview.rs:431 src/ui/image_preview.rs:505
-#: src/ui/image_preview.rs:712
+#: src/ui/image_preview.rs:467 src/ui/image_preview.rs:541
+#: src/ui/image_preview.rs:748
 msgid "Save as…"
 msgstr "Сохранить как…"
 
@@ -1496,8 +1499,8 @@ msgstr "Скачивание…"
 
 #: src/ui/conversation.rs:8445 src/ui/conversation.rs:9041
 #: src/ui/conversation.rs:11249 src/ui/conversation.rs:14502
-#: src/ui/image_preview.rs:521 src/ui/image_preview.rs:900
-#: src/ui/image_preview.rs:908 src/ui/image_preview.rs:990 src/ui/files.rs:479
+#: src/ui/image_preview.rs:557 src/ui/image_preview.rs:936
+#: src/ui/image_preview.rs:944 src/ui/image_preview.rs:1026 src/ui/files.rs:479
 msgid "Download"
 msgstr "Скачать"
 
@@ -1530,7 +1533,7 @@ msgstr ""
 msgid "Remind me"
 msgstr ""
 
-#: src/ui/conversation.rs:9153 src/ui/image_preview.rs:826
+#: src/ui/conversation.rs:9153 src/ui/image_preview.rs:862
 #: src/ui/browser.rs:175 src/ui/browser.rs:341 src/ui/browser.rs:478
 msgid "Open externally"
 msgstr "Открыть в другой программе"
@@ -1858,7 +1861,7 @@ msgstr "На всё окно"
 msgid "Volume: {pct}%"
 msgstr ""
 
-#: src/ui/conversation.rs:14180 src/ui/image_preview.rs:569
+#: src/ui/conversation.rs:14180 src/ui/image_preview.rs:605
 msgid "View-once"
 msgstr "Однократный просмотр"
 
@@ -2372,7 +2375,9 @@ msgstr "Набор: {name}"
 #: src/ui/dialogs.rs:2026
 msgid ""
 "Saved to WhatZap Desktop Favorites with audio (not synced silently to phone)."
-msgstr "Сохранено со звуком в избранном WhatZap Desktop (без беззвучной копии на телефоне)."
+msgstr ""
+"Сохранено со звуком в избранном WhatZap Desktop (без беззвучной копии на "
+"телефоне)."
 
 #: src/ui/dialogs.rs:2029
 msgid "Saved to your Favorites and synced with WhatsApp."
@@ -2535,10 +2540,10 @@ msgid ""
 "history from your phone. Afterwards, remove the old WhatZap Desktop entry "
 "under Linked devices on your phone."
 msgstr ""
-"WhatZap Desktop сохранит нечитаемый архив отдельным файлом, создаст новый и попросит "
-"привязать устройство заново. При повторной привязке недавняя история "
-"вернётся с телефона. После этого удалите старую запись WhatZap Desktop в разделе "
-"«Связанные устройства» на телефоне."
+"WhatZap Desktop сохранит нечитаемый архив отдельным файлом, создаст новый и "
+"попросит привязать устройство заново. При повторной привязке недавняя "
+"история вернётся с телефона. После этого удалите старую запись WhatZap "
+"Desktop в разделе «Связанные устройства» на телефоне."
 
 #: src/ui/dialogs.rs:2754
 msgid ""
@@ -2926,7 +2931,7 @@ msgstr ""
 msgid "Wallpaper"
 msgstr "Обои"
 
-#: src/ui/settings.rs:696 src/app.rs:4485 src/ui/image_preview.rs:270
+#: src/ui/settings.rs:696 src/app.rs:4485 src/ui/image_preview.rs:277
 msgid "Image"
 msgstr "Изображение"
 
@@ -2959,8 +2964,8 @@ msgid ""
 "Draw WhatZap Desktop's own title bar and window buttons instead of the "
 "desktop's."
 msgstr ""
-"Рисовать собственный заголовок и кнопки окна WhatZap Desktop вместо стандартных "
-"элементов рабочего стола."
+"Рисовать собственный заголовок и кнопки окна WhatZap Desktop вместо "
+"стандартных элементов рабочего стола."
 
 #: src/ui/settings.rs:762
 msgid "Enter sends"
@@ -3177,7 +3182,8 @@ msgstr "Проверять обновления"
 
 #: src/ui/settings.rs:1294
 msgid "Asks GitHub once a day, sending only the WhatZap Desktop version."
-msgstr "Раз в день обращается к GitHub, передавая только версию WhatZap Desktop."
+msgstr ""
+"Раз в день обращается к GitHub, передавая только версию WhatZap Desktop."
 
 #: src/ui/settings.rs:1299
 msgid "Download updates automatically"
@@ -3370,8 +3376,8 @@ msgid ""
 "Time without using WhatZap Desktop, also counted while it is in the tray. "
 "Ctrl+Shift+L locks it at once."
 msgstr ""
-"Время без использования WhatZap Desktop, в том числе пока он в трее. Ctrl+Shift+L "
-"блокирует сразу."
+"Время без использования WhatZap Desktop, в том числе пока он в трее. "
+"Ctrl+Shift+L блокирует сразу."
 
 #: src/ui/settings.rs:1717
 msgid "Set an app lock"
@@ -3886,8 +3892,8 @@ msgid ""
 "{caller} is calling {group}. WhatZap Desktop can't join group calls yet: "
 "answer on your phone."
 msgstr ""
-"{caller} звонит в {group}. WhatZap Desktop пока не может присоединяться к групповым "
-"звонкам: ответьте на телефоне."
+"{caller} звонит в {group}. WhatZap Desktop пока не может присоединяться к "
+"групповым звонкам: ответьте на телефоне."
 
 #: src/app/calls.rs:728
 #, rust-format
@@ -4002,15 +4008,15 @@ msgstr "Нет подключения к WhatsApp"
 msgid "Enter a valid international phone number"
 msgstr "Введите допустимый международный номер телефона"
 
-#: src/app.rs:1542 src/app.rs:2802 src/app.rs:25061
+#: src/app.rs:1542 src/app.rs:2802 src/app.rs:25065
 msgid "Show or hide WhatZap Desktop"
 msgstr ""
 
-#: src/app.rs:1543 src/app.rs:2804 src/app.rs:25065
+#: src/app.rs:1543 src/app.rs:2804 src/app.rs:25069
 msgid "Lock WhatZap Desktop"
 msgstr ""
 
-#: src/app.rs:1545 src/app.rs:2805 src/app.rs:25071 src/ui/keys.rs:1422
+#: src/app.rs:1545 src/app.rs:2805 src/app.rs:25075 src/ui/keys.rs:1422
 msgid "Quit"
 msgstr ""
 
@@ -4211,8 +4217,8 @@ msgstr ""
 msgid ""
 "WhatZap Desktop can't join group calls yet: open the link on your phone."
 msgstr ""
-"WhatZap Desktop пока не может присоединяться к групповым звонкам: откройте ссылку на "
-"телефоне."
+"WhatZap Desktop пока не может присоединяться к групповым звонкам: откройте "
+"ссылку на телефоне."
 
 #: src/app.rs:6834
 #, fuzzy
@@ -5190,51 +5196,51 @@ msgstr ""
 msgid "Blur size"
 msgstr ""
 
-#: src/ui/image_preview.rs:315
+#: src/ui/image_preview.rs:351
 msgid "Close preview (Esc)"
 msgstr "Закрыть просмотр (Esc)"
 
-#: src/ui/image_preview.rs:328 src/ui/image_preview.rs:713
+#: src/ui/image_preview.rs:364 src/ui/image_preview.rs:749
 msgid "Open in another app"
 msgstr "Открыть в другом приложении"
 
-#: src/ui/image_preview.rs:370
+#: src/ui/image_preview.rs:406
 msgid "Zoom in"
 msgstr "Увеличить"
 
-#: src/ui/image_preview.rs:380
+#: src/ui/image_preview.rs:416
 msgid "Fit"
 msgstr "Вписать"
 
-#: src/ui/image_preview.rs:381
+#: src/ui/image_preview.rs:417
 msgid "Show at original size"
 msgstr "Показать в исходном размере"
 
-#: src/ui/image_preview.rs:387
+#: src/ui/image_preview.rs:423
 msgid "Fit to the window (0)"
 msgstr "Вписать в окно (0)"
 
-#: src/ui/image_preview.rs:403
+#: src/ui/image_preview.rs:439
 msgid "Zoom out"
 msgstr "Уменьшить"
 
-#: src/ui/image_preview.rs:542
+#: src/ui/image_preview.rs:578
 msgid "Show in the chat"
 msgstr "Показать в чате"
 
-#: src/ui/image_preview.rs:614
+#: src/ui/image_preview.rs:650
 msgid "Show the photo"
 msgstr "Показать фото"
 
-#: src/ui/image_preview.rs:618
+#: src/ui/image_preview.rs:654
 msgid "Play motion photo"
 msgstr "Воспроизвести живое фото"
 
-#: src/ui/image_preview.rs:823
+#: src/ui/image_preview.rs:859
 msgid "This image could not be displayed in WhatZap Desktop."
 msgstr "WhatZap Desktop не смог показать это изображение."
 
-#: src/ui/image_preview.rs:988
+#: src/ui/image_preview.rs:1024
 msgid "Play or pause the video"
 msgstr "Воспроизвести или приостановить видео"
 
@@ -7565,7 +7571,9 @@ msgstr "Обновление готово к установке"
 msgid ""
 "WhatZap Desktop will restart briefly to apply the new version and reconnect "
 "automatically."
-msgstr "WhatZap Desktop ненадолго перезапустится для установки новой версии и автоматически переподключится."
+msgstr ""
+"WhatZap Desktop ненадолго перезапустится для установки новой версии и "
+"автоматически переподключится."
 
 #: src/ui/update.rs:215
 msgid "Installing update and restarting..."
@@ -7842,7 +7850,9 @@ msgstr "Заморозить время посещения"
 msgid ""
 "Prevents WhatZap Desktop from announcing online presence while the app is "
 "open."
-msgstr "Запрещает WhatZap Desktop отправлять статус «в сети», пока приложение открыто."
+msgstr ""
+"Запрещает WhatZap Desktop отправлять статус «в сети», пока приложение "
+"открыто."
 
 #: src/ui/gb.rs:103
 msgid "Hide 2nd tick (1 tick)"
@@ -7853,7 +7863,10 @@ msgid ""
 "WhatZap Desktop sends only passive receipts (inactive) and blocks all local "
 "leaks (typing, read, played audio, status, and call receipts). Your linked "
 "primary phone still confirms delivery while online."
-msgstr "WhatZap Desktop отправляет только пассивные отчёты (inactive) и блокирует локальные утечки (набор, чтение, аудио, статусы, звонки). Основной телефон всё ещё подтверждает доставку, пока он в сети."
+msgstr ""
+"WhatZap Desktop отправляет только пассивные отчёты (inactive) и блокирует "
+"локальные утечки (набор, чтение, аудио, статусы, звонки). Основной телефон "
+"всё ещё подтверждает доставку, пока он в сети."
 
 #: src/ui/gb.rs:117
 msgid "Read receipts only after replying"
@@ -7953,7 +7966,9 @@ msgstr "Анонимный просмотр статусов"
 msgid ""
 "Does not send a view receipt when opening statuses in WhatZap Desktop's "
 "viewer."
-msgstr "Не отправляет отчёт о просмотре при открытии статусов в просмотрщике WhatZap Desktop."
+msgstr ""
+"Не отправляет отчёт о просмотре при открытии статусов в просмотрщике WhatZap "
+"Desktop."
 
 #: src/ui/gb.rs:264
 msgid "Screen privacy mode"
@@ -8263,7 +8278,9 @@ msgstr ""
 msgid ""
 "Sent automatically at the scheduled time while WhatZap Desktop is open (also "
 "available in the chat menu)."
-msgstr "Отправляются автоматически в заданное время, пока WhatZap Desktop открыт (также в меню чата)."
+msgstr ""
+"Отправляются автоматически в заданное время, пока WhatZap Desktop открыт "
+"(также в меню чата)."
 
 #: src/ui/gb.rs:914
 msgid "No scheduled messages."
@@ -9034,7 +9051,9 @@ msgstr "• Анонимный просмотр активен"
 msgid ""
 "New statuses received while WhatZap Desktop is connected appear here "
 "automatically."
-msgstr "Новые статусы, полученные при подключённом WhatZap Desktop, появляются здесь автоматически."
+msgstr ""
+"Новые статусы, полученные при подключённом WhatZap Desktop, появляются здесь "
+"автоматически."
 
 #: src/ui/gb.rs:6482
 msgid "• Deleted by sender (preserved)"
@@ -10827,43 +10846,3 @@ msgstr ""
 #, rust-format
 msgid "{count} parts · {s}s"
 msgstr ""
-
-#, rust-format
-#~ msgid ""
-#~ "{caller} is calling {group}. ZapFast can't join group calls yet: answer "
-#~ "on your phone."
-#~ msgstr ""
-#~ "{caller} звонит в {group}. ZapFast пока не может присоединяться к "
-#~ "групповым звонкам: ответьте на телефоне."
-
-#, rust-format
-#~ msgid ""
-#~ "{caller} is calling you and others. ZapFast can't join group calls yet: "
-#~ "answer on your phone."
-#~ msgstr ""
-#~ "{caller} звонит вам и другим участникам. ZapFast пока не может "
-#~ "присоединяться к групповым звонкам: ответьте на телефоне."
-
-#, rust-format
-#~ msgid "Built with love by {name}"
-#~ msgstr "Сделано с любовью: {name}"
-
-#, rust-format
-#~ msgid "You have {limit} labels, the most ZapFast keeps."
-#~ msgstr "У вас {limit} меток — больше ZapFast не хранит."
-
-#, fuzzy
-#~ msgid "Download update"
-#~ msgstr "Скачать"
-
-#, rust-format
-#~ msgid "Open the chat with {name}"
-#~ msgstr "Открыть чат с {name}"
-
-#, fuzzy
-#~ msgid "New message"
-#~ msgstr "Введите сообщение"
-
-#, rust-format
-#~ msgid "Pinned message: {}"
-#~ msgstr "Закреплённое сообщение: {}"

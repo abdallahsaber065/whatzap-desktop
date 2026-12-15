@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build ZapFast.app from a GUI binary on macOS.
+# Build WhatZap Desktop.app from a GUI binary on macOS.
 #
 #   packaging/macos/bundle.sh <binary> <output.app> <version>
 #
@@ -39,7 +39,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/zapfast.icns"
 
-# The notification plays ZapFast's built-in sounds from the bundle by name, so
+# The notification plays WhatZap Desktop's built-in sounds from the bundle by name, so
 # Do Not Disturb and Focus silence them (src/notify/macos.rs).
 sounds="$here/../../assets/sounds"
 cp "$sounds/receive.wav" "$app/Contents/Resources/zapfast-receive.wav"

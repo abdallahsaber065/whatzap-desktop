@@ -1,6 +1,6 @@
 ---
 title: WhatsApp para Linux
-description: O WhatsApp não tem app para Linux. O ZapFast é um cliente nativo de WhatsApp para Linux, macOS e Windows, em Rust, sem navegador por dentro. Abre em menos de um segundo.
+description: O WhatsApp não tem app para Linux. O WhatZap Desktop é um cliente nativo de WhatsApp para Linux, macOS e Windows, em Rust, sem navegador por dentro. Abre em menos de um segundo.
 permalink: /pt-br/
 lang: pt-BR
 seo:
@@ -21,16 +21,16 @@ Linux, sobram três caminhos:
 - **Um app que embrulha o WhatsApp Web.** Dá ao WhatsApp uma janela e um
   ícone na bandeja, mas por dentro continua sendo a página web com um motor de
   navegador.
-- **Um cliente nativo como o ZapFast.** Ele fala diretamente o protocolo de
+- **Um cliente nativo como o WhatZap Desktop.** Ele fala diretamente o protocolo de
   dispositivos conectados do WhatsApp, sem página web e sem navegador.
 
-O ZapFast é um único programa escrito em Rust. No nosso teste no Linux, ele
+O WhatZap Desktop é um único programa escrito em Rust. No nosso teste no Linux, ele
 abre em menos de um segundo e usa cerca de 200 MB de memória, contra 1,13 GB
 do WhatsApp Web com os processos do Chromium.
 [Veja as medições](/benchmarks/) (em inglês).
 
-<img class="VPImage dark" src="{{ '/screenshot.png' | relative_url }}" alt="O ZapFast mostrando uma conversa com um anexo, mensagens de voz, reações, uma resposta citada e uma prévia de link" width="1800" height="1360">
-<img class="VPImage light" src="{{ '/screenshot-light.png' | relative_url }}" alt="O ZapFast mostrando uma conversa com um anexo, mensagens de voz, reações, uma resposta citada e uma prévia de link" width="1800" height="1360">
+<img class="VPImage dark" src="{{ '/screenshot.png' | relative_url }}" alt="O WhatZap Desktop mostrando uma conversa com um anexo, mensagens de voz, reações, uma resposta citada e uma prévia de link" width="1800" height="1360">
+<img class="VPImage light" src="{{ '/screenshot-light.png' | relative_url }}" alt="O WhatZap Desktop mostrando uma conversa com um anexo, mensagens de voz, reações, uma resposta citada e uma prévia de link" width="1800" height="1360">
 
 A maior parte do app já está em português do Brasil, e ele segue o idioma
 do seu sistema.
@@ -51,7 +51,7 @@ Em resumo:
 
 Também há versões para [macOS e Windows](/download/).
 
-Depois, abra o ZapFast e conecte pelo celular, em **Dispositivos
+Depois, abra o WhatZap Desktop e conecte pelo celular, em **Dispositivos
 conectados**, com o QR code ou com um código enviado ao seu número.
 
 ## O que ele faz
@@ -61,7 +61,7 @@ conectados**, com o QR code ou com um código enviado ao seu número.
   celular conforme você rola a conversa.
 - **Chamadas de voz e de vídeo.** Faça e atenda chamadas individuais,
   escolhendo microfone, alto-falante e câmera.
-- **Continua aberto.** Fechar a janela deixa o ZapFast na bandeja, e as
+- **Continua aberto.** Fechar a janela deixa o WhatZap Desktop na bandeja, e as
   notificações abrem a conversa na mensagem que anunciaram.
 - **Com a cara do seu desktop.** Tema claro, escuro ou o do sistema, temas de
   cores próprios e, no Omarchy, o tema do seu desktop.
@@ -73,33 +73,33 @@ conectados**, com o QR code ou com um código enviado ao seu número.
 ### Dá para instalar o WhatsApp no Linux?
 
 O app oficial do WhatsApp, não: ele não existe. Dá para usar o WhatsApp Web
-no navegador ou instalar um cliente como o ZapFast, que se conecta à sua conta
+no navegador ou instalar um cliente como o WhatZap Desktop, que se conecta à sua conta
 do mesmo jeito que o WhatsApp Web.
 
 ### Como usar o WhatsApp no Ubuntu?
 
 Baixe o `.deb` na [página de download](/download/#linux), instale com
-`sudo apt install ./zapfast_*_amd64.deb`, abra o ZapFast pelos seus apps e
+`sudo apt install ./zapfast_*_amd64.deb`, abra o WhatZap Desktop pelos seus apps e
 escaneie o QR code com o celular em **Dispositivos conectados**.
 
 ### O celular precisa ficar ligado?
 
-Não. O ZapFast é um dispositivo conectado, como o WhatsApp Web, então envia e
+Não. O WhatZap Desktop é um dispositivo conectado, como o WhatsApp Web, então envia e
 recebe mensagens com o celular desligado. O histórico mais antigo vem do
-celular, então buscar mensagens além das que o ZapFast já guardou espera o
+celular, então buscar mensagens além das que o WhatZap Desktop já guardou espera o
 celular ficar online.
 
 ### É gratuito?
 
-Sim. O ZapFast é código aberto, sob a licença MIT, e o código está
+Sim. O WhatZap Desktop é código aberto, sob a licença MIT, e o código está
 [no GitHub](https://github.com/crmne/zapfast).
 
 ### É seguro para a minha conta?
 
-O ZapFast é um cliente não oficial, e usar um pode ir contra os termos do
+O WhatZap Desktop é um cliente não oficial, e usar um pode ir contra os termos do
 WhatsApp. Ele se conecta como um dispositivo comum e nunca automatiza nem
 envia mensagens em massa, mas o WhatsApp ainda pode restringir contas que
 usam clientes não oficiais.
 
-O ZapFast é um projeto independente, sem vínculo com o WhatsApp LLC ou a Meta.
+O WhatZap Desktop é um projeto independente, sem vínculo com o WhatsApp LLC ou a Meta.
 WhatsApp é uma marca registrada do WhatsApp LLC.

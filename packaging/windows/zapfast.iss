@@ -32,7 +32,7 @@
   #define InnoArch "x64compatible"
 #endif
 
-#define AppName "ZapFast"
+#define AppName "WhatZap Desktop"
 #define AppExeName "zapfast.exe"
 
 [Setup]
@@ -41,11 +41,11 @@ AppId={{F2512314-384A-4002-9933-AB840FD01639}
 AppName={#AppName}
 AppVersion={#Version}
 AppVerName={#AppName} {#Version}
-AppPublisher=Carmine Paolino
-AppCopyright=© 2026 Carmine Paolino
-AppPublisherURL=https://zapfast.rocks
-AppSupportURL=https://github.com/crmne/zapfast/issues
-AppUpdatesURL=https://github.com/crmne/zapfast/releases
+AppPublisher=Abdallah Saber
+AppCopyright=© 2026 Abdallah Saber
+AppPublisherURL=https://github.com/abdallahsaber065/whatzap-desktop
+AppSupportURL=https://github.com/abdallahsaber065/whatzap-desktop/issues
+AppUpdatesURL=https://github.com/abdallahsaber065/whatzap-desktop/releases
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

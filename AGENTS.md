@@ -85,12 +85,12 @@ precedence over inherited upstream notes below.
 ## Product boundaries
 
 - Keep it a small native client. No browser engine, no telemetry, no
-  hosted backend, no ZapFast-operated account system. Features never send
+  hosted backend, no WhatZap Desktop-operated account system. Features never send
   message content to a third party.
-- WhatsApp only. ZapFast is a client for WhatsApp accounts and will not
+- WhatsApp only. WhatZap Desktop is a client for WhatsApp accounts and will not
   speak other networks or protocols (Matrix, Signal, Telegram, IRC, XMPP)
   or bridge to them.
-- No automation, ever. ZapFast is for a person reading and writing their
+- No automation, ever. WhatZap Desktop is for a person reading and writing their
   own chats by hand. It will not have bots, an MCP server, or any API,
   command-line, plugin or scripting interface that reads, exports or sends
   messages for another program, nor scheduled, bulk or automatic replies.
@@ -430,7 +430,7 @@ precedence over inherited upstream notes below.
 - Chat ids are canonical strings: a chat behind a privacy id (`@lid`) is
   filed under its phone number once the mapping is known. Use
   `Worker::canonical` for anything that arrives as a `Jid`.
-- Updates come from fastframe-update: `src/updates.rs` holds ZapFast's
+- Updates come from fastframe-update: `src/updates.rs` holds WhatZap Desktop's
   `UpdateConfig` (legacy `fastsapp` names, the publisher key) and the
   proxy-aware client. It downloads verified GitHub releases and hands
   installation to a helper after an explicit restart action. `main` calls
@@ -438,7 +438,7 @@ precedence over inherited upstream notes below.
   `--update-receipt` and `--update-error` keep working with older releases'
   helpers (`tests/update_flags.rs`). Portable releases carry
   `packaging/zapfast-portable.txt`; the Windows installer has its own marker.
-- Custom themes come from fastframe-theme (`theme::Catalog`, ZapFast's
+- Custom themes come from fastframe-theme (`theme::Catalog`, WhatZap Desktop's
   `fastframe_theme::Palette` impl in `src/theme.rs`): it scans local JSON
   palettes off the UI thread, and the app caches the last usable choice in
   settings, with the palettes shared with Spotifast embedded as defaults. On Linux filesystem notifications reload the catalog and the active
@@ -602,9 +602,28 @@ precedence over inherited upstream notes below.
   `transcript::refine`: emoji placeholders map back through each row's
   `placements`.
 - History sync can bring a chat with a name and no messages at all; a
-  history request for such a chat is anchored at the present with an
-  empty message id (`worker::fetch_older`), and the app asks the phone
-  as soon as such a chat loads or opens, instead of never.
+  history request for such a chat is anchored at the present with an empty
+  message id (`worker::fetch_older`). Phone history is requested explicitly
+  from **Load older messages from phone** or **Reload earlier messages**;
+  automatic background requests (including opening an empty or short chat)
+  require the account's `history_prefetch` setting. Pending requests track
+  canonical/LID identity and backoff, and a silent-phone notice resolves when
+  an answer, reconnect, or unlink ends it.
+- Backup and transfer exports (`archive/backup.rs`, `archive/transfer.rs`)
+  use format-2 bundles with password-derived AES-256-GCM chunks and remain
+  able to restore legacy format-1 bundles. Saved attachments pass through
+  `mark_downloaded_from_internet` so Windows adds Mark of the Web and macOS
+  adds the quarantine attribute.
+- Network fetches use the configured or environment proxy. An unparseable
+  proxy blocks downloads and media instead of falling back to a direct
+  connection, and `ZAPFAST_CA_BUNDLE` adds PEM roots to the TLS connector.
+  Link previews identify themselves as `WhatZap Desktop/<version>`.
+- Status updates respect per-contact hidden/muted updates and privacy deny
+  lists with unknown privacy ids. Communities keep cached overview and
+  subgroup rows (`communities`, `community_subgroups`), refresh on connect,
+  and join unjoined subgroups from the community drilldown. Contact cards can
+  be sent from the plus menu, and the composer styles markup live while
+  typing.
 - A Wayland compositor may stop sending frame callbacks to a window it isn't
   showing without saying so (Hyprland does for a window covered by a
   fullscreen or maximized one, #190), and a vsync swap there blocks the event
@@ -679,25 +698,25 @@ precedence over inherited upstream notes below.
   exists), and `src/macos.rs` hands its menu events to `fastframe_tray::claim_menu_event` first.
   The process Dock icon and unread badge use fastframe-dock; a Cargo run
   gets the embedded icon, while a packaged app keeps its bundle icon. The
-  unread-chat count stays in ZapFast and survives window replacement.
-  Clicking the macOS menu-bar icon opens its menu; **Show or hide ZapFast**
+  unread-chat count stays in WhatZap Desktop and survives window replacement.
+  Clicking the macOS menu-bar icon opens its menu; **Show or hide WhatZap Desktop**
   toggles the window, and clicking the Dock icon shows it. On macOS closing
-  always keeps ZapFast running, as other Mac apps do: `App::dock` (a
+  always keeps WhatZap Desktop running, as other Mac apps do: `App::dock` (a
   `fastframe_tray::Dock`) hears Dock clicks with or without a menu-bar item,
   and the setting, shown there as **Show in the menu bar**, decides only the
-  item. Elsewhere closing keeps ZapFast running only while `Tray::is_shown`: on Linux the
+  item. Elsewhere closing keeps WhatZap Desktop running only while `Tray::is_shown`: on Linux the
   item exists before a panel shows it (a start at login beats the panel, and
   GNOME's tray watcher) and registers once one appears. A hidden start with
   an item no panel shows yet waits `TRAY_WAIT` (30 s) for one in
   `App::check_tray_wait`, then shows the window (#429). A
   hidden start makes the macOS item with `Tray::create_item`, which does not
-  bring ZapFast forward; a window's `attach` makes it otherwise.
+  bring WhatZap Desktop forward; a window's `attach` makes it otherwise.
   `src/single_instance.rs` claims fastframe-instance's slot in the runtime
   directory (`Slot::at(runtime, "fastsapp")`, so requests and replies stay
   `fastsapp:show` and `fastsapp:ok` for older copies), and a second launch
   asks the first to surface over a private socket (a token-checked loopback
   port on Windows); the handler queues `ControlCommand`s and declines unknown
-  verbs. The fixed port 47119 that 0.15-era copies look for stays in ZapFast,
+  verbs. The fixed port 47119 that 0.15-era copies look for stays in WhatZap Desktop,
   answered once the slot is claimed. `src/notify.rs` sends desktop notifications
   for `Event::Incoming` (live messages from others, not history) when the
   reader is away from that chat; a click carries the chat and the message
@@ -887,7 +906,7 @@ A release is not finished when the tag is pushed. Do these in order:
    and every download link. Never leave generated placeholder notes.
 4. Once the release is published, open zapfast.rocks and check that the
    download page offers the new version and every download link loads. Set
-   `release_asset_prefix` to `zapfast` and `release_app_name` to `ZapFast`
+   `release_asset_prefix` to `zapfast` and `release_app_name` to `WhatZap Desktop`
    only once those assets exist.
 5. Update the AUR packages from the templates in `packaging/arch/`. The shared
    packaging workflow generates versions, hashes and `.SRCINFO` after the

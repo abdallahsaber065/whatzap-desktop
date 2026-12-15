@@ -3,8 +3,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: WhatZap Desktop\n"
-"Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/issues\n"
-"POT-Creation-Date: 2026-12-15 12:48+0000\n"
+"Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/"
+"issues\n"
+"POT-Creation-Date: 2026-12-15 13:04+0000\n"
 "PO-Revision-Date: 2026-10-30 02:00+0300\n"
 "Last-Translator: Barış Berke Çetin <brsberkectn@gmail.com>\n"
 "Language-Team: Turkish\n"
@@ -109,163 +110,163 @@ msgstr ""
 msgid "Each answer must be different."
 msgstr ""
 
-#: src/model.rs:2034 src/ui/conversation.rs:2861 src/ui/conversation.rs:11237
-#: src/ui/image_preview.rs:1147 src/ui/info.rs:2823 src/a11y.rs:203
+#: src/model.rs:2045 src/ui/conversation.rs:2861 src/ui/conversation.rs:11237
+#: src/ui/image_preview.rs:1183 src/ui/info.rs:2823 src/a11y.rs:203
 #: src/ui/gb.rs:6446 src/ui/gb.rs:7751
 msgid "Photo"
 msgstr "Fotoğraf"
 
-#: src/model.rs:2035 src/ui/conversation.rs:11239 src/ui/conversation.rs:13240
-#: src/ui/image_preview.rs:1145 src/ui/info.rs:2821 src/a11y.rs:221
+#: src/model.rs:2046 src/ui/conversation.rs:11239 src/ui/conversation.rs:13240
+#: src/ui/image_preview.rs:1181 src/ui/info.rs:2821 src/a11y.rs:221
 #: src/ui/gb.rs:6447 src/ui/gb.rs:7752
 msgid "Video"
 msgstr "Video"
 
-#: src/model.rs:2036 src/ui/picker.rs:150 src/a11y.rs:217
+#: src/model.rs:2047 src/ui/picker.rs:150 src/a11y.rs:217
 msgid "GIF"
 msgstr "GIF"
 
-#: src/model.rs:2037 src/a11y.rs:219
+#: src/model.rs:2048 src/a11y.rs:219
 msgid "Video message"
 msgstr "Görüntülü mesaj"
 
-#: src/model.rs:2038 src/app.rs:15565 src/a11y.rs:234
+#: src/model.rs:2049 src/app.rs:15565 src/a11y.rs:234
 msgid "Voice message"
 msgstr "Sesli mesaj"
 
-#: src/model.rs:2039 src/ui/conversation.rs:14684 src/ui/settings.rs:1462
+#: src/model.rs:2050 src/ui/conversation.rs:14684 src/ui/settings.rs:1462
 #: src/backend/worker.rs:11153 src/backend/worker.rs:11393 src/a11y.rs:235
 #: src/ui/gb.rs:7753
 msgid "Audio"
 msgstr "Ses"
 
-#: src/model.rs:2040 src/a11y.rs:240 src/ui/gb.rs:7755
+#: src/model.rs:2051 src/a11y.rs:240 src/ui/gb.rs:7755
 msgid "Document"
 msgstr "Belge"
 
-#: src/model.rs:2041 src/a11y.rs:245 src/ui/gb.rs:7754
+#: src/model.rs:2052 src/a11y.rs:245 src/ui/gb.rs:7754
 msgid "Sticker"
 msgstr "Çıkartma"
 
-#: src/model.rs:2042 src/ui/dialogs.rs:1782 src/a11y.rs:247
+#: src/model.rs:2053 src/ui/dialogs.rs:1782 src/a11y.rs:247
 msgid "Sticker pack"
 msgstr "Çıkartma paketi"
 
-#: src/model.rs:2043 src/ui/call.rs:1555
+#: src/model.rs:2054 src/ui/call.rs:1555
 msgid "Invited"
 msgstr "Davet edildi"
 
-#: src/model.rs:2044 src/ui/conversation.rs:10419 src/a11y.rs:252
+#: src/model.rs:2055 src/ui/conversation.rs:10419 src/a11y.rs:252
 msgid "Location"
 msgstr "Konum"
 
-#: src/model.rs:2045 src/ui/conversation.rs:10466 src/ui/conversation.rs:10711
+#: src/model.rs:2056 src/ui/conversation.rs:10466 src/ui/conversation.rs:10711
 #: src/a11y.rs:256 src/a11y.rs:293
 msgid "Live location"
 msgstr "Canlı konum"
 
-#: src/model.rs:2046 src/ui/conversation.rs:10464 src/a11y.rs:280
+#: src/model.rs:2057 src/ui/conversation.rs:10464 src/a11y.rs:280
 msgid "Live location ended"
 msgstr "Canlı konum sona erdi"
 
-#: src/model.rs:2047 src/a11y.rs:263
+#: src/model.rs:2058 src/a11y.rs:263
 msgid "Contact"
 msgstr "Kişi"
 
-#: src/model.rs:2048
+#: src/model.rs:2059
 msgid "Poll"
 msgstr "Anket"
 
-#: src/model.rs:2049 src/ui/conversation.rs:9607 src/ui/conversation.rs:10688
+#: src/model.rs:2060 src/ui/conversation.rs:9607 src/ui/conversation.rs:10688
 #: src/a11y.rs:285 src/a11y.rs:750
 msgid "This message was deleted"
 msgstr "Bu mesaj silindi"
 
-#: src/model.rs:2050 src/model.rs:5747 src/model.rs:5759
+#: src/model.rs:2061 src/model.rs:5758 src/model.rs:5770
 msgid "Unsupported message"
 msgstr "Desteklenmeyen mesaj"
 
-#: src/model.rs:2051 src/a11y.rs:201 src/a11y.rs:297
+#: src/model.rs:2062 src/a11y.rs:201 src/a11y.rs:297
 msgid "View once photo"
 msgstr "Tek seferlik fotoğraf"
 
-#: src/model.rs:2052 src/a11y.rs:215 src/a11y.rs:298
+#: src/model.rs:2063 src/a11y.rs:215 src/a11y.rs:298
 msgid "View once video"
 msgstr "Tek seferlik video"
 
-#: src/model.rs:2053 src/a11y.rs:232 src/a11y.rs:299
+#: src/model.rs:2064 src/a11y.rs:232 src/a11y.rs:299
 msgid "View once voice message"
 msgstr "Tek seferlik sesli mesaj"
 
-#: src/model.rs:2054 src/a11y.rs:233 src/a11y.rs:300
+#: src/model.rs:2065 src/a11y.rs:233 src/a11y.rs:300
 msgid "View once audio"
 msgstr "Tek seferlik ses"
 
-#: src/model.rs:2055 src/a11y.rs:305
+#: src/model.rs:2066 src/a11y.rs:305
 msgid "View once message"
 msgstr "Tek seferlik mesaj"
 
-#: src/model.rs:2056 src/a11y.rs:306
+#: src/model.rs:2067 src/a11y.rs:306
 msgid "Message on your phone"
 msgstr "Telefonunuzdaki mesaj"
 
-#: src/model.rs:2057 src/ui/calls.rs:100
+#: src/model.rs:2068 src/ui/calls.rs:100
 msgid "Missed voice call"
 msgstr "Cevapsız sesli arama"
 
-#: src/model.rs:2058 src/ui/calls.rs:101
+#: src/model.rs:2069 src/ui/calls.rs:101
 msgid "Missed video call"
 msgstr "Cevapsız görüntülü arama"
 
-#: src/model.rs:2059 src/ui/conversation.rs:727 src/ui/conversation.rs:1007
+#: src/model.rs:2070 src/ui/conversation.rs:727 src/ui/conversation.rs:1007
 #: src/ui/conversation.rs:6184 src/ui/calls.rs:104 src/ui/calls.rs:390
 msgid "Voice call"
 msgstr "Sesli arama"
 
-#: src/model.rs:2060 src/ui/conversation.rs:728 src/ui/conversation.rs:1035
+#: src/model.rs:2071 src/ui/conversation.rs:728 src/ui/conversation.rs:1035
 #: src/ui/conversation.rs:6201 src/ui/calls.rs:105 src/ui/calls.rs:388
 msgid "Video call"
 msgstr "Görüntülü arama"
 
-#: src/model.rs:2070 src/util.rs:393 src/ui/info.rs:736 src/a11y.rs:283
+#: src/model.rs:2081 src/util.rs:393 src/ui/info.rs:736 src/a11y.rs:283
 msgid "Disappearing messages"
 msgstr "Süreli mesajlar"
 
-#: src/model.rs:2078
+#: src/model.rs:2089
 msgctxt "unsupported message"
 msgid "group invite"
 msgstr ""
 
-#: src/model.rs:2079
+#: src/model.rs:2090
 msgctxt "unsupported message"
 msgid "event"
 msgstr ""
 
-#: src/model.rs:2080
+#: src/model.rs:2091
 msgctxt "unsupported message"
 msgid "product"
 msgstr ""
 
-#: src/model.rs:2081
+#: src/model.rs:2092
 msgctxt "unsupported message"
 msgid "payment"
 msgstr ""
 
-#: src/model.rs:2082
+#: src/model.rs:2093
 msgctxt "unsupported message"
 msgid "call"
 msgstr ""
 
-#: src/model.rs:2083
+#: src/model.rs:2094
 msgctxt "unsupported message"
 msgid "message"
 msgstr ""
 
-#: src/model.rs:2086
+#: src/model.rs:2097
 msgid "Waiting for this message. Open WhatsApp on your phone"
 msgstr ""
 
-#: src/model.rs:2088
+#: src/model.rs:2099
 msgid "edited message"
 msgstr ""
 
@@ -706,7 +707,8 @@ msgstr ""
 #: src/ui/conversation.rs:7385 src/ui/conversation.rs:8140 src/ui/call.rs:1331
 #: src/app/calls.rs:148 src/app.rs:3710 src/app.rs:3725 src/app.rs:3770
 #: src/app.rs:3789 src/app.rs:3931 src/app.rs:4053 src/app.rs:9817
-#: src/app.rs:33613 src/ui/accounts.rs:36
+#: src/app.rs:33617 src/ui/image_preview.rs:288 src/ui/image_preview.rs:299
+#: src/ui/accounts.rs:36
 msgid "You"
 msgstr "Siz"
 
@@ -1272,18 +1274,18 @@ msgstr ""
 msgid "Load older messages from phone"
 msgstr ""
 
-#: src/ui/conversation.rs:5592 src/ui/image_preview.rs:459
+#: src/ui/conversation.rs:5592 src/ui/image_preview.rs:495
 msgid "React"
 msgstr "Tepki ver"
 
 #: src/ui/conversation.rs:5619 src/ui/conversation.rs:8411
-#: src/ui/conversation.rs:8776 src/ui/image_preview.rs:446
+#: src/ui/conversation.rs:8776 src/ui/image_preview.rs:482
 msgid "Reply"
 msgstr "Yanıtla"
 
 #: src/ui/conversation.rs:5643 src/ui/conversation.rs:8417
 #: src/ui/conversation.rs:8871 src/ui/dialogs.rs:1272 src/ui/dialogs.rs:1301
-#: src/ui/image_preview.rs:480 src/ui/browser.rs:115
+#: src/ui/image_preview.rs:516 src/ui/browser.rs:115
 msgid "Forward"
 msgstr "İlet"
 
@@ -1453,13 +1455,13 @@ msgid "More actions"
 msgstr ""
 
 #: src/ui/conversation.rs:8441 src/ui/conversation.rs:8834
-#: src/ui/image_preview.rs:336 src/ui/image_preview.rs:711
+#: src/ui/image_preview.rs:372 src/ui/image_preview.rs:747
 msgid "Copy image"
 msgstr "Görseli kopyala"
 
 #: src/ui/conversation.rs:8442 src/ui/conversation.rs:9024
-#: src/ui/image_preview.rs:431 src/ui/image_preview.rs:505
-#: src/ui/image_preview.rs:712
+#: src/ui/image_preview.rs:467 src/ui/image_preview.rs:541
+#: src/ui/image_preview.rs:748
 msgid "Save as…"
 msgstr "Farklı kaydet…"
 
@@ -1474,8 +1476,8 @@ msgstr "İndiriliyor…"
 
 #: src/ui/conversation.rs:8445 src/ui/conversation.rs:9041
 #: src/ui/conversation.rs:11249 src/ui/conversation.rs:14502
-#: src/ui/image_preview.rs:521 src/ui/image_preview.rs:900
-#: src/ui/image_preview.rs:908 src/ui/image_preview.rs:990 src/ui/files.rs:479
+#: src/ui/image_preview.rs:557 src/ui/image_preview.rs:936
+#: src/ui/image_preview.rs:944 src/ui/image_preview.rs:1026 src/ui/files.rs:479
 msgid "Download"
 msgstr "İndir"
 
@@ -1508,7 +1510,7 @@ msgstr ""
 msgid "Remind me"
 msgstr ""
 
-#: src/ui/conversation.rs:9153 src/ui/image_preview.rs:826
+#: src/ui/conversation.rs:9153 src/ui/image_preview.rs:862
 #: src/ui/browser.rs:175 src/ui/browser.rs:341 src/ui/browser.rs:478
 msgid "Open externally"
 msgstr "Harici olarak aç"
@@ -1830,7 +1832,7 @@ msgstr "Pencereyi kapla"
 msgid "Volume: {pct}%"
 msgstr ""
 
-#: src/ui/conversation.rs:14180 src/ui/image_preview.rs:569
+#: src/ui/conversation.rs:14180 src/ui/image_preview.rs:605
 msgid "View-once"
 msgstr "Bir kez görüntüle"
 
@@ -1957,8 +1959,8 @@ msgid ""
 "Enter your local WhatZap Desktop code. Leaving the Locked tab or closing the "
 "window locks it again."
 msgstr ""
-"Yerel WhatZap Desktop kodunuzu girin. Kilitli sekmesinden çıkmak veya pencereyi "
-"kapatmak sekmenin yeniden kilitlenmesini sağlar."
+"Yerel WhatZap Desktop kodunuzu girin. Kilitli sekmesinden çıkmak veya "
+"pencereyi kapatmak sekmenin yeniden kilitlenmesini sağlar."
 
 #: src/ui/dialogs.rs:432
 msgid ""
@@ -2058,8 +2060,8 @@ msgid ""
 msgstr ""
 "Bu işlem sohbeti Kilitli sekmesine taşır; normal sohbet listesinden, "
 "aramadan, okunmamış rozetlerinden ve bildirimlerden gizler. Kilit durumu "
-"telefonunuzla da eşitlenir. Okumak için ayrı bir yerel WhatZap Desktop koduyla "
-"Kilitli sekmesini açın."
+"telefonunuzla da eşitlenir. Okumak için ayrı bir yerel WhatZap Desktop "
+"koduyla Kilitli sekmesini açın."
 
 #: src/ui/dialogs.rs:733 src/ui/dialogs.rs:870 src/ui/new_group.rs:164
 msgid "Search contacts"
@@ -2330,7 +2332,9 @@ msgstr "Paket: {name}"
 #: src/ui/dialogs.rs:2026
 msgid ""
 "Saved to WhatZap Desktop Favorites with audio (not synced silently to phone)."
-msgstr "Sesli olarak WhatZap Desktop favorilerine kaydedildi (telefona sessiz kopya gönderilmedi)."
+msgstr ""
+"Sesli olarak WhatZap Desktop favorilerine kaydedildi (telefona sessiz kopya "
+"gönderilmedi)."
 
 #: src/ui/dialogs.rs:2029
 msgid "Saved to your Favorites and synced with WhatsApp."
@@ -2884,7 +2888,7 @@ msgstr ""
 msgid "Wallpaper"
 msgstr "Sohbet duvar kâğıdı"
 
-#: src/ui/settings.rs:696 src/app.rs:4485 src/ui/image_preview.rs:270
+#: src/ui/settings.rs:696 src/app.rs:4485 src/ui/image_preview.rs:277
 msgid "Image"
 msgstr "Görsel"
 
@@ -2917,8 +2921,8 @@ msgid ""
 "Draw WhatZap Desktop's own title bar and window buttons instead of the "
 "desktop's."
 msgstr ""
-"Masaüstünün yerine WhatZap Desktop'in kendi başlık çubuğunu ve pencere düğmelerini "
-"çiz."
+"Masaüstünün yerine WhatZap Desktop'in kendi başlık çubuğunu ve pencere "
+"düğmelerini çiz."
 
 #: src/ui/settings.rs:762
 msgid "Enter sends"
@@ -3136,7 +3140,8 @@ msgstr "Güncellemeleri denetle"
 #: src/ui/settings.rs:1294
 msgid "Asks GitHub once a day, sending only the WhatZap Desktop version."
 msgstr ""
-"Günde bir kez yalnızca WhatZap Desktop sürümünü göndererek GitHub'ı kontrol eder."
+"Günde bir kez yalnızca WhatZap Desktop sürümünü göndererek GitHub'ı kontrol "
+"eder."
 
 #: src/ui/settings.rs:1299
 msgid "Download updates automatically"
@@ -3958,15 +3963,15 @@ msgstr "WhatsApp'a bağlı değil"
 msgid "Enter a valid international phone number"
 msgstr "Geçerli bir uluslararası telefon numarası girin"
 
-#: src/app.rs:1542 src/app.rs:2802 src/app.rs:25061
+#: src/app.rs:1542 src/app.rs:2802 src/app.rs:25065
 msgid "Show or hide WhatZap Desktop"
 msgstr ""
 
-#: src/app.rs:1543 src/app.rs:2804 src/app.rs:25065
+#: src/app.rs:1543 src/app.rs:2804 src/app.rs:25069
 msgid "Lock WhatZap Desktop"
 msgstr ""
 
-#: src/app.rs:1545 src/app.rs:2805 src/app.rs:25071 src/ui/keys.rs:1422
+#: src/app.rs:1545 src/app.rs:2805 src/app.rs:25075 src/ui/keys.rs:1422
 msgid "Quit"
 msgstr ""
 
@@ -4167,7 +4172,8 @@ msgstr ""
 msgid ""
 "WhatZap Desktop can't join group calls yet: open the link on your phone."
 msgstr ""
-"WhatZap Desktop henüz grup aramalarına katılamıyor: bağlantıyı telefonunuzda açın."
+"WhatZap Desktop henüz grup aramalarına katılamıyor: bağlantıyı telefonunuzda "
+"açın."
 
 #: src/app.rs:6834
 #, fuzzy
@@ -4538,7 +4544,9 @@ msgstr ""
 #: src/app.rs:13585 src/ui/labels.rs:258
 #, rust-format
 msgid "You have {limit} labels, the most WhatZap Desktop keeps."
-msgstr "WhatZap Desktop'in tutabileceği maksimum sınır olan {limit} etikete ulaştınız."
+msgstr ""
+"WhatZap Desktop'in tutabileceği maksimum sınır olan {limit} etikete "
+"ulaştınız."
 
 #: src/app.rs:13764
 msgid "No chat open"
@@ -5133,51 +5141,51 @@ msgstr ""
 msgid "Blur size"
 msgstr ""
 
-#: src/ui/image_preview.rs:315
+#: src/ui/image_preview.rs:351
 msgid "Close preview (Esc)"
 msgstr "Önizlemeyi kapat (Esc)"
 
-#: src/ui/image_preview.rs:328 src/ui/image_preview.rs:713
+#: src/ui/image_preview.rs:364 src/ui/image_preview.rs:749
 msgid "Open in another app"
 msgstr "Başka bir uygulamada aç"
 
-#: src/ui/image_preview.rs:370
+#: src/ui/image_preview.rs:406
 msgid "Zoom in"
 msgstr "Yakınlaştır"
 
-#: src/ui/image_preview.rs:380
+#: src/ui/image_preview.rs:416
 msgid "Fit"
 msgstr "Sığdır"
 
-#: src/ui/image_preview.rs:381
+#: src/ui/image_preview.rs:417
 msgid "Show at original size"
 msgstr "Özgün boyutta göster"
 
-#: src/ui/image_preview.rs:387
+#: src/ui/image_preview.rs:423
 msgid "Fit to the window (0)"
 msgstr "Pencereye sığdır (0)"
 
-#: src/ui/image_preview.rs:403
+#: src/ui/image_preview.rs:439
 msgid "Zoom out"
 msgstr "Uzaklaştır"
 
-#: src/ui/image_preview.rs:542
+#: src/ui/image_preview.rs:578
 msgid "Show in the chat"
 msgstr "Sohbette göster"
 
-#: src/ui/image_preview.rs:614
+#: src/ui/image_preview.rs:650
 msgid "Show the photo"
 msgstr "Fotoğrafı göster"
 
-#: src/ui/image_preview.rs:618
+#: src/ui/image_preview.rs:654
 msgid "Play motion photo"
 msgstr "Hareketli fotoğrafı oynat"
 
-#: src/ui/image_preview.rs:823
+#: src/ui/image_preview.rs:859
 msgid "This image could not be displayed in WhatZap Desktop."
 msgstr "Bu görüntü WhatZap Desktop'te gösterilemedi."
 
-#: src/ui/image_preview.rs:988
+#: src/ui/image_preview.rs:1024
 msgid "Play or pause the video"
 msgstr "Videoyu oynat veya duraklat"
 
@@ -7492,7 +7500,9 @@ msgstr "Güncelleme kuruluma hazır"
 msgid ""
 "WhatZap Desktop will restart briefly to apply the new version and reconnect "
 "automatically."
-msgstr "WhatZap Desktop yeni sürümü uygulamak için kısa süreliğine yeniden başlatılacak ve otomatik yeniden bağlanacaktır."
+msgstr ""
+"WhatZap Desktop yeni sürümü uygulamak için kısa süreliğine yeniden "
+"başlatılacak ve otomatik yeniden bağlanacaktır."
 
 #: src/ui/update.rs:215
 msgid "Installing update and restarting..."
@@ -7757,7 +7767,8 @@ msgstr "Son görülmeyi dondur"
 msgid ""
 "Prevents WhatZap Desktop from announcing online presence while the app is "
 "open."
-msgstr "Uygulama açıkken WhatZap Desktop'ın çevrimiçi durum bildirmesini engeller."
+msgstr ""
+"Uygulama açıkken WhatZap Desktop'ın çevrimiçi durum bildirmesini engeller."
 
 #: src/ui/gb.rs:103
 msgid "Hide 2nd tick (1 tick)"
@@ -7768,7 +7779,10 @@ msgid ""
 "WhatZap Desktop sends only passive receipts (inactive) and blocks all local "
 "leaks (typing, read, played audio, status, and call receipts). Your linked "
 "primary phone still confirms delivery while online."
-msgstr "WhatZap Desktop yalnızca pasif alındılar (inactive) gönderir ve yerel sızıntıları (yazma, okuma, ses, durum, arama) engeller. Bağlı ana telefon çevrimiçiyken teslimi onaylamaya devam eder."
+msgstr ""
+"WhatZap Desktop yalnızca pasif alındılar (inactive) gönderir ve yerel "
+"sızıntıları (yazma, okuma, ses, durum, arama) engeller. Bağlı ana telefon "
+"çevrimiçiyken teslimi onaylamaya devam eder."
 
 #: src/ui/gb.rs:117
 msgid "Read receipts only after replying"
@@ -7868,7 +7882,8 @@ msgstr "Durumları anonim görüntüle"
 msgid ""
 "Does not send a view receipt when opening statuses in WhatZap Desktop's "
 "viewer."
-msgstr "WhatZap Desktop görüntüleyicide durumları açarken görüldü bilgisi göndermez."
+msgstr ""
+"WhatZap Desktop görüntüleyicide durumları açarken görüldü bilgisi göndermez."
 
 #: src/ui/gb.rs:264
 msgid "Screen privacy mode"
@@ -8179,7 +8194,9 @@ msgstr ""
 msgid ""
 "Sent automatically at the scheduled time while WhatZap Desktop is open (also "
 "available in the chat menu)."
-msgstr "WhatZap Desktop açıkken belirlenen saatte otomatik gönderilir (sohbet menüsünde de bulunur)."
+msgstr ""
+"WhatZap Desktop açıkken belirlenen saatte otomatik gönderilir (sohbet "
+"menüsünde de bulunur)."
 
 #: src/ui/gb.rs:914
 msgid "No scheduled messages."
@@ -10744,36 +10761,3 @@ msgstr ""
 #, rust-format
 msgid "{count} parts · {s}s"
 msgstr ""
-
-#, rust-format
-#~ msgid ""
-#~ "{caller} is calling {group}. ZapFast can't join group calls yet: answer "
-#~ "on your phone."
-#~ msgstr ""
-#~ "{caller}, {group} grubunu arıyor. ZapFast henüz grup aramalarına "
-#~ "katılamıyor: telefonunuzdan yanıtlayın."
-
-#, rust-format
-#~ msgid ""
-#~ "{caller} is calling you and others. ZapFast can't join group calls yet: "
-#~ "answer on your phone."
-#~ msgstr ""
-#~ "{caller} sizi ve başkalarını arıyor. ZapFast henüz grup aramalarına "
-#~ "katılamıyor: telefonunuzdan yanıtlayın."
-
-#, rust-format
-#~ msgid "Built with love by {name}"
-#~ msgstr "{name} tarafından sevgiyle geliştirildi"
-
-#, rust-format
-#~ msgid "You have {limit} labels, the most ZapFast keeps."
-#~ msgstr ""
-#~ "ZapFast'in tutabileceği maksimum sınır olan {limit} etikete ulaştınız."
-
-#, rust-format
-#~ msgid "ZapFast {version} is available"
-#~ msgstr "ZapFast {version} sürümü mevcut"
-
-#, rust-format
-#~ msgid "Open the chat with {name}"
-#~ msgstr "{name} ile sohbeti aç"

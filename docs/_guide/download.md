@@ -1,6 +1,6 @@
 ---
 title: Download
-description: Get ZapFast for Linux, macOS, or Windows, with install instructions for each.
+description: Get WhatZap Desktop for Linux, macOS, or Windows, with install instructions for each.
 nav_order: 1
 seo:
   title: Download for Linux, macOS, and Windows
@@ -11,9 +11,9 @@ seo:
 {% assign app = site.release_app_name %}
 {% assign base = "https://github.com/crmne/zapfast/releases/download/v" | append: v %}
 
-ZapFast was previously called FastsApp. Version 0.13.0 introduces the new
+WhatZap Desktop was previously called FastsApp. Version 0.13.0 introduces the new
 package and executable names. Your existing session and local data move
-automatically when you first start ZapFast; quit FastsApp before upgrading.
+automatically when you first start WhatZap Desktop; quit FastsApp before upgrading.
 
 The current version is **v{{ v }}**. SHA-256 checksums are in
 [checksums.txt]({{ base }}/checksums.txt). Older versions are on the
@@ -41,7 +41,7 @@ NixOS configurations can add the repository as a flake input and include
 `environment.systemPackages`.
 
 With [Home Manager](https://github.com/nix-community/home-manager), the
-flake's module installs ZapFast and declares its settings:
+flake's module installs WhatZap Desktop and declares its settings:
 
 ```nix
 imports = [ inputs.zapfast.homeManagerModules.default ];
@@ -61,7 +61,7 @@ every activation, so the window size, recent emoji, and lock verifiers the app
 keeps there are left alone. A declared key that is changed in the app is reset
 on the next activation. Per-account preferences such as read receipts and
 notifications live in each account's own file and cannot be declared here.
-Restart ZapFast after activating: it reads the file at
+Restart WhatZap Desktop after activating: it reads the file at
 start, and its next save writes back the values it already had.
 
 Values in `settings` are copied to the Nix store, which every user on the
@@ -162,7 +162,7 @@ The app is signed with Developer ID and notarized by Apple. The DMG includes
 a validated notarization ticket.
 
 When upgrading from FastsApp, remove the old FastsApp application bundle
-after installing ZapFast.
+after installing WhatZap Desktop.
 
 ## Windows
 

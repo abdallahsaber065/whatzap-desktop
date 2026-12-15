@@ -1,18 +1,18 @@
 [Desktop Entry]
 Type=Application
-Name=ZapFast Plus
+Name=WhatZap Desktop
 GenericName=WhatsApp Client
-Comment=Personal ZapFast fork with GB-inspired privacy and productivity features
+Comment=Native WhatsApp desktop client with privacy and productivity tools
 Exec=zapfast %U
 Icon=zapfast
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
-Keywords=whatsapp;chat;messaging;zapfast;plus;
+Keywords=whatsapp;chat;messaging;
 StartupWMClass=zapfast
 MimeType=x-scheme-handler/whatsapp;x-scheme-handler/wa;
 SingleMainWindow=true
 Actions=quit;
 
 [Desktop Action quit]
-Name=Quit ZapFast Plus
+Name=Quit WhatZap Desktop
 Exec=zapfast quit

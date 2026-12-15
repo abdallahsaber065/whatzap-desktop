@@ -49,11 +49,11 @@ The interface is available in **17 languages** (`en`, `ar`, `de`, `es`, `fr`,
 | **Media in the chat** | Play voice messages, videos, round video messages, GIFs, and animated stickers in place, with automatic background/tray downloads respecting your rules. |
 | **Files & built-in PDF viewer** | Browse shared files across chats in a dedicated 2-pane **Files** overview and read PDFs natively via pure-Rust `hayro` (zoom, thumbnails, TOC, `Ctrl+F` search & highlights, text selection, copy, print, password unlock), plus quick text/code and ZIP previews. |
 | **Status** | Browse and view Status updates in a seamless 2-pane layout in place of the chat list, with quick reactions, direct replies, downloads, and HD publishing. |
-| **Your history** | Keep your chats in an encrypted SQLCipher archive on this computer, fetch older messages from your phone as you scroll, create local encrypted backups, and export chat history as text or ZIP. |
+| **Your history** | Keep your chats in an encrypted SQLCipher archive on this computer, load older messages from your phone on request, create password-protected encrypted backups and transfers, and export chat history as text or ZIP. |
 | **Several numbers** | Link more than one WhatsApp number and switch between them in one window. |
 | **Desktop controls** | Navigate with the official-style rail, 2-pane tabbed Settings, docked or full-width Contact/Group Info, keyboard shortcuts, and system tray notifications. |
 | **Themes** | Default official-style Modern Dark theme plus Classic Dark, Light, System, AMOLED Crimson, Messages, and custom JSON palettes. |
-| **Privacy & optional tools** | App Lock & Locked Chats (Password, PIN, Pattern), optional privacy controls (Ghost mode, per-chat overrides, call blocker, anti-delete, view-once preservation), scheduled messages, inline translation, and audio/video Sticker Maker. |
+| **Privacy & optional tools** | App Lock & Locked Chats (Password, PIN, Pattern), optional privacy controls (Ghost mode, per-chat overrides, call blocker, anti-delete, view-once preservation), hidden status updates, scheduled messages, inline translation, and audio/video Sticker Maker. Downloaded files are marked as internet downloads (Mark of the Web on Windows, quarantine on macOS). |
 | **Signed updates** | Check for updates manually or automatically from **Settings → Help & about**, track downloads in-app or in the background, and verify releases via Ed25519 signatures. |
 
 ## Install
@@ -75,7 +75,7 @@ cargo run --features demo -- --demo
 2. On your phone, open WhatsApp, then **Settings**, **Linked devices**,
    **Link a device**, and scan the code — or click **Link with phone number**
    and enter the eight-character code on your phone.
-3. Your recent chats arrive from the phone. Older messages follow as you scroll up.
+3. Your recent chats arrive from the phone. Load older messages from your phone when needed with **Load older messages from phone**, or turn on **Fetch older history** for background fetching.
 
 The link survives restarts, and your phone does not need to stay online to read
 what has already been stored locally.
@@ -87,6 +87,7 @@ Every outbound connection maps directly to a user-facing feature (no telemetry o
 - **WhatsApp servers** (`whatsapp-rust`): messaging, calls, media, and status sync.
 - **GitHub Releases** (`github.com/abdallahsaber065/whatzap-desktop`): update checks and Ed25519-signed downloads.
 - **Optional on-demand services**: FFmpeg download (only if missing and confirmed, SHA-256 verified), Google Translate (only when clicking *Translate*), GIPHY (GIF search), jsDelivr CDN (optional emoji packs), and Signal CDN (`signal.art` sticker pack imports).
+- **Proxy and TLS**: HTTP(S) traffic honors the proxy configured in Settings or `ALL_PROXY`/`HTTPS_PROXY`; extra CA certificates can be trusted with `ZAPFAST_CA_BUNDLE`. Calls are announced when they bypass the proxy.
 
 ## Credits
 

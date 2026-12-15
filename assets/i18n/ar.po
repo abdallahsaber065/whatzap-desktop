@@ -4,8 +4,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: WhatZap Desktop\n"
-"Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/issues\n"
-"POT-Creation-Date: 2026-12-15 12:48+0000\n"
+"Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/"
+"issues\n"
+"POT-Creation-Date: 2026-12-15 13:04+0000\n"
 "PO-Revision-Date: 2026-12-15 12:00+0000\n"
 "Last-Translator: WhatZap Desktop contributors\n"
 "Language-Team: Arabic\n"
@@ -13,7 +14,8 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5;\n"
+"Plural-Forms: nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 "
+"&& n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5;\n"
 
 #. Translators: one word, no spaces. The word after @ that mentions everyone.
 #: src/mentions.rs:95
@@ -108,163 +110,163 @@ msgstr "أضف من 2 إلى 12 إجابة، طول كل منها من 1 إلى 
 msgid "Each answer must be different."
 msgstr "يجب أن يكون كل جواب مختلفًا."
 
-#: src/model.rs:2034 src/ui/conversation.rs:2861 src/ui/conversation.rs:11237
-#: src/ui/image_preview.rs:1147 src/ui/info.rs:2823 src/a11y.rs:203
+#: src/model.rs:2045 src/ui/conversation.rs:2861 src/ui/conversation.rs:11237
+#: src/ui/image_preview.rs:1183 src/ui/info.rs:2823 src/a11y.rs:203
 #: src/ui/gb.rs:6446 src/ui/gb.rs:7751
 msgid "Photo"
 msgstr "صورة"
 
-#: src/model.rs:2035 src/ui/conversation.rs:11239 src/ui/conversation.rs:13240
-#: src/ui/image_preview.rs:1145 src/ui/info.rs:2821 src/a11y.rs:221
+#: src/model.rs:2046 src/ui/conversation.rs:11239 src/ui/conversation.rs:13240
+#: src/ui/image_preview.rs:1181 src/ui/info.rs:2821 src/a11y.rs:221
 #: src/ui/gb.rs:6447 src/ui/gb.rs:7752
 msgid "Video"
 msgstr "فيديو"
 
-#: src/model.rs:2036 src/ui/picker.rs:150 src/a11y.rs:217
+#: src/model.rs:2047 src/ui/picker.rs:150 src/a11y.rs:217
 msgid "GIF"
 msgstr "GIF"
 
-#: src/model.rs:2037 src/a11y.rs:219
+#: src/model.rs:2048 src/a11y.rs:219
 msgid "Video message"
 msgstr "رسالة فيديو"
 
-#: src/model.rs:2038 src/app.rs:15565 src/a11y.rs:234
+#: src/model.rs:2049 src/app.rs:15565 src/a11y.rs:234
 msgid "Voice message"
 msgstr "رسالة صوتية"
 
-#: src/model.rs:2039 src/ui/conversation.rs:14684 src/ui/settings.rs:1462
+#: src/model.rs:2050 src/ui/conversation.rs:14684 src/ui/settings.rs:1462
 #: src/backend/worker.rs:11153 src/backend/worker.rs:11393 src/a11y.rs:235
 #: src/ui/gb.rs:7753
 msgid "Audio"
 msgstr "صوت"
 
-#: src/model.rs:2040 src/a11y.rs:240 src/ui/gb.rs:7755
+#: src/model.rs:2051 src/a11y.rs:240 src/ui/gb.rs:7755
 msgid "Document"
 msgstr "مستند"
 
-#: src/model.rs:2041 src/a11y.rs:245 src/ui/gb.rs:7754
+#: src/model.rs:2052 src/a11y.rs:245 src/ui/gb.rs:7754
 msgid "Sticker"
 msgstr "ملصق"
 
-#: src/model.rs:2042 src/ui/dialogs.rs:1782 src/a11y.rs:247
+#: src/model.rs:2053 src/ui/dialogs.rs:1782 src/a11y.rs:247
 msgid "Sticker pack"
 msgstr "حزمة ملصقات"
 
-#: src/model.rs:2043 src/ui/call.rs:1555
+#: src/model.rs:2054 src/ui/call.rs:1555
 msgid "Invited"
 msgstr "مدعو"
 
-#: src/model.rs:2044 src/ui/conversation.rs:10419 src/a11y.rs:252
+#: src/model.rs:2055 src/ui/conversation.rs:10419 src/a11y.rs:252
 msgid "Location"
 msgstr "الموقع"
 
-#: src/model.rs:2045 src/ui/conversation.rs:10466 src/ui/conversation.rs:10711
+#: src/model.rs:2056 src/ui/conversation.rs:10466 src/ui/conversation.rs:10711
 #: src/a11y.rs:256 src/a11y.rs:293
 msgid "Live location"
 msgstr "الموقع المباشر"
 
-#: src/model.rs:2046 src/ui/conversation.rs:10464 src/a11y.rs:280
+#: src/model.rs:2057 src/ui/conversation.rs:10464 src/a11y.rs:280
 msgid "Live location ended"
 msgstr "انتهى الموقع المباشر"
 
-#: src/model.rs:2047 src/a11y.rs:263
+#: src/model.rs:2058 src/a11y.rs:263
 msgid "Contact"
 msgstr "جهة اتصال"
 
-#: src/model.rs:2048
+#: src/model.rs:2059
 msgid "Poll"
 msgstr "استطلاع رأي"
 
-#: src/model.rs:2049 src/ui/conversation.rs:9607 src/ui/conversation.rs:10688
+#: src/model.rs:2060 src/ui/conversation.rs:9607 src/ui/conversation.rs:10688
 #: src/a11y.rs:285 src/a11y.rs:750
 msgid "This message was deleted"
 msgstr "تم حذف هذه الرسالة"
 
-#: src/model.rs:2050 src/model.rs:5747 src/model.rs:5759
+#: src/model.rs:2061 src/model.rs:5758 src/model.rs:5770
 msgid "Unsupported message"
 msgstr "رسالة غير مدعومة"
 
-#: src/model.rs:2051 src/a11y.rs:201 src/a11y.rs:297
+#: src/model.rs:2062 src/a11y.rs:201 src/a11y.rs:297
 msgid "View once photo"
 msgstr "صورة للعرض لمرة واحدة"
 
-#: src/model.rs:2052 src/a11y.rs:215 src/a11y.rs:298
+#: src/model.rs:2063 src/a11y.rs:215 src/a11y.rs:298
 msgid "View once video"
 msgstr "فيديو للعرض لمرة واحدة"
 
-#: src/model.rs:2053 src/a11y.rs:232 src/a11y.rs:299
+#: src/model.rs:2064 src/a11y.rs:232 src/a11y.rs:299
 msgid "View once voice message"
 msgstr "رسالة صوتية للعرض لمرة واحدة"
 
-#: src/model.rs:2054 src/a11y.rs:233 src/a11y.rs:300
+#: src/model.rs:2065 src/a11y.rs:233 src/a11y.rs:300
 msgid "View once audio"
 msgstr "صوت للعرض لمرة واحدة"
 
-#: src/model.rs:2055 src/a11y.rs:305
+#: src/model.rs:2066 src/a11y.rs:305
 msgid "View once message"
 msgstr "رسالة للعرض لمرة واحدة"
 
-#: src/model.rs:2056 src/a11y.rs:306
+#: src/model.rs:2067 src/a11y.rs:306
 msgid "Message on your phone"
 msgstr "رسالة على هاتفك"
 
-#: src/model.rs:2057 src/ui/calls.rs:100
+#: src/model.rs:2068 src/ui/calls.rs:100
 msgid "Missed voice call"
 msgstr "مكالمة صوتية فائتة"
 
-#: src/model.rs:2058 src/ui/calls.rs:101
+#: src/model.rs:2069 src/ui/calls.rs:101
 msgid "Missed video call"
 msgstr "مكالمة فيديو فائتة"
 
-#: src/model.rs:2059 src/ui/conversation.rs:727 src/ui/conversation.rs:1007
+#: src/model.rs:2070 src/ui/conversation.rs:727 src/ui/conversation.rs:1007
 #: src/ui/conversation.rs:6184 src/ui/calls.rs:104 src/ui/calls.rs:390
 msgid "Voice call"
 msgstr "مكالمة صوتية"
 
-#: src/model.rs:2060 src/ui/conversation.rs:728 src/ui/conversation.rs:1035
+#: src/model.rs:2071 src/ui/conversation.rs:728 src/ui/conversation.rs:1035
 #: src/ui/conversation.rs:6201 src/ui/calls.rs:105 src/ui/calls.rs:388
 msgid "Video call"
 msgstr "مكالمة فيديو"
 
-#: src/model.rs:2070 src/util.rs:393 src/ui/info.rs:736 src/a11y.rs:283
+#: src/model.rs:2081 src/util.rs:393 src/ui/info.rs:736 src/a11y.rs:283
 msgid "Disappearing messages"
 msgstr "الرسائل ذاتية الاختفاء"
 
-#: src/model.rs:2078
+#: src/model.rs:2089
 msgctxt "unsupported message"
 msgid "group invite"
 msgstr "دعوة مجموعة"
 
-#: src/model.rs:2079
+#: src/model.rs:2090
 msgctxt "unsupported message"
 msgid "event"
 msgstr "حدث"
 
-#: src/model.rs:2080
+#: src/model.rs:2091
 msgctxt "unsupported message"
 msgid "product"
 msgstr "منتج"
 
-#: src/model.rs:2081
+#: src/model.rs:2092
 msgctxt "unsupported message"
 msgid "payment"
 msgstr "دفعة"
 
-#: src/model.rs:2082
+#: src/model.rs:2093
 msgctxt "unsupported message"
 msgid "call"
 msgstr "مكالمة"
 
-#: src/model.rs:2083
+#: src/model.rs:2094
 msgctxt "unsupported message"
 msgid "message"
 msgstr "رسالة"
 
-#: src/model.rs:2086
+#: src/model.rs:2097
 msgid "Waiting for this message. Open WhatsApp on your phone"
 msgstr "بانتظار هذه الرسالة. افتح واتساب على هاتفك"
 
-#: src/model.rs:2088
+#: src/model.rs:2099
 msgid "edited message"
 msgstr "رسالة معدّلة"
 
@@ -714,7 +716,8 @@ msgstr "جهات الاتصال"
 #: src/ui/conversation.rs:7385 src/ui/conversation.rs:8140 src/ui/call.rs:1331
 #: src/app/calls.rs:148 src/app.rs:3710 src/app.rs:3725 src/app.rs:3770
 #: src/app.rs:3789 src/app.rs:3931 src/app.rs:4053 src/app.rs:9817
-#: src/app.rs:33613 src/ui/accounts.rs:36
+#: src/app.rs:33617 src/ui/image_preview.rs:288 src/ui/image_preview.rs:299
+#: src/ui/accounts.rs:36
 msgid "You"
 msgstr "أنت"
 
@@ -1284,19 +1287,19 @@ msgstr "لا توجد رسائل هنا بعد"
 msgid "Load older messages from phone"
 msgstr "تحميل رسائل أقدم من الهاتف"
 
-#: src/ui/conversation.rs:5592 src/ui/image_preview.rs:459
+#: src/ui/conversation.rs:5592 src/ui/image_preview.rs:495
 msgid "React"
 msgstr "تفاعل"
 
 # Message context menu
 #: src/ui/conversation.rs:5619 src/ui/conversation.rs:8411
-#: src/ui/conversation.rs:8776 src/ui/image_preview.rs:446
+#: src/ui/conversation.rs:8776 src/ui/image_preview.rs:482
 msgid "Reply"
 msgstr "رد"
 
 #: src/ui/conversation.rs:5643 src/ui/conversation.rs:8417
 #: src/ui/conversation.rs:8871 src/ui/dialogs.rs:1272 src/ui/dialogs.rs:1301
-#: src/ui/image_preview.rs:480 src/ui/browser.rs:115
+#: src/ui/image_preview.rs:516 src/ui/browser.rs:115
 msgid "Forward"
 msgstr "إعادة توجيه"
 
@@ -1338,7 +1341,9 @@ msgstr "لم تُرسل"
 msgid ""
 "This message could not be sent, and WhatZap Desktop will not retry it. Send "
 "it again yourself."
-msgstr "تعذر إرسال هذه الرسالة، ولن يعيد WhatZap Desktop المحاولة. أرسلها مرة أخرى بنفسك."
+msgstr ""
+"تعذر إرسال هذه الرسالة، ولن يعيد WhatZap Desktop المحاولة. أرسلها مرة أخرى "
+"بنفسك."
 
 #: src/ui/conversation.rs:7927 src/ui/conversation.rs:8446
 #: src/ui/conversation.rs:8973 src/ui/message_info.rs:17
@@ -1465,13 +1470,13 @@ msgid "More actions"
 msgstr "المزيد من الخيارات"
 
 #: src/ui/conversation.rs:8441 src/ui/conversation.rs:8834
-#: src/ui/image_preview.rs:336 src/ui/image_preview.rs:711
+#: src/ui/image_preview.rs:372 src/ui/image_preview.rs:747
 msgid "Copy image"
 msgstr "نسخ الصورة"
 
 #: src/ui/conversation.rs:8442 src/ui/conversation.rs:9024
-#: src/ui/image_preview.rs:431 src/ui/image_preview.rs:505
-#: src/ui/image_preview.rs:712
+#: src/ui/image_preview.rs:467 src/ui/image_preview.rs:541
+#: src/ui/image_preview.rs:748
 msgid "Save as…"
 msgstr "حفظ باسم…"
 
@@ -1486,8 +1491,8 @@ msgstr "جارٍ التنزيل…"
 
 #: src/ui/conversation.rs:8445 src/ui/conversation.rs:9041
 #: src/ui/conversation.rs:11249 src/ui/conversation.rs:14502
-#: src/ui/image_preview.rs:521 src/ui/image_preview.rs:900
-#: src/ui/image_preview.rs:908 src/ui/image_preview.rs:990 src/ui/files.rs:479
+#: src/ui/image_preview.rs:557 src/ui/image_preview.rs:936
+#: src/ui/image_preview.rs:944 src/ui/image_preview.rs:1026 src/ui/files.rs:479
 msgid "Download"
 msgstr "تنزيل"
 
@@ -1520,7 +1525,7 @@ msgstr "{option}، غير متوفر: {reason}"
 msgid "Remind me"
 msgstr "ذكّرني"
 
-#: src/ui/conversation.rs:9153 src/ui/image_preview.rs:826
+#: src/ui/conversation.rs:9153 src/ui/image_preview.rs:862
 #: src/ui/browser.rs:175 src/ui/browser.rs:341 src/ui/browser.rs:478
 msgid "Open externally"
 msgstr "فتح بتطبيق خارجي"
@@ -1842,7 +1847,7 @@ msgstr "ملء النافذة"
 msgid "Volume: {pct}%"
 msgstr "مستوى الصوت: {pct}%"
 
-#: src/ui/conversation.rs:14180 src/ui/image_preview.rs:569
+#: src/ui/conversation.rs:14180 src/ui/image_preview.rs:605
 msgid "View-once"
 msgstr "العرض لمرة واحدة"
 
@@ -1966,7 +1971,9 @@ msgid ""
 "Choose a local lock method to open the Locked tab. It is separate from your "
 "phone's code. This hides chats in WhatZap Desktop, it does not add another "
 "encryption layer."
-msgstr "اختر طريقة قفل محلية لفتح تبويب الدردشات المقفلة. وهي منفصلة عن قفل هاتفك وتخفي الدردشات محليًا دون إضافة طبقة تشفير أخرى."
+msgstr ""
+"اختر طريقة قفل محلية لفتح تبويب الدردشات المقفلة. وهي منفصلة عن قفل هاتفك "
+"وتخفي الدردشات محليًا دون إضافة طبقة تشفير أخرى."
 
 #: src/ui/dialogs.rs:428
 msgid ""
@@ -1984,7 +1991,8 @@ msgstr "أدخل رمز PIN المحلي. مغادرة تبويب المقفلة
 msgid ""
 "Draw your local WhatZap Desktop pattern. Leaving the Locked tab or closing "
 "the window locks it again."
-msgstr "ارسم النمط المحلي الخاص بك. مغادرة تبويب المقفلة أو إغلاق النافذة يعيد قفلها."
+msgstr ""
+"ارسم النمط المحلي الخاص بك. مغادرة تبويب المقفلة أو إغلاق النافذة يعيد قفلها."
 
 #: src/ui/dialogs.rs:465
 msgid "Local code"
@@ -2069,7 +2077,10 @@ msgid ""
 "This moves the chat to the Locked tab, hiding it from the normal chat list, "
 "search, unread badges, and notifications. The lock status also syncs to your "
 "phone. Open Locked with a separate local WhatZap Desktop code to read it."
-msgstr "ينقل هذا الدردشة إلى تبويب «المقفلة» ويخفيها من قائمة الدردشات والبحث وشارات غير المقروءة والإشعارات، كما يتزامن القفل مع هاتفك. افتح «المقفلة» برمزك المحلي لقراءتها."
+msgstr ""
+"ينقل هذا الدردشة إلى تبويب «المقفلة» ويخفيها من قائمة الدردشات والبحث وشارات "
+"غير المقروءة والإشعارات، كما يتزامن القفل مع هاتفك. افتح «المقفلة» برمزك "
+"المحلي لقراءتها."
 
 #: src/ui/dialogs.rs:733 src/ui/dialogs.rs:870 src/ui/new_group.rs:164
 msgid "Search contacts"
@@ -2467,13 +2478,17 @@ msgstr "نهاية الصوت ({end}ث · {dur}ث)"
 msgid ""
 "High quality allows up to 1 MB for higher FPS and sharpness (clips over 10s "
 "may not render on some phones)."
-msgstr "تتيح الجودة العالية حتى 1 ميغابايت لزيادة معدل الإطارات والوضوح (قد لا تُعرض المقاطع الأطول من 10 ثوانٍ على بعض الهواتف)."
+msgstr ""
+"تتيح الجودة العالية حتى 1 ميغابايت لزيادة معدل الإطارات والوضوح (قد لا تُعرض "
+"المقاطع الأطول من 10 ثوانٍ على بعض الهواتف)."
 
 #: src/ui/dialogs.rs:2593
 msgid ""
 "WhatsApp limits animated stickers to 500 KB; video clips over 8s reduce FPS "
 "and quality."
-msgstr "تحد واتساب الملصقات المتحركة بـ 500 كيلوبايت؛ المقاطع الأطول من 8 ثوانٍ تقلل معدل الإطارات والجودة."
+msgstr ""
+"تحد واتساب الملصقات المتحركة بـ 500 كيلوبايت؛ المقاطع الأطول من 8 ثوانٍ تقلل "
+"معدل الإطارات والجودة."
 
 #: src/ui/dialogs.rs:2604
 msgid "Generating live preview…"
@@ -2521,7 +2536,10 @@ msgid ""
 "new one, and asks you to link again. Linking again brings back recent "
 "history from your phone. Afterwards, remove the old WhatZap Desktop entry "
 "under Linked devices on your phone."
-msgstr "يحتفظ التطبيق بالأرشيف غير القابل للقراءة في ملف منفصل وينشئ أرشيفًا جديدًا ويطلب إعادة الربط لاستعادة السجل الحديث من هاتفك. بعدها أزل الجهاز القديم من «الأجهزة المرتبطة» في هاتفك."
+msgstr ""
+"يحتفظ التطبيق بالأرشيف غير القابل للقراءة في ملف منفصل وينشئ أرشيفًا جديدًا "
+"ويطلب إعادة الربط لاستعادة السجل الحديث من هاتفك. بعدها أزل الجهاز القديم من "
+"«الأجهزة المرتبطة» في هاتفك."
 
 #: src/ui/dialogs.rs:2754
 msgid ""
@@ -2686,7 +2704,9 @@ msgstr "إعادة تعيين الرابط"
 msgid ""
 "Calls don't use your proxy. WhatsApp's call servers will see this computer's "
 "address."
-msgstr "لا تستخدم المكالمات البروكسي الخاص بك. ستتعرف خوادم مكالمات واتساب على عنوان هذا الكمبيوتر."
+msgstr ""
+"لا تستخدم المكالمات البروكسي الخاص بك. ستتعرف خوادم مكالمات واتساب على عنوان "
+"هذا الكمبيوتر."
 
 #: src/ui/dialogs.rs:3008
 msgid "Call without the proxy?"
@@ -2861,7 +2881,8 @@ msgstr "جارٍ تحميل السمات المحلية…"
 msgid ""
 "The selected theme is unavailable. Keeping the last usable appearance. See "
 "the log for details."
-msgstr "السمة المحددة غير متاحة. سيتم الاحتفاظ بآخر مظهر صالح. راجع السجل للتفاصيل."
+msgstr ""
+"السمة المحددة غير متاحة. سيتم الاحتفاظ بآخر مظهر صالح. راجع السجل للتفاصيل."
 
 #: src/ui/settings.rs:642
 msgid "The themes folder could not be read. See the log for details."
@@ -2871,24 +2892,31 @@ msgstr "تعذرت قراءة مجلد السمات. راجع السجل للت�
 msgid ""
 "The themes folder has more than 512 entries. Keep fewer files there to list "
 "the custom palettes."
-msgstr "يحتوي مجلد السمات على أكثر من 512 عنصرًا. أبقِ ملفات أقل فيه لعرض لوحات الألوان المخصصة."
+msgstr ""
+"يحتوي مجلد السمات على أكثر من 512 عنصرًا. أبقِ ملفات أقل فيه لعرض لوحات "
+"الألوان المخصصة."
 
 #: src/ui/settings.rs:650
 msgid ""
 "Only 128 custom palettes can be listed. Keep fewer JSON files in the themes "
 "folder to see the rest."
-msgstr "يمكن عرض 128 لوحة ألوان مخصصة فقط. أبقِ ملفات JSON أقل في مجلد السمات لرؤية البقية."
+msgstr ""
+"يمكن عرض 128 لوحة ألوان مخصصة فقط. أبقِ ملفات JSON أقل في مجلد السمات لرؤية "
+"البقية."
 
 #: src/ui/settings.rs:654
 msgid ""
 "The Omarchy palette could not be loaded. Keeping the last usable appearance. "
 "See the log for details."
-msgstr "تعذر تحميل لوحة ألوان Omarchy. سيتم الاحتفاظ بآخر مظهر صالح. راجع السجل للتفاصيل."
+msgstr ""
+"تعذر تحميل لوحة ألوان Omarchy. سيتم الاحتفاظ بآخر مظهر صالح. راجع السجل "
+"للتفاصيل."
 
 #: src/ui/settings.rs:658
 msgid ""
 "Custom themes could not be loaded. Run zapfast reload-themes to try again."
-msgstr "تعذر تحميل السمات المخصصة. شغّل zapfast reload-themes للمحاولة مرة أخرى."
+msgstr ""
+"تعذر تحميل السمات المخصصة. شغّل zapfast reload-themes للمحاولة مرة أخرى."
 
 #: src/ui/settings.rs:670
 msgid "Appearance"
@@ -2916,7 +2944,7 @@ msgstr "خط النظام هو خط واجهة جهازك. خط Inter يبدو �
 msgid "Wallpaper"
 msgstr "الخلفية"
 
-#: src/ui/settings.rs:696 src/app.rs:4485 src/ui/image_preview.rs:270
+#: src/ui/settings.rs:696 src/app.rs:4485 src/ui/image_preview.rs:277
 msgid "Image"
 msgstr "صورة"
 
@@ -3006,7 +3034,9 @@ msgstr "تجميع المجتمعات"
 msgid ""
 "Collapse community subgroups under their community row, like the mobile app. "
 "Click a community to open its channels and groups."
-msgstr "اطوِ المجموعات الفرعية للمجتمع تحت صف المجتمع، كما في تطبيق الهاتف. انقر على مجتمع لفتح قنواته ومجموعاته."
+msgstr ""
+"اطوِ المجموعات الفرعية للمجتمع تحت صف المجتمع، كما في تطبيق الهاتف. انقر على "
+"مجتمع لفتح قنواته ومجموعاته."
 
 #: src/ui/settings.rs:845
 #, rust-format
@@ -3175,13 +3205,17 @@ msgstr "تنزيل التحديثات تلقائياً"
 msgid ""
 "You still choose when to restart. Package managers and Flatpak update "
 "WhatZap Desktop themselves."
-msgstr "لا يزال بإمكانك اختيار وقت إعادة التشغيل. مديرو الحزم وFlatpak يحدّثون التطبيق تلقائيًا."
+msgstr ""
+"لا يزال بإمكانك اختيار وقت إعادة التشغيل. مديرو الحزم وFlatpak يحدّثون "
+"التطبيق تلقائيًا."
 
 #: src/ui/settings.rs:1315
 msgid ""
 "This proxy address can't be used for downloads, so they are blocked. Check "
 "the user name and password."
-msgstr "لا يمكن استخدام عنوان البروكسي هذا للتنزيلات، لذلك تم حظرها. تحقق من اسم المستخدم وكلمة المرور."
+msgstr ""
+"لا يمكن استخدام عنوان البروكسي هذا للتنزيلات، لذلك تم حظرها. تحقق من اسم "
+"المستخدم وكلمة المرور."
 
 #: src/ui/settings.rs:1319
 #, rust-format
@@ -3360,7 +3394,9 @@ msgstr "القفل بعد"
 msgid ""
 "Time without using WhatZap Desktop, also counted while it is in the tray. "
 "Ctrl+Shift+L locks it at once."
-msgstr "مدة عدم استخدام التطبيق، وتُحسب أيضًا أثناء وجوده في شريط المهام. يقفله Ctrl+Shift+L فورًا."
+msgstr ""
+"مدة عدم استخدام التطبيق، وتُحسب أيضًا أثناء وجوده في شريط المهام. يقفله "
+"Ctrl+Shift+L فورًا."
 
 #: src/ui/settings.rs:1717
 msgid "Set an app lock"
@@ -3870,14 +3906,17 @@ msgstr "أنهِ المكالمة الحالية أولًا"
 msgid ""
 "{caller} is calling {group}. WhatZap Desktop can't join group calls yet: "
 "answer on your phone."
-msgstr "{caller} يتصل بمجموعة {group}. لا يمكن الانضمام من الكمبيوتر بعد: أجب على هاتفك."
+msgstr ""
+"{caller} يتصل بمجموعة {group}. لا يمكن الانضمام من الكمبيوتر بعد: أجب على "
+"هاتفك."
 
 #: src/app/calls.rs:728
 #, rust-format
 msgid ""
 "{caller} is calling you and others. WhatZap Desktop can't join group calls "
 "yet: answer on your phone."
-msgstr "{caller} يتصل بك وبآخرين. لا يمكن الانضمام من الكمبيوتر بعد: أجب على هاتفك."
+msgstr ""
+"{caller} يتصل بك وبآخرين. لا يمكن الانضمام من الكمبيوتر بعد: أجب على هاتفك."
 
 # Software Updates & Rebranding
 #. Translators: {name} is replaced by the WhatZap Desktop author's name, shown as a link.
@@ -3989,15 +4028,15 @@ msgstr "غير متصل بواتساب"
 msgid "Enter a valid international phone number"
 msgstr "أدخل رقم هاتف دوليًا صحيحًا"
 
-#: src/app.rs:1542 src/app.rs:2802 src/app.rs:25061
+#: src/app.rs:1542 src/app.rs:2802 src/app.rs:25065
 msgid "Show or hide WhatZap Desktop"
 msgstr "إظهار أو إخفاء WhatZap Desktop"
 
-#: src/app.rs:1543 src/app.rs:2804 src/app.rs:25065
+#: src/app.rs:1543 src/app.rs:2804 src/app.rs:25069
 msgid "Lock WhatZap Desktop"
 msgstr "قفل WhatZap Desktop"
 
-#: src/app.rs:1545 src/app.rs:2805 src/app.rs:25071 src/ui/keys.rs:1422
+#: src/app.rs:1545 src/app.rs:2805 src/app.rs:25075 src/ui/keys.rs:1422
 msgid "Quit"
 msgstr "إنهاء"
 
@@ -4591,7 +4630,9 @@ msgstr "تم نسخ رابط الدعوة"
 msgid ""
 "This proxy address can't be used for downloads. Check the user name and "
 "password."
-msgstr "لا يمكن استخدام عنوان البروكسي هذا للتنزيلات. تحقق من اسم المستخدم وكلمة المرور."
+msgstr ""
+"لا يمكن استخدام عنوان البروكسي هذا للتنزيلات. تحقق من اسم المستخدم وكلمة "
+"المرور."
 
 #: src/app.rs:14293
 msgid "Enter the phone number with its country code, using digits only"
@@ -5164,51 +5205,51 @@ msgstr "حر"
 msgid "Blur size"
 msgstr "حجم التمويه"
 
-#: src/ui/image_preview.rs:315
+#: src/ui/image_preview.rs:351
 msgid "Close preview (Esc)"
 msgstr "إغلاق المعاينة (Esc)"
 
-#: src/ui/image_preview.rs:328 src/ui/image_preview.rs:713
+#: src/ui/image_preview.rs:364 src/ui/image_preview.rs:749
 msgid "Open in another app"
 msgstr "فتح في تطبيق آخر"
 
-#: src/ui/image_preview.rs:370
+#: src/ui/image_preview.rs:406
 msgid "Zoom in"
 msgstr "تكبير"
 
-#: src/ui/image_preview.rs:380
+#: src/ui/image_preview.rs:416
 msgid "Fit"
 msgstr "ملاءمة"
 
-#: src/ui/image_preview.rs:381
+#: src/ui/image_preview.rs:417
 msgid "Show at original size"
 msgstr "عرض بالحجم الأصلي"
 
-#: src/ui/image_preview.rs:387
+#: src/ui/image_preview.rs:423
 msgid "Fit to the window (0)"
 msgstr "ملاءمة للنافذة (0)"
 
-#: src/ui/image_preview.rs:403
+#: src/ui/image_preview.rs:439
 msgid "Zoom out"
 msgstr "تصغير"
 
-#: src/ui/image_preview.rs:542
+#: src/ui/image_preview.rs:578
 msgid "Show in the chat"
 msgstr "عرض في الدردشة"
 
-#: src/ui/image_preview.rs:614
+#: src/ui/image_preview.rs:650
 msgid "Show the photo"
 msgstr "عرض الصورة"
 
-#: src/ui/image_preview.rs:618
+#: src/ui/image_preview.rs:654
 msgid "Play motion photo"
 msgstr "تشغيل الصورة المتحركة"
 
-#: src/ui/image_preview.rs:823
+#: src/ui/image_preview.rs:859
 msgid "This image could not be displayed in WhatZap Desktop."
 msgstr "تعذر عرض هذه الصورة في التطبيق."
 
-#: src/ui/image_preview.rs:988
+#: src/ui/image_preview.rs:1024
 msgid "Play or pause the video"
 msgstr "تشغيل أو إيقاف الفيديو مؤقتًا"
 
@@ -5451,7 +5492,9 @@ msgstr "لا توجد إطارات متاحة للملصق المتحرك"
 msgid ""
 "Could not decode this video without ffmpeg. Install ffmpeg to convert videos "
 "into stickers."
-msgstr "تعذر فك ترميز هذا الفيديو دون ffmpeg. ثبّت ffmpeg لتحويل الفيديوهات إلى ملصقات."
+msgstr ""
+"تعذر فك ترميز هذا الفيديو دون ffmpeg. ثبّت ffmpeg لتحويل الفيديوهات إلى "
+"ملصقات."
 
 #: src/backend/worker.rs:230
 msgid "The selected video segment contains no frames."
@@ -5601,7 +5644,8 @@ msgstr "فشل تحويل الفيديو: {last_err}"
 #, rust-format
 msgid ""
 "Sticker is {} KB (limit is {} KB). Reduce duration slightly and try again."
-msgstr "حجم الملصق {} كيلوبايت (الحد {} كيلوبايت). قلّل المدة قليلًا وحاول مرة أخرى."
+msgstr ""
+"حجم الملصق {} كيلوبايت (الحد {} كيلوبايت). قلّل المدة قليلًا وحاول مرة أخرى."
 
 #: src/backend/worker.rs:350
 #, rust-format
@@ -5618,7 +5662,9 @@ msgstr "تعذر على حلقة مفاتيح نظام التشغيل فتح م�
 
 #: src/backend/worker.rs:380
 msgid "The OS keyring could not open WhatZap Desktop's content encryption key"
-msgstr "تعذر على حلقة مفاتيح نظام التشغيل فتح مفتاح تشفير المحتوى الخاص بـ WhatZap Desktop"
+msgstr ""
+"تعذر على حلقة مفاتيح نظام التشغيل فتح مفتاح تشفير المحتوى الخاص بـ WhatZap "
+"Desktop"
 
 #: src/backend/worker.rs:386
 msgid "The content encryption key in the OS keyring is invalid"
@@ -5662,11 +5708,15 @@ msgstr "المفتاح في حلقة مفاتيح نظام التشغيل غير
 
 #: src/backend/worker.rs:419
 msgid "The OS keyring could not open WhatZap Desktop's MCP auth key"
-msgstr "تعذر على حلقة مفاتيح نظام التشغيل فتح مفتاح مصادقة MCP الخاص بـ WhatZap Desktop"
+msgstr ""
+"تعذر على حلقة مفاتيح نظام التشغيل فتح مفتاح مصادقة MCP الخاص بـ WhatZap "
+"Desktop"
 
 #: src/backend/worker.rs:425
 msgid "The OS keyring could not open WhatZap Desktop's encrypted database key"
-msgstr "تعذر على حلقة مفاتيح نظام التشغيل فتح مفتاح قاعدة البيانات المشفرة الخاص بـ WhatZap Desktop"
+msgstr ""
+"تعذر على حلقة مفاتيح نظام التشغيل فتح مفتاح قاعدة البيانات المشفرة الخاص بـ "
+"WhatZap Desktop"
 
 #: src/backend/worker.rs:430 src/backend/worker.rs:25965
 msgid "Unlock your OS keyring and restart WhatZap Desktop"
@@ -5680,13 +5730,17 @@ msgstr "مفتاح الأرشيف في حلقة مفاتيح نظام التشغ
 msgid ""
 "The archive is encrypted but its OS keyring key is missing. Restore the "
 "original keyring; the archive has not been changed"
-msgstr "الأرشيف مشفر لكن مفتاح حلقة مفاتيح نظام التشغيل مفقود. استعد حلقة المفاتيح الأصلية؛ لم يتم تغيير الأرشيف"
+msgstr ""
+"الأرشيف مشفر لكن مفتاح حلقة مفاتيح نظام التشغيل مفقود. استعد حلقة المفاتيح "
+"الأصلية؛ لم يتم تغيير الأرشيف"
 
 #: src/backend/worker.rs:445
 msgid ""
 "Windows Credential Manager is full. Remove entries you no longer need in "
 "Credential Manager and try again"
-msgstr "مدير بيانات الاعتماد في Windows ممتلئ. احذف الإدخالات التي لم تعد بحاجة إليها في مدير بيانات الاعتماد وحاول مرة أخرى"
+msgstr ""
+"مدير بيانات الاعتماد في Windows ممتلئ. احذف الإدخالات التي لم تعد بحاجة "
+"إليها في مدير بيانات الاعتماد وحاول مرة أخرى"
 
 #: src/backend/worker.rs:450
 msgid "Could not generate an archive key"
@@ -5840,7 +5894,9 @@ msgstr "تعذر بدء واتساب: {error}"
 msgid ""
 "Couldn't confirm which chats are locked on your phone yet. Chats locked "
 "there may appear until they sync."
-msgstr "تعذر تأكيد المحادثات المقفلة على هاتفك بعد. قد تظهر المحادثات المقفلة هناك حتى تتم مزامنتها."
+msgstr ""
+"تعذر تأكيد المحادثات المقفلة على هاتفك بعد. قد تظهر المحادثات المقفلة هناك "
+"حتى تتم مزامنتها."
 
 #: src/backend/worker.rs:5555
 msgid "Could not refresh deleted messages"
@@ -6281,7 +6337,9 @@ msgstr "تعذر حفظ الحذف المؤكد للاسترداد المحلي"
 msgid ""
 "WhatsApp accepted the deletion, but WhatZap Desktop could not remove its "
 "copy. Local cleanup is saved for restart or reconnect"
-msgstr "قبل واتساب الحذف، لكن WhatZap Desktop تعذر عليه إزالة نسخته. تم حفظ التنظيف المحلي لإعادة التشغيل أو إعادة الاتصال"
+msgstr ""
+"قبل واتساب الحذف، لكن WhatZap Desktop تعذر عليه إزالة نسخته. تم حفظ التنظيف "
+"المحلي لإعادة التشغيل أو إعادة الاتصال"
 
 #: src/backend/worker.rs:16698
 msgid "Could not delete the message for everyone: its sender is unknown"
@@ -6453,7 +6511,9 @@ msgstr "تعذر فتح مخزن الجهاز"
 msgid ""
 "This option is unavailable in WhatZap Desktop. Open the message in WhatsApp "
 "Web or on your phone."
-msgstr "هذا الخيار غير متاح في WhatZap Desktop. افتح الرسالة في واتساب ويب أو على هاتفك."
+msgstr ""
+"هذا الخيار غير متاح في WhatZap Desktop. افتح الرسالة في واتساب ويب أو على "
+"هاتفك."
 
 #: src/backend/worker/group_invites.rs:56
 msgid "This group invite is unavailable."
@@ -9628,7 +9688,13 @@ msgid ""
 "Install the current driver from the maker of the graphics chip (Intel, AMD "
 "or NVIDIA). The Microsoft Basic Display Adapter, some virtual machines and "
 "some remote desktop sessions offer no usable OpenGL."
-msgstr "تعذر بدء WhatZap Desktop لأن برنامج تشغيل الرسومات لا يوفر OpenGL 2.1 أو أحدث، وهو ما يحتاجه WhatZap Desktop لرسم نافذته.\n\nثبّت أحدث برنامج تشغيل من الشركة المصنعة لشريحة الرسومات (Intel أو AMD أو NVIDIA). لا يوفر Microsoft Basic Display Adapter أو بعض الأجهزة الافتراضية أو بعض جلسات سطح المكتب البعيد OpenGL صالحًا للاستخدام."
+msgstr ""
+"تعذر بدء WhatZap Desktop لأن برنامج تشغيل الرسومات لا يوفر OpenGL 2.1 أو "
+"أحدث، وهو ما يحتاجه WhatZap Desktop لرسم نافذته.\n"
+"\n"
+"ثبّت أحدث برنامج تشغيل من الشركة المصنعة لشريحة الرسومات (Intel أو AMD أو "
+"NVIDIA). لا يوفر Microsoft Basic Display Adapter أو بعض الأجهزة الافتراضية "
+"أو بعض جلسات سطح المكتب البعيد OpenGL صالحًا للاستخدام."
 
 #: src/main.rs:611
 msgid "WhatZap Desktop could not start."
@@ -9642,7 +9708,12 @@ msgid ""
 "Details: {details}\n"
 "\n"
 "The log may say more: {log}"
-msgstr "{summary}\n\nالتفاصيل: {details}\n\nقد يحتوي السجل على مزيد من المعلومات: {log}"
+msgstr ""
+"{summary}\n"
+"\n"
+"التفاصيل: {details}\n"
+"\n"
+"قد يحتوي السجل على مزيد من المعلومات: {log}"
 
 #: src/main.rs:944
 #, rust-format
@@ -9689,7 +9760,9 @@ msgstr "إرسال (Shift+Enter لسطر جديد)"
 msgid ""
 "Dismiss the current action, close the chat, or return from search, Calls, "
 "Starred or Archived"
-msgstr "إلغاء الإجراء الحالي أو إغلاق المحادثة أو الرجوع من البحث أو المكالمات أو المميزة بنجمة أو المؤرشفة"
+msgstr ""
+"إلغاء الإجراء الحالي أو إغلاق المحادثة أو الرجوع من البحث أو المكالمات أو "
+"المميزة بنجمة أو المؤرشفة"
 
 #: src/ui/keys.rs:1359
 msgid "New chat or message yourself"
@@ -10006,20 +10079,26 @@ msgstr "تم رصد إشارات قوية (ليس دليلاً قاطعًا)"
 msgid ""
 "WhatsApp does not confirm blocks. Hidden photo or About can simply be "
 "privacy settings (for example, \"My contacts\" or \"Nobody\")."
-msgstr "لا يؤكد واتساب الحظر. قد تكون الصورة أو النبذة المخفية مجرد إعدادات خصوصية (مثل «جهات اتصالي» أو «لا أحد»)."
+msgstr ""
+"لا يؤكد واتساب الحظر. قد تكون الصورة أو النبذة المخفية مجرد إعدادات خصوصية "
+"(مثل «جهات اتصالي» أو «لا أحد»)."
 
 #: src/block_detect.rs:155
 msgid ""
 "WhatsApp does not confirm blocks. These signals can point to a block, or "
 "simply strict privacy settings combined with an offline phone or changed "
 "number."
-msgstr "لا يؤكد واتساب الحظر. قد تشير هذه العلامات إلى الحظر، أو مجرد إعدادات خصوصية صارمة مع هاتف غير متصل أو رقم متغير."
+msgstr ""
+"لا يؤكد واتساب الحظر. قد تشير هذه العلامات إلى الحظر، أو مجرد إعدادات خصوصية "
+"صارمة مع هاتف غير متصل أو رقم متغير."
 
 #: src/block_detect.rs:159
 msgid ""
 "WhatsApp does not confirm blocks. Even with multiple signals combined, "
 "privacy settings, an offline device, or a number change can look similar."
-msgstr "لا يؤكد واتساب الحظر. حتى مع اجتماع عدة علامات، قد تبدو إعدادات الخصوصية أو جهاز غير متصل أو تغيير الرقم مشابهة."
+msgstr ""
+"لا يؤكد واتساب الحظر. حتى مع اجتماع عدة علامات، قد تبدو إعدادات الخصوصية أو "
+"جهاز غير متصل أو تغيير الرقم مشابهة."
 
 #: src/block_detect.rs:171
 msgid "Profile photo disappeared and now returns unauthorized (401)"
@@ -10887,7 +10966,3 @@ msgstr "إعادة تعيين تعديلات الفيديو"
 #, rust-format
 msgid "{count} parts · {s}s"
 msgstr "{count} أجزاء · {s}ث"
-
-# Files & PDF viewer
-#~ msgid "All files"
-#~ msgstr "جميع الملفات"
