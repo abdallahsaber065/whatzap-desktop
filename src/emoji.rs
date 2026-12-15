@@ -12,7 +12,7 @@
 //!   with bundled Noto fallback.
 //!
 //! Layout replaces each emoji sequence with a transparent placeholder, and its
-//! picture is painted over it. Switching styles bumps [`STYLE_GEN`] so both
+//! picture is painted over it. Switching styles bumps `STYLE_GEN` so both
 //! [`paint_cluster`] and [`StyleEmojiPlugin`] invalidate cached textures on the
 //! very next frame across bubbles, sidebar, and pickers.
 
@@ -1068,7 +1068,7 @@ pub fn paint(ui: &egui::Ui, galley: &egui::Galley, origin: Pos2, placements: &[S
 ///
 /// Finds emoji clusters in egui text shapes, hides their monochrome font glyphs,
 /// paints the active style's textures in their place, and invalidates cached
-/// galleys automatically whenever [`STYLE_GEN`] or texture versions advance.
+/// galleys automatically whenever `STYLE_GEN` or texture versions advance.
 #[derive(Default)]
 pub struct StyleEmojiPlugin {
     generation: u64,

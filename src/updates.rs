@@ -98,7 +98,7 @@ pub fn updater() -> Result<Updater> {
 }
 
 /// Checks GitHub releases for a version newer than `CONFIG.current_version`,
-/// requiring a valid Ed25519-signed manifest from [`CONFIG.publisher_key`].
+/// requiring a valid Ed25519-signed manifest from `CONFIG.publisher_key`.
 pub fn check_for_update() -> Result<Option<Release>> {
     ensure!(
         CONFIG.publisher_key.is_some(),
