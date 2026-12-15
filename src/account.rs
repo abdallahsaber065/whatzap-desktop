@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::app::{AttachmentDraft, ComposerMention, Conversation};
 use crate::backend::{Backend, LinkStatus, Waker};
@@ -17,6 +17,11 @@ use crate::model::{
 };
 use crate::paths::{AccountDirs, AppDirs};
 use crate::settings::AccountSettings;
+
+/// How old a remembered chat picture may be before opening the chat asks
+/// WhatsApp for it again. A picture changed on the phone then shows without
+/// waiting out the worker's day-long cache.
+pub(crate) const AVATAR_REVALIDATE: Duration = Duration::from_secs(15 * 60);
 
 /// One WhatsApp account's runtime state.
 pub struct Account {
@@ -79,6 +84,9 @@ pub struct Account {
     pub(crate) avatar_requests: HashSet<String>,
     pub(crate) avatars_full: HashMap<String, Option<PathBuf>>,
     pub(crate) avatar_full_requests: HashSet<String>,
+    /// When each picture was last revalidated, by id and size, so opening a
+    /// chat again within `AVATAR_REVALIDATE` does not ask WhatsApp again.
+    pub(crate) avatar_revalidations: HashMap<(String, bool), Instant>,
     pub(crate) played_told: HashSet<String>,
     /// How far each downloading attachment has got, by chat and message, as
     /// the worker last said.
@@ -224,6 +232,7 @@ impl Account {
             avatar_requests: HashSet::new(),
             avatars_full: HashMap::new(),
             avatar_full_requests: HashSet::new(),
+            avatar_revalidations: HashMap::new(),
             played_told: HashSet::new(),
             download_progress: HashMap::new(),
             uploads: Vec::new(),
@@ -369,6 +378,7 @@ impl Account {
             self.backend.send(crate::backend::Command::FetchAvatar {
                 id: id.to_owned(),
                 full: false,
+                force: false,
             });
         }
         None

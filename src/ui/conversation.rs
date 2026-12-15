@@ -6627,6 +6627,7 @@ fn bubble_frame(
     // circles beside your own light Messages bubble (#1386).
     let beside = &View {
         palette: *chat_palette,
+        account: view.account.clone(),
         ..*view
     };
     reaction_affordance(ui, beside, message, &bubble, &tiles, actions);
@@ -14937,12 +14938,11 @@ END:VCARD"
     /// record (no full name yet) does not count as saved.
     #[test]
     fn only_a_named_contact_counts_as_saved() {
-        let contact = |full_name: Option<&str>, saved: bool| crate::model::Contact {
+        let contact = |full_name: Option<&str>, _saved: bool| crate::model::Contact {
             id: "15550002222@s.whatsapp.net".into(),
             full_name: full_name.map(str::to_owned),
             first_name: None,
             push_name: Some("Sender name".into()),
-            saved,
         };
         let book = |record: Option<crate::model::Contact>| {
             let mut contacts = HashMap::new();

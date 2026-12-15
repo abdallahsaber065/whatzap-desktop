@@ -799,6 +799,13 @@ only a local number shows that number. A message sharing several contacts
 shows the first name and how many more follow, and **View all** lists each of
 them with its own **Chat** and **Add**.
 
+Profile pictures are cached on this computer. Opening a chat asks WhatsApp
+for the chat's small picture again when the cached copy is more than 15
+minutes old, and the details panel does the same for the full-size picture the
+first time it opens for a chat. A changed picture replaces the old one in
+place, so the cached copy stays visible until the new one arrives. Each size is
+checked at most once every 15 minutes, so reopening chats does not keep asking.
+
 The contact or group details, opened from the chat header or by right-clicking
 a chat in the list, show a chat's disappearing-messages timer, or **Off** once
 it has been turned off. Click the timer to choose **Off**, **24 hours**,
