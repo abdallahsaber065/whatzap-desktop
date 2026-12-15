@@ -7950,6 +7950,8 @@ impl App {
             // A menu asked for in the chat being left is not opened later.
             self.open_message_menu = None;
             self.composer_tools_open = false;
+            // A take plays back in its own chat; it is kept, not played on.
+            self.hold_recording_playback();
             self.emoji_jump = None;
             self.jump_highlight = None;
             if let Some(previous) = self.open_chat.take() {
@@ -12078,9 +12080,7 @@ impl App {
                 // One sound at a time, and the clip the reader picked wins
                 // over one a run is still fetching.
                 self.video.stop();
-                if let Some(recorder) = self.recording.as_mut() {
-                    recorder.hold_playback();
-                }
+                self.hold_recording_playback();
                 self.voice_wanted = None;
                 self.voice_chat = self.open_chat.clone();
                 self.voice_clip_chat = self.open_chat.clone();
@@ -12092,6 +12092,9 @@ impl App {
             Action::ToggleVoice => {
                 if let Err(error) = self.player.toggle_current() {
                     self.toast_error(error);
+                } else if self.player.is_playing() {
+                    // One sound at a time, from whichever bar started it.
+                    self.hold_recording_playback();
                 }
             }
             Action::StopVoice => {
@@ -14538,8 +14541,13 @@ impl App {
         if self.app_lock.is_locked() {
             return;
         }
-        // Recording a voice message is using ZapFast, keys or not.
-        if self.recording.is_some() {
+        // Recording a voice message, or listening back to it, is using
+        // ZapFast, keys or not. A paused take left alone is not.
+        if self
+            .recording
+            .as_ref()
+            .is_some_and(|recorder| !recorder.is_paused() || recorder.is_playing_back())
+        {
             self.app_lock.note_input();
         }
         let left = self
@@ -14863,6 +14871,7 @@ impl App {
         };
         // One sound at a time; a video also ends a run of voice messages.
         self.player.stop();
+        self.hold_recording_playback();
         self.voice_chat = None;
         self.voice_wanted = None;
         let starting = self.video.message() != Some(message.as_str());
@@ -14967,9 +14976,7 @@ impl App {
     /// Plays or pauses audio and sends the first played receipt when needed.
     fn play_voice(&mut self, message: String, path: PathBuf) {
         self.video.stop();
-        if let Some(recorder) = self.recording.as_mut() {
-            recorder.hold_playback();
-        }
+        self.hold_recording_playback();
         self.voice_wanted = None;
         self.sticker_audio_wanted = None;
         self.voice_chat = self.open_chat.clone();
@@ -15437,11 +15444,17 @@ impl App {
         {
             self.video.stop();
             self.voice_wanted = None;
-            if self.player.is_playing()
-                && let Err(error) = self.player.toggle_current()
-            {
+            if let Err(error) = self.player.hold() {
                 self.toast_error(error);
             }
+        }
+    }
+
+    /// Pauses playback of a paused take, which plays from the recorder's own
+    /// player: one sound at a time, and only in the chat it is for.
+    fn hold_recording_playback(&mut self) {
+        if let Some(recorder) = self.recording.as_mut() {
+            recorder.hold_playback();
         }
     }
 
@@ -33352,6 +33365,25 @@ mod app_lock_tests {
         advance(&now, Duration::from_secs(2));
         app.background_frame(&ctx);
         assert!(app.app_lock.is_locked());
+    }
+
+    #[test]
+    fn recording_holds_off_the_lock_but_a_paused_take_left_alone_does_not() {
+        let ctx = egui::Context::default();
+        let mut app = unlocked_app();
+        app.settings.app_lock_after = crate::settings::AutoLock::OneMinute;
+        let now = manual_clock(&mut app);
+        app.recording = Some(Recorder::rehearsal());
+        advance(&now, Duration::from_secs(61));
+        app.background_frame(&ctx);
+        assert!(!app.app_lock.is_locked(), "recording is using ZapFast");
+        app.recording = Some(Recorder::paused_rehearsal());
+        advance(&now, Duration::from_secs(61));
+        app.background_frame(&ctx);
+        assert!(
+            app.app_lock.is_locked(),
+            "a paused take does not keep it open"
+        );
     }
 
     #[test]
