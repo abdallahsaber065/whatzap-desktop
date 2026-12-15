@@ -4518,6 +4518,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     trim_duration: 5.0,
                     audio_duration: 5.0,
                     use_full_video: false,
+                    no_loop: false,
                     has_audio: false,
                     include_audio: false,
                     transparent: false,

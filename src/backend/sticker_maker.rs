@@ -951,49 +951,55 @@ fn make_video_sticker(
 
     if crate::ffmpeg::ensure_available().is_ok() {
         let (fast, fine) = hybrid_seek_args(start);
-        let filter_base = format!(
-            "setpts=PTS-STARTPTS,crop={}:{}:{}:{},scale={SIDE}:{SIDE}:flags=lanczos",
+        let crop_filter = format!(
+            "setpts=PTS-STARTPTS,crop={}:{}:{}:{}",
             crop.side.max(1),
             crop.side.max(1),
             crop.x,
             crop.y
         );
-        // Sorted from highest quality/bitrate to smallest size so binary search
-        // finds the best tier under WhatsApp's 500 KB limit in at most 5 passes.
-        // Low-FPS tiers at the end allow long audio-sticker video loops (up to 60s)
-        // to stay within WhatsApp's 500 KB animated WebP budget.
-        const TIERS: &[(u32, u32, bool)] = &[
-            (30, 75, false),
-            (30, 55, false),
-            (30, 38, false),
-            (30, 24, false),
-            (30, 14, false),
-            (30, 8, false),
-            (24, 24, false),
-            (24, 12, false),
-            (20, 20, false),
-            (20, 10, false),
-            (15, 22, true),
-            (15, 10, true),
-            (12, 16, true),
-            (12, 6, true),
-            (10, 8, true),
-            (8, 5, true),
-            (6, 4, true),
-            (5, 4, true),
-            (4, 3, true),
-            (3, 3, true),
-            (2, 2, true),
-            (1, 2, true),
+        // Sorted monotonically from highest quality/size to smallest size so binary
+        // search finds the best tier under WhatsApp's 500 KB limit in at most 5 passes.
+        // Prioritizes smooth motion (10-24 FPS) by reducing internal spatial detail
+        // before scaling to WhatsApp's required 512x512 canvas, only dropping below
+        // 10 FPS for very long (30-60s) audio-sticker loops.
+        // Tuple: (fps, quality, internal_side, denoise)
+        const TIERS: &[(u32, u32, u32, bool)] = &[
+            (30, 75, 512, false),
+            (30, 55, 512, false),
+            (30, 38, 512, false),
+            (30, 24, 512, false),
+            (24, 24, 512, false),
+            (24, 14, 320, true),
+            (20, 14, 288, true),
+            (18, 12, 256, true),
+            (15, 12, 256, true),
+            (15, 8, 208, true),
+            (15, 5, 160, true),
+            (12, 6, 192, true),
+            (12, 4, 144, true),
+            (10, 4, 144, true),
+            (10, 3, 128, true),
+            (8, 3, 128, true),
+            (6, 3, 128, true),
+            (5, 3, 128, true),
+            (4, 2, 128, true),
+            (3, 2, 128, true),
+            (2, 2, 128, true),
+            (1, 2, 128, true),
         ];
 
         let mut hwaccel_ok = true;
         let run_tier = |idx: usize, level: u32, hwaccel_ok: &mut bool| -> Result<Vec<u8>, String> {
-            let (fps, quality, denoise) = TIERS[idx];
-            let vf = if denoise {
-                format!("{filter_base},hqdn3d=2:2:3:3,fps={fps}")
+            let (fps, quality, inner_side, denoise) = TIERS[idx];
+            let vf = if inner_side < SIDE {
+                format!(
+                    "{crop_filter},scale={inner_side}:{inner_side}:flags=area,hqdn3d=2:2:3:3,scale={SIDE}:{SIDE}:flags=bilinear,fps={fps}"
+                )
+            } else if denoise {
+                format!("{crop_filter},scale={SIDE}:{SIDE}:flags=lanczos,hqdn3d=2:2:3:3,fps={fps}")
             } else {
-                format!("{filter_base},fps={fps}")
+                format!("{crop_filter},scale={SIDE}:{SIDE}:flags=lanczos,fps={fps}")
             };
             encode_video_webp_pass(
                 source, &fast, &fine, duration, &vf, fps, quality, level, hwaccel_ok,

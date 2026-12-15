@@ -2975,6 +2975,8 @@ pub struct StickerDraft {
     pub audio_duration: f32,
     /// User choice: use the entire video from start to finish (up to the active duration limit).
     pub use_full_video: bool,
+    /// User choice: end audio together with the video clip without looping the video.
+    pub no_loop: bool,
     /// True when the selected video has an audio track.
     pub has_audio: bool,
     /// User choice: include the video's audio track to build an audio sticker.
