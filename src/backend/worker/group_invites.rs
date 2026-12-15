@@ -82,7 +82,7 @@ impl Worker {
             .ok_or_else(unavailable)?;
         let message = wa::Message::decode_from_slice(&raw).map_err(|_| unavailable())?;
         let invite = message
-            .get_base_message()
+            .base_message()
             .group_invite_message
             .as_option()
             .ok_or_else(unavailable)?;
@@ -118,7 +118,7 @@ impl Worker {
                     && !row.edited
                 {
                     row.content = card;
-                    let base = message.get_base_message();
+                    let base = message.base_message();
                     row.thumbnail = row.thumbnail.or_else(|| thumbnail_of(base));
                     row.forwarded |= forwarded_of(base);
                     self.archive.insert_message(&row, None)?;

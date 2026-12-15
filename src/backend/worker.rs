@@ -36,7 +36,7 @@ use whatsapp_rust::wacore::history_sync::{HistorySyncStream, MAX_DECOMPRESSED};
 use whatsapp_rust::wacore::iq::abprops;
 use whatsapp_rust::wacore::store::DevicePropsOverride;
 use whatsapp_rust::wacore_binary::jid::JidExt;
-use whatsapp_rust::waproto::buffa::Message as _;
+use whatsapp_rust::waproto::protobuf::Message as _;
 use whatsapp_rust::{
     Interception, InterceptorHandle, MediaRetryResult, MediaReuploadRequest, StanzaInterceptor,
 };
@@ -3100,7 +3100,7 @@ impl Worker {
         let chat = self.canonical(&update.chat_jid);
         let id = update.message_id.clone();
         let starred = update.action.starred.unwrap_or(false);
-        let at = update.timestamp.timestamp();
+        let at = update.timestamp.as_secs();
         // An older event loses to the stored time and must not cancel a
         // request that is still in flight. Only a row that actually changed
         // retires that request.
@@ -3452,7 +3452,7 @@ impl Worker {
         let Some(at) = ack.timestamp.filter(|_| ack.error.is_none()) else {
             return;
         };
-        match self.archive.restamp_sent(&chat, &ack.id, at.timestamp()) {
+        match self.archive.restamp_sent(&chat, &ack.id, at.as_secs()) {
             Ok(changed) => {
                 self.awaiting_ack.remove(&ack.id);
                 if changed {
@@ -3804,7 +3804,7 @@ impl Worker {
             let Ok(message) = wa::Message::decode_from_slice(&raw) else {
                 continue;
             };
-            if !message.get_base_message().lottie_sticker_message.is_set() {
+            if !message.base_message().lottie_sticker_message.is_set() {
                 continue;
             }
             let Some(content @ Content::Sticker { .. }) = classify(&message) else {
@@ -4123,8 +4123,7 @@ impl Worker {
             let Ok(message) = wa::Message::decode_from_slice(&raw) else {
                 continue;
             };
-            let album =
-                album_media(message.get_base_message(), media(None, None, None, None)).album;
+            let album = album_media(message.base_message(), media(None, None, None, None)).album;
             let Some(album) = album else { continue };
             let existing = match self.archive.message(&chat, &id) {
                 Ok(Some(existing)) => existing,
@@ -4194,7 +4193,7 @@ impl Worker {
             let Ok(message) = wa::Message::decode_from_slice(&raw) else {
                 continue;
             };
-            let base = message.get_base_message();
+            let base = message.base_message();
             if base.video_message.as_option().is_some() || base.ptv_message.as_option().is_none() {
                 continue;
             }
@@ -4244,7 +4243,7 @@ impl Worker {
             let Ok(message) = wa::Message::decode_from_slice(&raw) else {
                 continue;
             };
-            let base = message.get_base_message();
+            let base = message.base_message();
             if !motion_photo_child(base) {
                 continue;
             }
@@ -4319,7 +4318,7 @@ impl Worker {
             let Ok(message) = wa::Message::decode_from_slice(&raw) else {
                 continue;
             };
-            if !hidden(message.get_base_message()) {
+            if !hidden(message.base_message()) {
                 continue;
             }
             match self.archive.delete_message(&chat, &id) {
@@ -6156,7 +6155,7 @@ impl Worker {
                 self.emit(Event::Presence {
                     id: self.canonical(&presence.from),
                     online: presence.status != PresenceStatus::Unavailable,
-                    last_seen: presence.last_seen.map(|when| when.timestamp()),
+                    last_seen: presence.last_seen.map(|when| when.as_secs()),
                 });
             }
             E::ContactUpdate(update) => self.on_contact_update(update),
@@ -6167,12 +6166,12 @@ impl Worker {
                 // message arrives; without a row the metadata has nowhere to land.
                 // The row is dated by the notice, or it would sort last.
                 if matches!(&*update.action, GroupNotificationAction::Create { .. })
-                    && !self.predates_removal(&chat, update.timestamp.timestamp())
+                    && !self.predates_removal(&chat, update.timestamp.as_secs())
                 {
                     self.ensure_chat(&chat, None);
                     let _ = self
                         .archive
-                        .touch_activity(&chat, update.timestamp.timestamp());
+                        .touch_activity(&chat, update.timestamp.as_secs());
                     self.emit_chat(&chat);
                 }
                 if let GroupNotificationAction::Description { description, .. } = &*update.action {
@@ -6187,7 +6186,7 @@ impl Worker {
                     }
                 }
                 if let GroupNotificationAction::Ephemeral { expiration, .. } = &*update.action {
-                    let timestamp = update.timestamp.timestamp();
+                    let timestamp = update.timestamp.as_secs();
                     // Message removal does not order a timer setting, so a
                     // newer setting that predates a clear still applies. Only
                     // a chat removed outright is not brought back by one.
@@ -6298,7 +6297,7 @@ impl Worker {
                 let _ = self.archive.set_archived_at(
                     &chat,
                     update.action.archived.unwrap_or(false),
-                    update.timestamp.timestamp_millis(),
+                    update.timestamp.as_millis(),
                 );
                 self.emit_chat(&chat);
             }
@@ -6308,7 +6307,7 @@ impl Worker {
                 let _ = self.archive.set_pinned_at(
                     &chat,
                     update.action.pinned.unwrap_or(false),
-                    update.timestamp.timestamp_millis(),
+                    update.timestamp.as_millis(),
                 );
                 self.emit_chat(&chat);
             }
@@ -6326,9 +6325,9 @@ impl Worker {
                 } else {
                     None
                 };
-                let _ =
-                    self.archive
-                        .set_muted_at(&chat, until, update.timestamp.timestamp_millis());
+                let _ = self
+                    .archive
+                    .set_muted_at(&chat, until, update.timestamp.as_millis());
                 self.emit_chat(&chat);
             }
             E::RemoveRecentStickerUpdate(update) => self.recent_sticker_removed(update),
@@ -6344,9 +6343,9 @@ impl Worker {
                 let chat = self.canonical(&update.jid);
                 self.ensure_chat(&chat, None);
                 let locked = update.action.locked.unwrap_or(false);
-                let _ =
-                    self.archive
-                        .set_locked_at(&chat, locked, update.timestamp.timestamp_millis());
+                let _ = self
+                    .archive
+                    .set_locked_at(&chat, locked, update.timestamp.as_millis());
                 self.emit_chat(&chat);
             }
             E::DeleteChatUpdate(update) => {
@@ -6358,7 +6357,7 @@ impl Worker {
                         .message_range
                         .as_option()
                         .and_then(|range| range.last_message_timestamp),
-                    update.timestamp.timestamp(),
+                    update.timestamp.as_secs(),
                 );
                 self.remove_chat(&chat, through, update.delete_media);
             }
@@ -6371,7 +6370,7 @@ impl Worker {
                         .message_range
                         .as_option()
                         .and_then(|range| range.last_message_timestamp),
-                    update.timestamp.timestamp(),
+                    update.timestamp.as_secs(),
                 );
                 let _ = self.empty_chat(&chat, through, update.delete_media);
             }
@@ -6417,7 +6416,7 @@ impl Worker {
                 // timer change in an existing chat. Per-chat changes arrive
                 // as EPHEMERAL_SETTING or a typed group Ephemeral action.
                 let id = self.canonical(&update.from);
-                let timestamp = update.setting_timestamp.timestamp();
+                let timestamp = update.setting_timestamp.as_secs();
                 if self.is_me(&id) {
                     let stored = self
                         .archive
@@ -6447,10 +6446,10 @@ impl Worker {
                 self.emit(self.me_event());
             }
             E::UnarchiveChatsSettingUpdate(update) => {
-                match self.archive.set_unarchive_chats_at(
-                    update.unarchive_chats,
-                    update.timestamp.timestamp_millis(),
-                ) {
+                match self
+                    .archive
+                    .set_unarchive_chats_at(update.unarchive_chats, update.timestamp.as_millis())
+                {
                     Ok(unarchive) => {
                         self.phone_unarchive_chats = Some(unarchive);
                         self.phone_unarchive_unread = false;
@@ -6466,7 +6465,7 @@ impl Worker {
                 self.link_previews_unknown = false;
                 match self.archive.set_link_previews_disabled_at(
                     update.previews_disabled,
-                    update.timestamp.timestamp_millis(),
+                    update.timestamp.as_millis(),
                 ) {
                     Ok(disabled) => {
                         self.link_previews_disabled = disabled;
@@ -6871,7 +6870,7 @@ impl Worker {
             ReceiptType::Sender if chat == self.me() => Delivery::Read,
             _ => return,
         };
-        let at = receipt.timestamp.timestamp();
+        let at = receipt.timestamp.as_secs();
         if receipt.source.chat.is_status_broadcast() {
             if matches!(status, Delivery::Read | Delivery::Played) {
                 let viewer = self.canonical(&receipt.source.sender);
@@ -7187,7 +7186,7 @@ impl Worker {
     /// Captures incoming `status@broadcast` updates (text, photo, video, revoke)
     /// for anonymous viewing, anti-delete retention, and one-click saving.
     fn ingest_status(&mut self, message: &Arc<wa::Message>, info: &MessageInfo) {
-        let base = message.get_base_message();
+        let base = message.base_message();
         if let Some(protocol) = base.protocol_message.as_option()
             && protocol.r#type == Some(wa::message::protocol_message::Type::REVOKE)
             && let Some(target) = protocol.key.as_option().and_then(|key| key.id.clone())
@@ -7206,7 +7205,7 @@ impl Worker {
         let sender_name = self
             .name_for(&sender)
             .or_else(|| (!info.push_name.is_empty()).then(|| info.push_name.to_string()));
-        let timestamp = info.timestamp.timestamp();
+        let timestamp = info.timestamp.as_secs();
         // Discard status updates already past WhatsApp's 24-hour lifetime.
         if timestamp > 0
             && crate::util::now().saturating_sub(timestamp) >= crate::gb::STATUS_EXPIRY_SECS
@@ -7436,7 +7435,7 @@ impl Worker {
                 if let Some(expiration) = protocol.ephemeral_expiration {
                     let timestamp = protocol
                         .ephemeral_setting_timestamp
-                        .unwrap_or_else(|| info.timestamp.timestamp());
+                        .unwrap_or_else(|| info.timestamp.as_secs());
                     let used_fallback = protocol.ephemeral_setting_timestamp.is_none();
                     // Message removal does not order a timer setting, so a
                     // newer setting that predates a clear still applies. Only
@@ -7539,18 +7538,12 @@ impl Worker {
                 &sender,
                 from_me,
                 reaction,
-                info.timestamp.timestamp_millis(),
+                info.timestamp.as_millis(),
             );
             return;
         }
         if base.enc_reaction_message.is_set() {
-            self.store_enc_reaction(
-                &chat,
-                &sender,
-                from_me,
-                base,
-                info.timestamp.timestamp_millis(),
-            );
+            self.store_enc_reaction(&chat, &sender, from_me, base, info.timestamp.as_millis());
             return;
         }
         if let Some(update) = base.poll_update_message.as_option() {
@@ -7559,20 +7552,13 @@ impl Worker {
                 &info.id,
                 &info.source.sender.to_non_ad_string(),
                 from_me,
-                info.timestamp.timestamp(),
+                info.timestamp.as_secs(),
                 update,
             );
             return;
         }
         if let Some(pin) = base.pin_in_chat_message.as_option() {
-            self.ingest_pin(
-                &chat,
-                pin,
-                base,
-                info.timestamp.timestamp(),
-                &sender,
-                from_me,
-            );
+            self.ingest_pin(&chat, pin, base, info.timestamp.as_secs(), &sender, from_me);
             return;
         }
         if self.update_live_location(&chat, &sender, base, info) {
@@ -7607,7 +7593,7 @@ impl Worker {
                 push_name.as_ref().map(ToString::to_string)
             },
             from_me,
-            timestamp: info.timestamp.timestamp(),
+            timestamp: info.timestamp.as_secs(),
             content,
             status: if from_me {
                 Delivery::Sent
@@ -7691,7 +7677,7 @@ impl Worker {
         let Some((mut content, reference)) = live_location_of(base) else {
             return false;
         };
-        let now = info.timestamp.timestamp();
+        let now = info.timestamp.as_secs();
         if let Content::LiveLocation { updated, .. } = &mut content {
             *updated = now;
         }
@@ -7732,7 +7718,7 @@ impl Worker {
         id: &str,
         info: &MessageInfo,
     ) -> bool {
-        let now = info.timestamp.timestamp();
+        let now = info.timestamp.as_secs();
         if self.mark_share_on_the_phone(chat, sender, now) {
             return true;
         }
@@ -7753,7 +7739,7 @@ impl Worker {
                         live_location: true,
                         ..
                     }
-                ) && info.timestamp.timestamp() - message.timestamp <= LIVE_LOCATION_LIMIT
+                ) && info.timestamp.as_secs() - message.timestamp <= LIVE_LOCATION_LIMIT
             })
     }
 
@@ -8191,7 +8177,7 @@ impl Worker {
                 push_name.as_ref().map(ToString::to_string)
             },
             from_me,
-            timestamp: info.timestamp.timestamp(),
+            timestamp: info.timestamp.as_secs(),
             content: match unavailable {
                 // A live location keeps moving on the phone only, so say
                 // where to follow it rather than that it is on its way.
@@ -8453,7 +8439,7 @@ impl Worker {
             .quoted_message
             .as_option()
             .map(|quoted| {
-                let base = quoted.get_base_message();
+                let base = quoted.base_message();
                 let content = classify(quoted);
                 (
                     content.as_ref().map(Content::summary).unwrap_or_default(),
@@ -13288,7 +13274,7 @@ impl Worker {
                 .ok()
                 .flatten()
                 .and_then(|raw| wa::Message::decode_from_slice(&raw).ok())
-                .is_some_and(|message| frequently_forwarded(message.get_base_message()))
+                .is_some_and(|message| frequently_forwarded(message.base_message()))
         }))
     }
 
@@ -13749,14 +13735,14 @@ impl Worker {
         // strip quote chains and secrets, and retain reusable media metadata.
         // Our own words are not marked forwarded, as on the phone, unless
         // they were a forward to begin with.
-        let own = source.from_me && !original.get_base_message().is_forwarded();
+        let own = source.from_me && !original.base_message().is_forwarded();
         let hide_tag = own || strip_tag;
         let (mut message, expiration) =
             outgoing_forward(&original, self.ephemeral_expiration(to_chat), hide_tag);
         // The forward goes without the people it mentions, so nobody is
         // tagged again; their tokens become names, in it and in our copy, or
         // both would show a bare number or privacy id (#1048).
-        let names = self.forward_mention_names(original.get_base_message());
+        let names = self.forward_mention_names(original.base_message());
         spell_out_body(&mut message, &names);
         let mut source = source;
         spell_out_content(&mut source.content, &names);
@@ -14450,7 +14436,7 @@ impl Worker {
                                 };
                                 let request = MediaReuploadRequest { target, media_key };
                                 match client.media_reupload().request(&request).await {
-                                    Ok(MediaRetryResult::Success { direct_path }) => {
+                                    Ok(MediaRetryResult::Success { direct_path, .. }) => {
                                         match refreshed(direct_path) {
                                             Some(again) => {
                                                 fetch_attachment_cancellable(
@@ -14630,7 +14616,7 @@ impl Worker {
                                 };
                                 let request = MediaReuploadRequest { target, media_key };
                                 match client.media_reupload().request(&request).await {
-                                    Ok(MediaRetryResult::Success { direct_path }) => {
+                                    Ok(MediaRetryResult::Success { direct_path, .. }) => {
                                         if let Some(again) = sticker_audio_of_mut(&mut fresh_base) {
                                             again.direct_path = Some(direct_path);
                                             again.url = None;
@@ -16494,7 +16480,7 @@ impl Worker {
                 log::warn!("status reshare: could not decode raw protobuf for {status_id}");
                 return;
             };
-            let base = message.get_base_message();
+            let base = message.base_message();
             let _ = tokio::fs::create_dir_all(&dir).await;
             let saved = if let Some(image) = base.image_message.as_option() {
                 fetch_attachment(
@@ -17511,7 +17497,7 @@ fn outgoing_forward(
     expiration: Option<u32>,
     own: bool,
 ) -> (wa::Message, Option<u32>) {
-    let mut message = original.get_base_message().prepare_for_forward();
+    let mut message = original.base_message().prepare_for_forward();
     if let Some(mut context) = context_of(&message).cloned() {
         // A forward belongs to the destination chat. The library retains the
         // source timer, including when the destination has no timer at all.
@@ -18274,7 +18260,7 @@ fn silence_everyone(context: &mut wa::ContextInfo) {
     };
     // Quotes may retain protocol wrappers, while set_context_info operates on
     // the core body. Keep that body when replacing the quoted copy.
-    let mut base = quoted.get_base_message().clone();
+    let mut base = quoted.base_message().clone();
     let Some(mut inner) = context_of(&base).cloned() else {
         return;
     };
@@ -18701,6 +18687,18 @@ fn unwrap_view_once_base(mut message: &wa::Message) -> &wa::Message {
 /// `view_once_message_v2`, `view_once_message_v2_extension`) at any nesting
 /// depth, or inline `view_once == Some(true)` on image, video, ptv, audio,
 /// or extended text payloads.
+/// The message inside the copy-carrying wrappers, preserving the older
+/// peeling for motion-photo clips and HD copies.
+pub(crate) trait BaseMessage {
+    fn base_message(&self) -> &wa::Message;
+}
+
+impl BaseMessage for wa::Message {
+    fn base_message(&self) -> &wa::Message {
+        unwrap_view_once_base(self)
+    }
+}
+
 fn is_view_once_message(message: &wa::Message) -> bool {
     let mut current = message;
     for _ in 0..MAX_WRAPPER_DEPTH {
@@ -21097,7 +21095,7 @@ fn parse_conversation_with_options(
         // snapshots above (#582).
         let sealed = snapshot
             .is_none()
-            .then(|| extract_envelope(original.get_base_message()))
+            .then(|| extract_envelope(original.base_message()))
             .flatten()
             .and_then(|envelope| {
                 let target = envelope.target_id().filter(|id| !id.is_empty())?;
@@ -21236,7 +21234,7 @@ fn parse_conversation_with_options(
                         .and_then(|context| context.message_secret.clone())
                         .or_else(|| {
                             original
-                                .get_base_message()
+                                .base_message()
                                 .message_context_info
                                 .as_option()
                                 .and_then(|context| context.message_secret.clone())
@@ -21381,7 +21379,7 @@ fn read_attached_history_pins(
         let Some(message) = add_on
             .message_add_on
             .as_option()
-            .map(wa::Message::get_base_message)
+            .map(BaseMessage::base_message)
         else {
             continue;
         };
@@ -21430,7 +21428,7 @@ fn reaction_emoji(text: Option<&str>, grouping_key: Option<&str>) -> Option<Stri
 
 fn message_secret_from_raw(raw: &[u8]) -> Option<Vec<u8>> {
     let message = wa::Message::decode_from_slice(raw).ok()?;
-    let base = message.get_base_message();
+    let base = message.base_message();
     message
         .message_context_info
         .as_option()
@@ -26590,7 +26588,7 @@ mod tests {
         source.non_jid_mentions = Some(1);
         let original = wa::Message::text_with_context(text.clone(), source);
 
-        let names = worker.forward_mention_names(original.get_base_message());
+        let names = worker.forward_mention_names(original.base_message());
         let spelled = format!(
             "@Ada Lovelace @Grace @{} @100000000009 @Carmine, see @all",
             crate::util::phone("4915700000003")
@@ -26670,7 +26668,7 @@ mod tests {
         let quoted = context.quoted_message.as_option().unwrap();
         assert_eq!(quoted.text_content(), Some("wrapped @all"));
         assert_eq!(
-            context_of(quoted.get_base_message()).and_then(|inner| inner.non_jid_mentions),
+            context_of(quoted.base_message()).and_then(|inner| inner.non_jid_mentions),
             Some(2)
         );
     }
@@ -26792,7 +26790,7 @@ mod tests {
                 assert!(
                     matches!(classify(&message), Some(Content::Audio { voice_note: note, .. }) if note == voice_note)
                 );
-                assert_eq!(forwarded_of(message.get_base_message()), forwarded);
+                assert_eq!(forwarded_of(message.base_message()), forwarded);
             }
         }
     }
@@ -28467,7 +28465,7 @@ mod receipt_tests {
             let mut message = own_message(id, 1);
             let Some(Content::Image {
                 mut media, caption, ..
-            }) = classify_base(raw.get_base_message())
+            }) = classify_base(raw.base_message())
             else {
                 panic!("not an image");
             };
@@ -31389,10 +31387,7 @@ mod receipt_tests {
                 .expect("sync creates the chat");
             assert_eq!(before.muted_until, enabled.then_some(0));
             assert_eq!(before.pinned, enabled);
-            assert_eq!(
-                before.pinned_at,
-                if enabled { time.timestamp_millis() } else { 0 }
-            );
+            assert_eq!(before.pinned_at, if enabled { time.as_millis() } else { 0 });
 
             let mut stale = history(0);
             stale.chats[0].pinned_at = Some(if enabled { 0 } else { 123_000 });
@@ -31475,7 +31470,7 @@ mod receipt_tests {
         let id = other.chats[0].id.clone();
         worker
             .archive
-            .set_archived_at(&id, false, time.timestamp_millis() + 1)
+            .set_archived_at(&id, false, time.as_millis() + 1)
             .unwrap();
         assert!(!worker.archive.chat(PEER).unwrap().unwrap().archived);
     }
@@ -34822,7 +34817,7 @@ mod chat_removal_tests {
                     .chat_jid(CHAT.parse().unwrap())
                     .message_id("m100".to_owned())
                     .from_me(true)
-                    .timestamp(std::time::SystemTime::now().into())
+                    .timestamp(whatsapp_rust::wacore::time::now_utc())
                     .action(Box::default())
                     .from_full_sync(false)
                     .build(),
@@ -34882,7 +34877,7 @@ mod chat_removal_tests {
                     .chat_jid(CHAT.parse().unwrap())
                     .message_id(id.to_owned())
                     .from_me(true)
-                    .timestamp(std::time::SystemTime::now().into())
+                    .timestamp(whatsapp_rust::wacore::time::now_utc())
                     .action(Box::default())
                     .from_full_sync(false)
                     .build(),
@@ -34937,7 +34932,7 @@ mod chat_removal_tests {
                     .chat_jid(CHAT.parse().unwrap())
                     .message_id("m100".to_owned())
                     .from_me(true)
-                    .timestamp(std::time::SystemTime::now().into())
+                    .timestamp(whatsapp_rust::wacore::time::now_utc())
                     .action(Box::default())
                     .from_full_sync(false)
                     .build(),
@@ -34996,7 +34991,7 @@ mod chat_removal_tests {
                         .chat_jid(source.parse().unwrap())
                         .message_id("m100".to_owned())
                         .from_me(true)
-                        .timestamp(std::time::SystemTime::now().into())
+                        .timestamp(whatsapp_rust::wacore::time::now_utc())
                         .action(Box::default())
                         .from_full_sync(false)
                         .build(),
@@ -35045,7 +35040,7 @@ mod chat_removal_tests {
             .unwrap();
         for error in [
             AppStateError::NotConnected,
-            AppStateError::Internal(anyhow::anyhow!("fixture lost acknowledgement")),
+            AppStateError::Internal("fixture lost acknowledgement".into()),
             AppStateError::InvalidRequest("no app state sync key available".into()),
         ] {
             worker
@@ -35204,7 +35199,7 @@ mod chat_removal_tests {
                     wa_events::DeleteChatUpdate::builder()
                         .jid(CHAT.parse().unwrap())
                         .delete_media(false)
-                        .timestamp((std::time::UNIX_EPOCH + Duration::from_secs(300)).into())
+                        .timestamp(whatsapp_rust::wacore::time::from_secs(300).unwrap())
                         .action(Box::new({
                             let mut proto = wa::sync_action_value::DeleteChatAction::default();
                             proto.message_range = Some({
@@ -35385,7 +35380,7 @@ mod chat_removal_tests {
                         .chat_jid(CHAT.parse().unwrap())
                         .message_id("m100".to_owned())
                         .from_me(false)
-                        .timestamp(std::time::SystemTime::now().into())
+                        .timestamp(whatsapp_rust::wacore::time::now_utc())
                         .action(Box::default())
                         .from_full_sync(true)
                         .build(),
@@ -35590,7 +35585,7 @@ mod chat_removal_tests {
                     .chat_jid(group.parse().unwrap())
                     .message_id("own".to_owned())
                     .from_me(true)
-                    .timestamp(std::time::SystemTime::now().into())
+                    .timestamp(whatsapp_rust::wacore::time::now_utc())
                     .action(Box::default())
                     .from_full_sync(false)
                     .build(),
@@ -35809,7 +35804,7 @@ mod chat_removal_tests {
         let now = whatsapp_rust::wacore::time::now_utc();
         worker
             .archive
-            .star(CHAT, "m1", now.timestamp() + 10_000)
+            .star(CHAT, "m1", now.as_secs() + 10_000)
             .unwrap();
         worker.star_generation.insert((CHAT.into(), "m1".into()), 3);
         let stale = wa_events::StarUpdate::builder()
@@ -37283,7 +37278,7 @@ mod lottie_sticker_tests {
             content,
             Content::Sticker { media, animated: true, .. } if media.mime == "application/was"
         ));
-        assert!(sticker_of(message.get_base_message()).is_some());
+        assert!(sticker_of(message.base_message()).is_some());
     }
 
     #[test]
@@ -38346,7 +38341,7 @@ mod ghost_mode_tests {
         assert_eq!(viewed.len(), 1);
         assert_eq!(viewed[0].0, "st-own-1");
         assert_eq!(viewed[0].1.id, "5511999998888@s.whatsapp.net");
-        assert_eq!(viewed[0].1.viewed_at, now.timestamp());
+        assert_eq!(viewed[0].1.viewed_at, now.as_secs());
     }
 
     #[test]
@@ -38404,7 +38399,7 @@ mod extended_poll_tests {
             Some(Content::Poll { question, options, state, .. })
                 if question == "Where?" && options == ["Here"] && state.hide_voter_names
         ));
-        assert!(polls::definition(message.get_base_message()).is_some());
+        assert!(polls::definition(message.base_message()).is_some());
     }
 
     #[test]

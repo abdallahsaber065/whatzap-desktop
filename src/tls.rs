@@ -89,9 +89,9 @@ pub fn ureq_config() -> ureq::tls::TlsConfig {
 }
 
 /// The TLS connector for the WhatsApp WebSocket.
-pub fn connector() -> Connector {
+pub fn connector() -> Result<Connector, anyhow::Error> {
     let Some(certs) = bundle() else {
-        return default_tls_connector();
+        return Ok(default_tls_connector()?);
     };
     let mut roots = RootCertStore::empty();
     roots.add_parsable_certificates(certs.iter().cloned());
@@ -104,12 +104,12 @@ pub fn connector() -> Connector {
             .with_no_client_auth(),
         Err(error) => {
             log::error!("{VAR}: could not build the TLS connector: {error}; using built-in roots");
-            return default_tls_connector();
+            return Ok(default_tls_connector()?);
         }
     };
     let mut config = config;
     config.resumption = rustls::client::Resumption::in_memory_sessions(RESUMPTION_TICKETS);
-    Connector::Rustls(tokio_rustls::TlsConnector::from(Arc::new(config)))
+    Ok(Connector::Rustls(tokio_rustls::TlsConnector::from(Arc::new(config))))
 }
 
 #[cfg(test)]

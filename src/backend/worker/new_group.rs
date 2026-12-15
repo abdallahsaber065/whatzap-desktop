@@ -448,7 +448,7 @@ mod tests {
             CreateFailure::NotAccepted
         );
         assert_eq!(
-            create_failure(&GroupError::Internal(anyhow::anyhow!("store"))),
+            create_failure(&GroupError::Internal("store".into())),
             CreateFailure::Failed
         );
     }
