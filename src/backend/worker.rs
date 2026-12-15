@@ -6613,7 +6613,6 @@ impl Worker {
         self.set_syncing(false);
         self.emit(Event::Chats(Vec::new()));
         self.emit_labels();
-        self.emit_communities();
         self.emit(Event::Drafts(Vec::new()));
         self.privacy_ready = false;
         self.privacy_confirmed = false;
@@ -6628,8 +6627,6 @@ impl Worker {
         // Reads for the unlinked account must not be answered for the next.
         self.withheld_pages.clear();
         self.early.clear();
-        // Downloads still running belong to the account that went away.
-        self.status_downloads.clear();
         self.privacy_reveal_at = None;
         self.privacy_attempts = 0;
         self.privacy_warned = false;
@@ -31635,7 +31632,7 @@ mod receipt_tests {
         let (mut worker, _events, _commands, _wa) = worker();
         let path = worker.dirs.session_db();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let store = device_store::open(worker.locale, &path).await.unwrap();
+        let store = device_store::open(&path).await.unwrap();
         let mut device = store.load().await.unwrap().unwrap_or_default();
         device.pn = Some("15550001111@s.whatsapp.net".parse().unwrap());
         store.save(&device).await.unwrap();
@@ -31738,7 +31735,7 @@ mod receipt_tests {
         let (mut worker, _events, _commands, _wa) = worker();
         let path = worker.dirs.session_db();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let store = device_store::open(worker.locale, &path).await.unwrap();
+        let store = device_store::open(&path).await.unwrap();
         let mut device = store.load().await.unwrap().unwrap_or_default();
         device.pn = Some("15550001111@s.whatsapp.net".parse().unwrap());
         store.save(&device).await.unwrap();
@@ -31800,7 +31797,7 @@ mod receipt_tests {
         let (mut worker, events, _commands, _wa) = worker();
         let path = worker.dirs.session_db();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let store = device_store::open(worker.locale, &path).await.unwrap();
+        let store = device_store::open(&path).await.unwrap();
         let mut device = store.load().await.unwrap().unwrap_or_default();
         device.pn = Some("15550001111@s.whatsapp.net".parse().unwrap());
         store.save(&device).await.unwrap();
@@ -31890,7 +31887,6 @@ mod receipt_tests {
                 full_name: Some("Prior Contact".into()),
                 first_name: None,
                 push_name: None,
-                saved: true,
             },
         );
         let prev_session = worker.account_session;
@@ -31959,7 +31955,7 @@ mod receipt_tests {
         // advances `account_session`, emits `LoggedOut`, and starts unlinked.
         std::fs::remove_dir(worker.dirs.session_db()).unwrap();
         let path = worker.dirs.session_db();
-        let store = device_store::open(worker.locale, &path).await.unwrap();
+        let store = device_store::open(&path).await.unwrap();
         let mut device = store.load().await.unwrap().unwrap_or_default();
         device.pn = Some("15550001111@s.whatsapp.net".parse().unwrap());
         store.save(&device).await.unwrap();
