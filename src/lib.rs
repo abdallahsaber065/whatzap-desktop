@@ -33,6 +33,8 @@ pub mod ffmpeg;
 pub mod gb;
 pub mod geo;
 pub mod group_admin;
+#[cfg(target_os = "linux")]
+pub(crate) mod hyprland;
 pub mod i18n;
 pub mod image_cache;
 pub mod image_preview;
@@ -63,6 +65,7 @@ pub mod sticker_search;
 pub mod target;
 pub mod theme;
 pub mod timestretch;
+pub(crate) mod tls;
 pub mod transcript;
 pub mod transport;
 pub mod ui;

@@ -101,13 +101,10 @@ impl Source {
         self.size
     }
 
-    /// The camera's own frame rate, as the driver granted it. A camera that would not say is
-    /// taken to deliver 30 frames a second.
+    /// The rate a call plans for, from what the driver granted: a camera that reports under 5
+    /// frames a second, or would not say, is taken to deliver 30 (see `granted_fps`).
     pub fn fps(&self) -> u32 {
-        match self.camera.mode().fps {
-            0 => 30,
-            fps => fps,
-        }
+        granted_fps(self.camera.mode().fps)
     }
 
     /// Waits for the next frame and writes it into `out` as YUV 4:2:0 of `size`: the Y plane,
@@ -119,6 +116,7 @@ impl Source {
             taken = Some(std::time::Instant::now());
             let picture = match pixel {
                 Pixel::I420 => planar_to_i420(data, width, height, stride),
+                Pixel::Nv12 => nv12_to_i420(data, width, height, stride),
                 _ => to_i420(pixel, data, width, height),
             };
             let Some(picture) = picture else {
@@ -157,6 +155,13 @@ impl Source {
     pub fn stop(&mut self) {
         self.camera.stop();
     }
+}
+
+/// The rate a call plans for from what the driver reports. Windows cameras through Media
+/// Foundation can report 1 fps while delivering 15 or 30; planning for 1 fps sizes every frame
+/// for a whole second and makes every fifth one a keyframe. A rate below 5 is taken as unknown.
+fn granted_fps(reported: u32) -> u32 {
+    if reported < 5 { 30 } else { reported }
 }
 
 /// The mode a call asks for: the largest size that fits the budget either
@@ -272,7 +277,7 @@ pub fn to_i420(pixel: Pixel, data: &[u8], width: usize, height: usize) -> Option
     match pixel {
         Pixel::I420 => planar_to_i420(data, width, height, width),
         Pixel::Yuyv => yuyv_to_i420(data, width, height),
-        Pixel::Nv12 => nv12_to_i420(data, width, height),
+        Pixel::Nv12 => nv12_to_i420(data, width, height, width),
         Pixel::Mjpeg => {
             let picture =
                 image::load_from_memory_with_format(data, image::ImageFormat::Jpeg).ok()?;
@@ -365,18 +370,23 @@ fn yuyv_to_i420(data: &[u8], width: usize, height: usize) -> Option<I420> {
     })
 }
 
-fn nv12_to_i420(data: &[u8], width: usize, height: usize) -> Option<I420> {
+/// V4L2 NV12 stores the Y plane and then interleaved UV rows in one buffer,
+/// both with the driver's row stride. Apple's ISP pads its portrait modes'
+/// rows (720 wide in 768 bytes), so reading rows `width` apart shears them.
+fn nv12_to_i420(data: &[u8], width: usize, height: usize, stride: usize) -> Option<I420> {
     let (even_w, even_h) = (width & !1, height & !1);
     let chroma_rows = height.div_ceil(2);
-    let chroma_stride = width.div_ceil(2) * 2;
-    if even_w == 0 || even_h == 0 || data.len() < width * height + chroma_stride * chroma_rows {
+    let chroma_stride = stride.max(width.div_ceil(2).checked_mul(2)?);
+    let y_len = stride.checked_mul(height)?;
+    let total = y_len.checked_add(chroma_stride.checked_mul(chroma_rows)?)?;
+    if even_w == 0 || even_h == 0 || stride < width || data.len() < total {
         return None;
     }
     let mut y = Vec::with_capacity(even_w * even_h);
     for row in 0..even_h {
-        y.extend_from_slice(&data[row * width..row * width + even_w]);
+        y.extend_from_slice(&data[row * stride..row * stride + even_w]);
     }
-    let chroma = &data[width * height..];
+    let chroma = &data[y_len..];
     let mut u = Vec::with_capacity(even_w * even_h / 4);
     let mut v = Vec::with_capacity(even_w * even_h / 4);
     for row in 0..even_h / 2 {
@@ -731,6 +741,57 @@ mod backend {
         Ok(())
     }
 
+    /// Opens the device in a format nokhwa can set. On macOS nokhwa lists both
+    /// ends of each frame-rate range but only sets a range's maximum, so a
+    /// FaceTime camera (15 to 30 fps) refuses the first listed format, its
+    /// 15 fps end. The highest frame rate is always a range's maximum.
+    fn first_open(index: &CameraIndex) -> Result<nokhwa::Camera, String> {
+        let kinds: &[RequestedFormatType] = if cfg!(target_os = "macos") {
+            &[
+                RequestedFormatType::AbsoluteHighestFrameRate,
+                RequestedFormatType::None,
+            ]
+        } else {
+            &[RequestedFormatType::None]
+        };
+        let mut failure = String::new();
+        for &kind in kinds {
+            let request = RequestedFormat::with_formats(kind, &READABLE);
+            match nokhwa::Camera::new(index.clone(), request) {
+                Ok(camera) => return Ok(camera),
+                Err(error) => {
+                    log::debug!("[CALL] the camera refused {kind}: {error}");
+                    failure = error.to_string();
+                }
+            }
+        }
+        Err(format!("the camera could not be opened: {failure}"))
+    }
+
+    /// The modes the backend can switch to. On macOS that is each format at
+    /// its highest frame rate, for the reason given at [`first_open`].
+    #[cfg(target_os = "macos")]
+    pub(super) fn settable(mut modes: Vec<Mode>) -> Vec<Mode> {
+        let highest = |of: &Mode, modes: &[Mode]| {
+            modes
+                .iter()
+                .filter(|other| {
+                    (other.width, other.height, other.pixel) == (of.width, of.height, of.pixel)
+                })
+                .map(|other| other.fps)
+                .max()
+                .unwrap_or(of.fps)
+        };
+        let all = modes.clone();
+        modes.retain(|mode| mode.fps == highest(mode, &all));
+        modes
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn settable(modes: Vec<Mode>) -> Vec<Mode> {
+        modes
+    }
+
     pub struct Camera {
         camera: nokhwa::Camera,
         mode: Mode,
@@ -745,20 +806,20 @@ mod backend {
                 Ok(number) => CameraIndex::Index(number),
                 Err(_) => CameraIndex::String(id.to_owned()),
             };
-            let any = RequestedFormat::with_formats(RequestedFormatType::None, &READABLE);
-            let mut camera = nokhwa::Camera::new(index, any)
-                .map_err(|error| format!("the camera could not be opened: {error}"))?;
-            let modes: Vec<Mode> = camera
-                .compatible_camera_formats()
-                .map_err(|error| format!("the camera's formats could not be read: {error}"))?
-                .into_iter()
-                .map(|format| Mode {
-                    width: format.resolution().width(),
-                    height: format.resolution().height(),
-                    fps: format.frame_rate(),
-                    pixel: pixel(format.format()),
-                })
-                .collect();
+            let mut camera = first_open(&index)?;
+            let modes: Vec<Mode> = settable(
+                camera
+                    .compatible_camera_formats()
+                    .map_err(|error| format!("the camera's formats could not be read: {error}"))?
+                    .into_iter()
+                    .map(|format| Mode {
+                        width: format.resolution().width(),
+                        height: format.resolution().height(),
+                        fps: format.frame_rate(),
+                        pixel: pixel(format.format()),
+                    })
+                    .collect(),
+            );
             if let Some(chosen) = super::choose_mode(&modes, budget, fps) {
                 let format = CameraFormat::new(
                     Resolution::new(chosen.width, chosen.height),
@@ -965,6 +1026,42 @@ mod tests {
         let picture = to_i420(Pixel::Mjpeg, &jpeg, 4, 2).unwrap();
         assert_eq!((picture.width, picture.height), (4, 2));
         assert_eq!(picture.u.len(), 2);
+    }
+
+    #[test]
+    fn an_implausibly_low_reported_rate_is_planned_as_thirty() {
+        assert_eq!(granted_fps(0), 30);
+        assert_eq!(granted_fps(1), 30);
+        assert_eq!(granted_fps(4), 30);
+        assert_eq!(granted_fps(5), 5);
+        assert_eq!(granted_fps(15), 15);
+    }
+
+    #[test]
+    fn nv12_skips_padding_in_luma_and_chroma_rows() {
+        let data = [1, 2, 0, 0, 3, 4, 0, 0, 50, 60, 0, 0];
+        let picture = nv12_to_i420(&data, 2, 2, 4).unwrap();
+        assert_eq!(picture.y, [1, 2, 3, 4]);
+        assert_eq!(picture.u, [50]);
+        assert_eq!(picture.v, [60]);
+    }
+
+    #[test]
+    fn nv12_keeps_every_chroma_row_with_padding() {
+        let data = [
+            1, 2, 0, 0, 3, 4, 0, 0, 5, 6, 0, 0, 7, 8, 0, 0, 50, 60, 0, 0, 51, 61, 0, 0,
+        ];
+        let picture = nv12_to_i420(&data, 2, 4, 4).unwrap();
+        assert_eq!(picture.y, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(picture.u, [50, 51]);
+        assert_eq!(picture.v, [60, 61]);
+    }
+
+    #[test]
+    fn nv12_refuses_short_frames_and_strides_narrower_than_the_picture() {
+        assert!(nv12_to_i420(&[1, 2, 0, 0, 3, 4, 0, 0, 50, 60], 2, 2, 4).is_none());
+        assert!(nv12_to_i420(&[1, 2, 3, 4, 50, 60], 2, 2, 1).is_none());
+        assert!(nv12_to_i420(&[], usize::MAX, 2, usize::MAX).is_none());
     }
 
     #[test]

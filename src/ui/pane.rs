@@ -776,41 +776,33 @@ fn snippet(line: &str, query: &str) -> (String, Option<Range<usize>>) {
 /// comparison walks `text` instead of searching a lowercased copy. ß
 /// compares as ss, as in `util::search_key`, so "WEISS" finds "Weiß".
 fn find_ignoring_case(text: &str, needle: &str) -> Option<Range<usize>> {
-    let needle = needle.trim().to_lowercase().replace('ß', "ss");
+    // Trimmed after folding too: a query that starts with a lone accent folds
+    // to one that starts with a space, which would start the match on it.
+    let needle = crate::util::search_key(needle.trim());
+    let needle = needle.trim();
     if needle.is_empty() {
         return None;
     }
-    for (start, first) in text.char_indices() {
-        // A match can also begin on the second s of a ß: "se" in "Straße".
-        let skips = if first.to_lowercase().any(|lower| lower == 'ß') {
-            2
+    let mut folded = String::with_capacity(text.len());
+    let mut origin = Vec::with_capacity(text.len());
+    for (at, letter) in text.char_indices() {
+        if letter.is_ascii() {
+            folded.push(letter.to_ascii_lowercase());
         } else {
-            1
-        };
-        for skip in 0..skips {
-            let mut lowered = String::new();
-            for (offset, letter) in text[start..].char_indices() {
-                for lower in letter.to_lowercase() {
-                    if lower == 'ß' {
-                        lowered.push_str("ss");
-                    } else {
-                        lowered.push(lower);
-                    }
-                }
-                if offset == 0 {
-                    lowered.drain(..skip);
-                }
-                // One letter can fold to two, so "weis" ends inside the ß of "Weiß".
-                if lowered.starts_with(&needle) {
-                    return Some(start..start + offset + letter.len_utf8());
-                }
-                if !needle.starts_with(&lowered) {
-                    break;
-                }
-            }
+            folded.push_str(&crate::util::search_key(letter.encode_utf8(&mut [0; 4])));
         }
+        origin.resize(folded.len(), at);
     }
-    None
+    let found = folded.find(needle)?;
+    let after = found + needle.len();
+    let last = origin[after - 1];
+    let last_end = last + text[last..].chars().next().map_or(0, char::len_utf8);
+    let end = origin[after..]
+        .iter()
+        .copied()
+        .find(|&next| next >= last_end)
+        .unwrap_or(text.len());
+    Some(origin[found]..end)
 }
 
 /// One line of preview with the match in bold, colour emoji, and

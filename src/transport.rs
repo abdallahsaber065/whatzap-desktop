@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use tokio::net::TcpStream;
 use whatsapp_rust::transport::{
-    Connector, Transport, TransportEvent, TransportFactory, default_tls_connector, from_websocket,
+    Connector, Transport, TransportEvent, TransportFactory, from_websocket,
 };
 use whatsapp_rust::wacore::net::{WHATSAPP_WEB_ORIGIN, WHATSAPP_WEB_WS_URL};
 
@@ -167,7 +167,11 @@ where
                 // answer can still arrive.
                 None => in_flight = 0,
             },
-            _ = tokio::time::sleep_until(next_start) => {}
+            // Once every address has started, nothing waits on the head start
+            // any more, and `next_start` stays in the past: sleeping until it
+            // would return at once on every pass and spin a core until the
+            // last attempt gives up.
+            _ = tokio::time::sleep_until(next_start), if !exhausted => {}
         }
     }
 }
@@ -252,7 +256,7 @@ pub async fn websocket(
     via: &str,
 ) -> Result<Link, anyhow::Error> {
     let stream = connector
-        .get_or_init(default_tls_connector)
+        .get_or_init(crate::tls::connector)
         .wrap(host, stream)
         .await
         .map_err(|error| {
@@ -343,6 +347,25 @@ mod tests {
             started.elapsed() < Duration::from_secs(2),
             "the second address waited for the first instead of racing it"
         );
+    }
+
+    #[tokio::test]
+    async fn waits_quietly_for_the_last_address() {
+        let race = race(vec![v4(1)], HEAD_START, |addr| async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            Ok(addr)
+        });
+        let mut race = std::pin::pin!(race);
+        let mut polls = 0u32;
+        let (_, addr) = std::future::poll_fn(|cx| {
+            polls += 1;
+            std::future::Future::poll(race.as_mut(), cx)
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(addr, v4(1));
+        assert!(polls <= 10, "the race was polled {polls} times in a second");
     }
 
     #[tokio::test]

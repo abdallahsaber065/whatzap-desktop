@@ -242,12 +242,20 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
             } else {
                 0.0
             };
+        // Only a window too short for the rail scrolls it. One that fits
+        // holds it still, so a touchpad over it cannot nudge the top plate
+        // under the edge.
+        let fits = ui.available_height() >= minimum;
         let height = ui.available_height().max(minimum);
-        egui::ScrollArea::vertical()
+        let mut area = egui::ScrollArea::vertical()
             .id_salt("navigation-rail")
             .auto_shrink([false, false])
             .min_scrolled_height(0.0)
-            .show(ui, |ui| {
+            .vscroll(!fits);
+        if fits {
+            area = area.vertical_scroll_offset(0.0);
+        }
+        area.show(ui, |ui| {
                 // Keep the usual spacing in a tall window. In a short one
                 // the content keeps its minimum height and scrolls instead
                 // of leaving the bottom buttons beyond the window.

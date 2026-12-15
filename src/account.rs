@@ -27,6 +27,8 @@ pub struct Account {
     pub backend: Backend,
     pub link: LinkStatus,
     pub syncing: bool,
+    /// Whether this account's phone-silence warning is currently shown.
+    pub phone_silent: bool,
     pub sync_percent: Option<u32>,
     pub me: Option<String>,
     pub me_lid: Option<String>,
@@ -187,6 +189,7 @@ impl Account {
             backend,
             link: LinkStatus::Starting,
             syncing: false,
+            phone_silent: false,
             sync_percent: None,
             me: None,
             me_lid: None,

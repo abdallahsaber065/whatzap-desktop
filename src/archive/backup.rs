@@ -19,7 +19,14 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 use zip::write::SimpleFileOptions;
 
-pub const BACKUP_FORMAT_VERSION: u32 = 1;
+pub const BACKUP_FORMAT_VERSION: u32 = 2;
+/// Format 1 bundles kept plaintext media/stickers/statuses beside the
+/// encrypted database. Format 2 encrypts every payload entry under the
+/// passphrase when one is set.
+const BACKUP_MIN_FORMAT_VERSION: u32 = 1;
+const BUNDLE_ENTRY_MAGIC: &[u8; 4] = b"ZFB2";
+const BUNDLE_ENTRY_CHUNK: usize = 64 * 1024;
+const BUNDLE_ENTRY_TAG: usize = 16;
 pub(super) const PBKDF2_ROUNDS: u32 = 200_000;
 pub(super) const MAX_KDF_ROUNDS: u32 = 2_000_000;
 pub(super) const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
@@ -156,18 +163,20 @@ fn export_backup_with_optional_key(
     let message_count = query_count(&source, "SELECT COUNT(*) FROM messages")?;
 
     let passphrase = options.passphrase.as_deref().filter(|p| !p.is_empty());
-    let (encrypted, kdf_salt_hex, kdf_rounds, export_key) = match passphrase {
+    let (encrypted, kdf_salt_hex, kdf_rounds, export_key, entries_key) = match passphrase {
         Some(pass) => {
             let salt = generate_salt()?;
             let key = derive_sqlcipher_key(pass, &salt, PBKDF2_ROUNDS);
+            let entries = derive_entries_key(pass, &salt, PBKDF2_ROUNDS);
             (
                 true,
                 Some(hex_encode(&salt)),
                 Some(PBKDF2_ROUNDS),
                 Some(key),
+                Some(entries),
             )
         }
-        None => (false, None, None, None),
+        None => (false, None, None, None, None),
     };
 
     let staging = tempfile::Builder::new()
@@ -218,14 +227,24 @@ fn export_backup_with_optional_key(
             } else {
                 raw
             };
-            zip.start_file(
-                "statuses.json",
-                zip::write::SimpleFileOptions::default()
-                    .compression_method(zip::CompressionMethod::Deflated),
-            )
-            .map_err(|e| format!("Could not write statuses.json to backup: {e}"))?;
-            zip.write_all(plain.as_bytes())
-                .map_err(|e| format!("Could not write statuses.json bytes to backup: {e}"))?;
+            if let Some(key) = entries_key.as_deref() {
+                write_encrypted_bytes_to_zip(
+                    &mut zip,
+                    "statuses.json",
+                    plain.as_bytes(),
+                    key,
+                    zip::CompressionMethod::Deflated,
+                )?;
+            } else {
+                zip.start_file(
+                    "statuses.json",
+                    zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated),
+                )
+                .map_err(|e| format!("Could not write statuses.json to backup: {e}"))?;
+                zip.write_all(plain.as_bytes())
+                    .map_err(|e| format!("Could not write statuses.json bytes to backup: {e}"))?;
+            }
             has_statuses = true;
         }
 
@@ -235,12 +254,18 @@ fn export_backup_with_optional_key(
                 stickers_dir,
                 "stickers",
                 zip::CompressionMethod::Stored,
+                entries_key.as_deref(),
             )?;
         }
 
         if options.include_media && media_dir.is_dir() {
-            media_files =
-                add_dir_to_zip(&mut zip, media_dir, "media", zip::CompressionMethod::Stored)?;
+            media_files = add_dir_to_zip(
+                &mut zip,
+                media_dir,
+                "media",
+                zip::CompressionMethod::Stored,
+                entries_key.as_deref(),
+            )?;
         }
 
         let manifest = BackupManifest {
@@ -332,7 +357,7 @@ pub(crate) fn prepare_restore_with_key(
     validate_all_zip_entries(&mut zip)?;
 
     let manifest: BackupManifest = read_zip_json(&mut zip, "manifest.json")?;
-    if manifest.format_version != BACKUP_FORMAT_VERSION {
+    if !(BACKUP_MIN_FORMAT_VERSION..=BACKUP_FORMAT_VERSION).contains(&manifest.format_version) {
         return Err(format!(
             "Unsupported backup format version: {}",
             manifest.format_version
@@ -343,6 +368,7 @@ pub(crate) fn prepare_restore_with_key(
         return Err("Backup manifest has an invalid database checksum".into());
     }
 
+    let mut entries_key: Option<Zeroizing<[u8; 32]>> = None;
     let backup_key = if manifest.encrypted {
         let pass = passphrase
             .filter(|p| !p.is_empty())
@@ -360,6 +386,9 @@ pub(crate) fn prepare_restore_with_key(
             .ok_or_else(|| "Encrypted backup manifest is missing KDF rounds".to_owned())?;
         if rounds == 0 || rounds > MAX_KDF_ROUNDS {
             return Err(format!("Backup KDF rounds out of allowed range: {rounds}"));
+        }
+        if manifest.format_version >= 2 {
+            entries_key = Some(derive_entries_key(pass, &salt, rounds));
         }
         Some(derive_sqlcipher_key(pass, &salt, rounds))
     } else {
@@ -443,7 +472,7 @@ pub(crate) fn prepare_restore_with_key(
 
             if rel == Path::new("statuses.json") {
                 let dst = staging_dir.join("statuses.json");
-                copy_zip_file(&mut entry, &dst)?;
+                copy_zip_entry_with_key(&mut entry, &dst, entries_key.as_deref(), &raw_name)?;
                 extracted_statuses_file = Some(dst);
             } else if rel.starts_with("stickers") {
                 let dst = staging_dir.join(&rel);
@@ -451,7 +480,7 @@ pub(crate) fn prepare_restore_with_key(
                     fs::create_dir_all(parent)
                         .map_err(|e| format!("Could not create sticker staging dir: {e}"))?;
                 }
-                copy_zip_file(&mut entry, &dst)?;
+                copy_zip_entry_with_key(&mut entry, &dst, entries_key.as_deref(), &raw_name)?;
                 extracted_stickers_dir = Some(staging_dir.join("stickers"));
             } else if rel.starts_with("media") {
                 let dst = staging_dir.join(&rel);
@@ -459,7 +488,7 @@ pub(crate) fn prepare_restore_with_key(
                     fs::create_dir_all(parent)
                         .map_err(|e| format!("Could not create media staging dir: {e}"))?;
                 }
-                copy_zip_file(&mut entry, &dst)?;
+                copy_zip_entry_with_key(&mut entry, &dst, entries_key.as_deref(), &raw_name)?;
                 extracted_media_dir = Some(staging_dir.join("media"));
             }
         }
@@ -635,6 +664,236 @@ pub(super) fn derive_sqlcipher_key(
         key.as_mut(),
     );
     key
+}
+
+/// Entry payload key, domain-separated from the SQLCipher key so the same
+/// passphrase never reuses a key across two cryptographic constructions.
+pub(super) fn derive_entries_key(
+    passphrase: &str,
+    salt: &[u8],
+    rounds: u32,
+) -> Zeroizing<[u8; 32]> {
+    let mut domain_salt = Vec::with_capacity(salt.len() + 16);
+    domain_salt.extend_from_slice(salt);
+    domain_salt.extend_from_slice(b":bundle-entries");
+    derive_sqlcipher_key(passphrase, &domain_salt, rounds)
+}
+
+fn entry_nonce(prefix: &[u8; 8], counter: u32) -> [u8; 12] {
+    let mut nonce = [0u8; 12];
+    nonce[..8].copy_from_slice(prefix);
+    nonce[8..].copy_from_slice(&counter.to_be_bytes());
+    nonce
+}
+
+fn entry_aad(entry_name: &str) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(entry_name.len() + 5);
+    aad.extend_from_slice(BUNDLE_ENTRY_MAGIC);
+    aad.extend_from_slice(entry_name.as_bytes());
+    aad
+}
+
+/// Writes one payload entry encrypted with AES-256-GCM in bounded chunks:
+/// `ZFB2`, an 8-byte nonce prefix, then length-prefixed encrypted chunks and
+/// a final encrypted zero-length chunk.
+pub(super) fn write_encrypted_bytes_to_zip<W: Write + io::Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    entry_name: &str,
+    bytes: &[u8],
+    key: &[u8; 32],
+    method: zip::CompressionMethod,
+) -> Result<(), String> {
+    use ring::aead::{Aad, AES_256_GCM, LessSafeKey, Nonce, UnboundKey};
+    zip.start_file(
+        entry_name,
+        SimpleFileOptions::default()
+            .large_file(true)
+            .compression_method(method),
+    )
+    .map_err(|e| format!("Could not start ZIP entry {entry_name}: {e}"))?;
+    zip.write_all(BUNDLE_ENTRY_MAGIC)
+        .map_err(|e| format!("Could not write ZIP entry {entry_name}: {e}"))?;
+    let mut prefix = [0u8; 8];
+    getrandom::fill(&mut prefix)
+        .map_err(|e| format!("Could not generate entry nonce for {entry_name}: {e}"))?;
+    zip.write_all(&prefix)
+        .map_err(|e| format!("Could not write ZIP entry {entry_name}: {e}"))?;
+    let unbound = UnboundKey::new(&AES_256_GCM, key)
+        .map_err(|_| format!("Invalid entry encryption key for {entry_name}"))?;
+    let aead = LessSafeKey::new(unbound);
+    let aad = entry_aad(entry_name);
+    let mut offset = 0usize;
+    let mut counter = 0u32;
+    loop {
+        let end = (offset + BUNDLE_ENTRY_CHUNK).min(bytes.len());
+        let chunk = &bytes[offset..end];
+        let mut in_out = chunk.to_vec();
+        let nonce_bytes = entry_nonce(&prefix, counter);
+        aead.seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce_bytes),
+            Aad::from(&aad),
+            &mut in_out,
+        )
+        .map_err(|_| format!("Could not encrypt ZIP entry {entry_name}"))?;
+        zip.write_all(&(chunk.len() as u32).to_le_bytes())
+            .map_err(|e| format!("Could not write ZIP entry {entry_name}: {e}"))?;
+        zip.write_all(&in_out)
+            .map_err(|e| format!("Could not write ZIP entry {entry_name}: {e}"))?;
+        counter = counter
+            .checked_add(1)
+            .ok_or_else(|| format!("ZIP entry {entry_name} is too large"))?;
+        if chunk.is_empty() {
+            break;
+        }
+        offset = end;
+    }
+    Ok(())
+}
+
+pub(super) fn write_encrypted_file_to_zip<W: Write + io::Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    entry_name: &str,
+    source: &Path,
+    key: &[u8; 32],
+    method: zip::CompressionMethod,
+) -> Result<(), String> {
+    use ring::aead::{Aad, AES_256_GCM, LessSafeKey, Nonce, UnboundKey};
+    let mut file = fs::File::open(source)
+        .map_err(|e| format!("Could not open {} for packing: {e}", source.display()))?;
+    zip.start_file(
+        entry_name,
+        SimpleFileOptions::default()
+            .large_file(true)
+            .compression_method(method),
+    )
+    .map_err(|e| format!("Could not start ZIP entry {entry_name}: {e}"))?;
+    zip.write_all(BUNDLE_ENTRY_MAGIC)
+        .map_err(|e| format!("Could not write ZIP entry {entry_name}: {e}"))?;
+    let mut prefix = [0u8; 8];
+    getrandom::fill(&mut prefix)
+        .map_err(|e| format!("Could not generate entry nonce for {entry_name}: {e}"))?;
+    zip.write_all(&prefix)
+        .map_err(|e| format!("Could not write ZIP entry {entry_name}: {e}"))?;
+    let unbound = UnboundKey::new(&AES_256_GCM, key)
+        .map_err(|_| format!("Invalid entry encryption key for {entry_name}"))?;
+    let aead = LessSafeKey::new(unbound);
+    let aad = entry_aad(entry_name);
+    let mut buffer = vec![0u8; BUNDLE_ENTRY_CHUNK];
+    let mut counter = 0u32;
+    loop {
+        let mut read = 0usize;
+        while read < buffer.len() {
+            let n = file
+                .read(&mut buffer[read..])
+                .map_err(|e| format!("Could not read {} for packing: {e}", source.display()))?;
+            if n == 0 {
+                break;
+            }
+            read += n;
+        }
+        let chunk = &buffer[..read];
+        let mut in_out = chunk.to_vec();
+        let nonce_bytes = entry_nonce(&prefix, counter);
+        aead.seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce_bytes),
+            Aad::from(&aad),
+            &mut in_out,
+        )
+        .map_err(|_| format!("Could not encrypt ZIP entry {entry_name}"))?;
+        zip.write_all(&(chunk.len() as u32).to_le_bytes())
+            .map_err(|e| format!("Could not write ZIP entry {entry_name}: {e}"))?;
+        zip.write_all(&in_out)
+            .map_err(|e| format!("Could not write ZIP entry {entry_name}: {e}"))?;
+        counter = counter
+            .checked_add(1)
+            .ok_or_else(|| format!("ZIP entry {entry_name} is too large"))?;
+        if read == 0 {
+            break;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn copy_zip_entry_with_key(
+    entry: &mut impl Read,
+    dest: &Path,
+    key: Option<&[u8; 32]>,
+    entry_name: &str,
+) -> Result<(), String> {
+    if let Some(key) = key {
+        return decrypt_zip_entry_to_file(entry, dest, key, entry_name);
+    }
+    copy_zip_file(entry, dest)
+}
+
+pub(super) fn decrypt_zip_entry_to_file(
+    entry: &mut impl Read,
+    dest: &Path,
+    key: &[u8; 32],
+    entry_name: &str,
+) -> Result<(), String> {
+    use ring::aead::{Aad, AES_256_GCM, LessSafeKey, Nonce, UnboundKey};
+    if let Some(parent) = dest.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Could not create extraction directory: {e}"))?;
+    }
+    let mut magic = [0u8; 4];
+    entry
+        .read_exact(&mut magic)
+        .map_err(|e| format!("Could not read encrypted entry {entry_name}: {e}"))?;
+    if &magic != BUNDLE_ENTRY_MAGIC {
+        return Err(format!("Invalid encrypted entry header for {entry_name}"));
+    }
+    let mut prefix = [0u8; 8];
+    entry
+        .read_exact(&mut prefix)
+        .map_err(|e| format!("Could not read encrypted entry nonce for {entry_name}: {e}"))?;
+    let unbound = UnboundKey::new(&AES_256_GCM, key)
+        .map_err(|_| format!("Invalid entry encryption key for {entry_name}"))?;
+    let aead = LessSafeKey::new(unbound);
+    let aad = entry_aad(entry_name);
+    let mut out = fs::File::create(dest)
+        .map_err(|e| format!("Could not create extracted file {}: {e}", dest.display()))?;
+    let mut counter = 0u32;
+    loop {
+        let mut len_bytes = [0u8; 4];
+        entry
+            .read_exact(&mut len_bytes)
+            .map_err(|e| format!("Truncated encrypted entry {entry_name}: {e}"))?;
+        let len = u32::from_le_bytes(len_bytes) as usize;
+        if len > BUNDLE_ENTRY_CHUNK {
+            return Err(format!("Encrypted entry {entry_name} chunk is too large"));
+        }
+        let mut ciphertext = vec![0u8; len + BUNDLE_ENTRY_TAG];
+        entry
+            .read_exact(&mut ciphertext)
+            .map_err(|e| format!("Truncated encrypted entry {entry_name}: {e}"))?;
+        let nonce_bytes = entry_nonce(&prefix, counter);
+        let plaintext = aead
+            .open_in_place(
+                Nonce::assume_unique_for_key(nonce_bytes),
+                Aad::from(&aad),
+                &mut ciphertext,
+            )
+            .map_err(|_| {
+                format!(
+                    "Could not decrypt {entry_name} (wrong passphrase or corrupted bundle)"
+                )
+            })?;
+        if len == 0 {
+            break;
+        }
+        out.write_all(plaintext)
+            .map_err(|e| format!("Could not extract file {}: {e}", dest.display()))?;
+        counter = counter
+            .checked_add(1)
+            .ok_or_else(|| format!("Encrypted entry {entry_name} is too large"))?;
+    }
+    out.sync_all()
+        .map_err(|e| format!("Could not flush extracted file {}: {e}", dest.display()))?;
+    Ok(())
 }
 
 pub(super) fn key_literal(key: &[u8; 32]) -> Zeroizing<String> {
@@ -954,6 +1213,7 @@ fn add_dir_to_zip<W: Write + io::Seek>(
     root: &Path,
     zip_prefix: &str,
     method: zip::CompressionMethod,
+    entries_key: Option<&[u8; 32]>,
 ) -> Result<usize, String> {
     let mut files = Vec::new();
     collect_regular_files(root, root, &mut files)?;
@@ -962,7 +1222,10 @@ fn add_dir_to_zip<W: Write + io::Seek>(
     for rel in files {
         let full = root.join(&rel);
         let entry_name = format!("{zip_prefix}/{}", path_to_zip_slashes(&rel)?);
-        write_file_to_zip(zip, &entry_name, &full, method)?;
+        match entries_key {
+            Some(key) => write_encrypted_file_to_zip(zip, &entry_name, &full, key, method)?,
+            None => write_file_to_zip(zip, &entry_name, &full, method)?,
+        }
         count += 1;
     }
     Ok(count)
@@ -1316,6 +1579,83 @@ mod tests {
                 .is_some()
         );
         assert!(reopened.message("2@g.us", "m2").unwrap().is_some());
+    }
+
+    /// A passphrase-protected backup must not leave media, stickers or
+    /// statuses readable in the ZIP, and a wrong passphrase must not restore.
+    #[test]
+    fn encrypted_backup_encrypts_every_payload_entry() {
+        let src_dir = tempfile::tempdir().unwrap();
+        let src_db = src_dir.path().join("archive.db");
+        let src_media = src_dir.path().join("media");
+        let src_stickers = src_dir.path().join("stickers");
+        let src_statuses = src_dir.path().join("statuses.json");
+        fs::create_dir_all(&src_media).unwrap();
+        fs::create_dir_all(&src_stickers).unwrap();
+        fs::write(src_media.join("photo.jpg"), b"SECRET-JPEG-PAYLOAD").unwrap();
+        fs::write(src_stickers.join("pack.webp"), b"SECRET-WEBP-PAYLOAD").unwrap();
+        fs::write(&src_statuses, br#"[{"id":"SECRET-STATUS"}]"#).unwrap();
+        let src_key = [91u8; 32];
+        drop(populate_encrypted_archive(&src_db, &src_key));
+
+        let bundle = src_dir.path().join("secret.zfbackup");
+        let exported = export_backup_with_key(
+            &src_db,
+            &src_key,
+            &src_media,
+            &src_stickers,
+            &src_statuses,
+            None,
+            &bundle,
+            &BackupOptions {
+                passphrase: Some("correct horse".into()),
+                include_media: true,
+                include_stickers: true,
+            },
+        )
+        .unwrap();
+        assert!(exported.encrypted);
+        assert_eq!(exported.media_files, 1);
+        assert_eq!(exported.sticker_files, 1);
+
+        let raw = fs::read(&bundle).unwrap();
+        for marker in [
+            b"SECRET-JPEG-PAYLOAD".as_slice(),
+            b"SECRET-WEBP-PAYLOAD",
+            b"SECRET-STATUS",
+        ] {
+            assert!(
+                !raw.windows(marker.len()).any(|window| window == marker),
+                "plaintext leaked into encrypted backup"
+            );
+        }
+
+        let dst_dir = tempfile::tempdir().unwrap();
+        let dst_db = dst_dir.path().join("archive.db");
+        let dst_key = [92u8; 32];
+        let wrong = prepare_restore_with_key(&bundle, Some("wrong"), &dst_db, &dst_key);
+        assert!(wrong.is_err());
+
+        let prepared =
+            prepare_restore_with_key(&bundle, Some("correct horse"), &dst_db, &dst_key).unwrap();
+        finalize_restore_files(
+            &prepared,
+            &dst_db,
+            &dst_dir.path().join("media"),
+            &dst_dir.path().join("stickers"),
+            &dst_dir.path().join("statuses.json"),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(dst_dir.path().join("media/photo.jpg")).unwrap(),
+            b"SECRET-JPEG-PAYLOAD"
+        );
+        assert_eq!(
+            fs::read(dst_dir.path().join("stickers/pack.webp")).unwrap(),
+            b"SECRET-WEBP-PAYLOAD"
+        );
+        let statuses = fs::read_to_string(dst_dir.path().join("statuses.json")).unwrap();
+        assert!(crate::archive::is_encrypted_blob(&statuses));
     }
 
     #[test]

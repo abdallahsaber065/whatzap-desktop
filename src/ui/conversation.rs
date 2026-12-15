@@ -2240,6 +2240,23 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     use crate::model::ComposerFormat;
                                     let range = output.state.cursor.char_range().map(|range| range.as_sorted_char_range());
                                     let selected = range.as_ref().is_some_and(|range| !range.is_empty());
+                                    let (start, end) = range.as_ref().map_or((0, 0), |range| (range.start.0, range.end.0));
+                                    for (enabled, label, action) in [
+                                        (selected, crate::i18n::gettext(app.locale, "Cut"), Action::CutComposer { start, end }),
+                                        (selected, crate::i18n::gettext(app.locale, "Copy"), Action::CopyComposer { start, end }),
+                                        (true, crate::i18n::gettext(app.locale, "Select all"), Action::SelectComposerAll),
+                                        (true, crate::i18n::gettext(app.locale, "Paste"), Action::PasteComposer),
+                                    ] {
+                                        let button = ui.add_enabled(enabled, egui::Button::new(label));
+                                        if enabled && first_item.is_none() {
+                                            first_item = Some(button.id);
+                                        }
+                                        if button.clicked() {
+                                            app.actions.push(action);
+                                            ui.close();
+                                        }
+                                    }
+                                    ui.separator();
                                     ui.add_enabled_ui(selected, |ui| {
                                         for (format, label) in [
                                             (ComposerFormat::Bold, format_labels[0].as_ref()),
@@ -2248,7 +2265,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                             (ComposerFormat::Monospace, format_labels[3].as_ref()),
                                         ] {
                                             let button = ui.button(label);
-                                            if format == ComposerFormat::Bold && ui.is_visible() {
+                                            if first_item.is_none() && ui.is_visible() {
                                                 first_item = Some(button.id);
                                             }
                                             if button.clicked() {
@@ -3092,6 +3109,11 @@ fn album_id(message: &Message) -> Option<&str> {
 /// as one, as the phone groups them.
 const LOOSE_ALBUM_MIN: usize = 4;
 
+/// The longest pause between two consecutive loose pictures that still keeps
+/// them in one album. A longer one marks the end of a batch, as the phone
+/// splits them.
+const LOOSE_ALBUM_GAP: i64 = 2 * 60;
+
 /// Whether a message can join a run of pictures no album id ties together:
 /// a plain photo, with nothing of its own to say beside the picture.
 fn loose_picture(message: &Message) -> bool {
@@ -3102,27 +3124,35 @@ fn loose_picture(message: &Message) -> bool {
 }
 
 /// The run of at least [`LOOSE_ALBUM_MIN`] loose pictures holding `index`:
-/// consecutive, from one sender, on one day.
+/// consecutive, from one sender, on one day, each following the previous one
+/// within [`LOOSE_ALBUM_GAP`].
 fn loose_run(messages: &[Message], index: usize) -> Option<std::ops::Range<usize>> {
-    let message = messages
+    messages
         .get(index)
         .filter(|message| loose_picture(message))?;
-    let joins = |other: &Message| {
-        loose_picture(other)
-            && other.from_me == message.from_me
-            && other.sender == message.sender
-            && crate::util::day_key(other.timestamp) == crate::util::day_key(message.timestamp)
+    let joins = |earlier: &Message, later: &Message| {
+        loose_picture(earlier)
+            && loose_picture(later)
+            && later.from_me == earlier.from_me
+            && later.sender == earlier.sender
+            && crate::util::day_key(later.timestamp) == crate::util::day_key(earlier.timestamp)
+            && later.timestamp.abs_diff(earlier.timestamp) <= LOOSE_ALBUM_GAP as u64
     };
-    let before = messages[..index]
-        .iter()
-        .rev()
-        .take_while(|m| joins(m))
-        .count();
-    let after = messages[index + 1..]
-        .iter()
-        .take_while(|m| joins(m))
-        .count();
-    let run = index - before..index + after + 1;
+    let mut start = index;
+    while let Some(earlier) = start.checked_sub(1).and_then(|before| messages.get(before)) {
+        if !joins(earlier, &messages[start]) {
+            break;
+        }
+        start -= 1;
+    }
+    let mut end = index + 1;
+    while let Some(later) = messages.get(end) {
+        if !joins(&messages[end - 1], later) {
+            break;
+        }
+        end += 1;
+    }
+    let run = start..end;
     (run.len() >= LOOSE_ALBUM_MIN).then_some(run)
 }
 
@@ -3893,6 +3923,15 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                 .inner_margin(Margin::symmetric(side, 10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
+                    // Every row lays out in the view's width, never in the
+                    // width a row before it grew the list to (#1368).
+                    let row_width = ui.available_width();
+                    let row_left = ui.max_rect().left();
+                    let view_rect = |ui: &egui::Ui| {
+                        ui.available_rect_before_wrap()
+                            .with_min_x(row_left)
+                            .with_max_x(row_left + row_width)
+                    };
                     ui.spacing_mut().item_spacing.y = 3.0;
                     if under > 0.0 {
                         ui.add_space(under);
@@ -4049,7 +4088,8 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                             ui,
                             message_row_id(&chat.id, &message.id),
                             list_id,
-                        );
+                        )
+                        .max_rect(view_rect(ui));
                         let row = ui.scope_builder(
                             if hidden { builder.invisible() } else { builder },
                             |ui| {
@@ -4644,12 +4684,18 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                         span.extent = row.to_owned();
                     }
                     // A pin made after the newest message keeps its notice at
-                    // the end of the transcript.
+                    // the end of the transcript, laid out in the view's width.
                     for notice in &notices[placed..] {
-                        pin_notice(ui, &palette, view.locale, view.names_or, notice);
+                        let rect = view_rect(ui);
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                            pin_notice(ui, &palette, view.locale, view.names_or, notice);
+                        });
                     }
                     if !typing.is_empty() {
-                        typing_bubble(ui, &view, &typing);
+                        let rect = view_rect(ui);
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                            typing_bubble(ui, &view, &typing);
+                        });
                     }
                     ui.add_space(4.0);
                     // An explicit jump (Ctrl+End, or the return-to-bottom
@@ -6226,6 +6272,9 @@ fn bubble_frame(
     max_width: f32,
     actions: &mut Vec<Action>,
 ) -> egui::Response {
+    // What the contents ask for, to tell a click they took from one on the
+    // message itself.
+    let asked_before = actions.len();
     let palette = view.palette;
     let own = message.from_me;
     let fill = if bubbleless(&palette, message) {
@@ -6509,6 +6558,23 @@ fn bubble_frame(
     // Inner widgets own their clicks, so this fires only on the bubble's padding
     // and footer. Double-click on the body keeps selecting the word.
     reply_on_double_click(&bubble, message, actions);
+    // A click on the message makes it the list's current message, so the
+    // arrows go on from it (#892). Read from input, as the right-click is
+    // below, since the text inside owns its clicks; but a click that a
+    // quote, button or link inside acted on, or that landed on a menu over
+    // the message, is theirs. The ring still waits for the keyboard.
+    if actions.len() == asked_before
+        && let Some(pointer) = ui.input(|input| {
+            (input.pointer.primary_clicked() && input.modifiers.is_none())
+                .then(|| input.pointer.interact_pos())
+                .flatten()
+        })
+        && inner.response.rect.contains(pointer)
+        && ui.clip_rect().contains(pointer)
+        && ui.ctx().layer_id_at(pointer) == Some(ui.layer_id())
+    {
+        actions.push(Action::PointMessage(message.id.clone()));
+    }
 
     reaction_affordance(ui, view, message, &bubble, &tiles, actions);
     // Read right-click from input because inner widgets own their responses.
@@ -7700,13 +7766,19 @@ fn reactions(ui: &mut egui::Ui, view: &View<'_>, message: &Message, actions: &mu
                 .id_salt("reaction-summary")
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let own = own_reaction(message);
                         for (emoji, people) in &groups {
-                            widgets::rich_text(
-                                ui,
-                                &format!("{emoji} {}", people.len()),
-                                theme::regular(13.0),
-                                palette.text,
-                            );
+                            if summary_chip(ui, view, message, emoji, people.len(), own) {
+                                // Ours removes it, any other sends it, as
+                                // the menu's quick reactions do.
+                                actions.push(Action::React {
+                                    chat: view.chat.id.clone(),
+                                    message: message.id.clone(),
+                                    emoji: reaction_choice(own, emoji),
+                                });
+                                ui.close();
+                            }
                         }
                     });
                 });
@@ -7789,6 +7861,77 @@ fn reactions(ui: &mut egui::Ui, view: &View<'_>, message: &Message, actions: &mu
 }
 
 /// Where the reaction list drew each row's emoji, for layout tests.
+/// Stable id of an emoji's chip in a reaction list's summary, for tests.
+pub fn reaction_chip_id(chat: &str, message: &str, emoji: &str) -> egui::Id {
+    bubble_id(chat, message).with(("reaction-chip", emoji))
+}
+
+/// One emoji of a reaction list's summary with how many sent it, as a chip
+/// that reacts with the same emoji, or takes ours back when it is ours (then
+/// ringed in the accent). Returns whether it was clicked.
+fn summary_chip(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    message: &Message,
+    emoji: &str,
+    count: usize,
+    own: Option<&str>,
+) -> bool {
+    let palette = view.palette;
+    let ours = own == Some(emoji);
+    let enabled = view.chat.can_send();
+    let line = widgets::line(
+        ui,
+        &format!("{emoji} {count}"),
+        theme::regular(13.0),
+        palette.text,
+        120.0,
+        1,
+    );
+    let (rect, _) = ui.allocate_exact_size(line.size() + vec2(16.0, 8.0), Sense::hover());
+    let response = ui.interact(
+        rect,
+        reaction_chip_id(&message.chat, &message.id, emoji),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    let label = if ours {
+        crate::i18n::gettext(view.locale, "Remove your reaction").into_owned()
+    } else {
+        crate::i18n::gettext(view.locale, "React with {emoji}").replace("{emoji}", emoji)
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+    theme::reveal_focus(&response);
+    theme::focus_outline(ui, response.id, rect, rect.height() / 2.0);
+    if ui.is_rect_visible(rect) {
+        let radius = rect.height() / 2.0;
+        if ours {
+            ui.painter()
+                .rect_filled(rect, radius, palette.surface_active);
+            ui.painter().rect_stroke(
+                rect,
+                radius,
+                Stroke::new(1.5, palette.accent),
+                egui::StrokeKind::Inside,
+            );
+        } else if enabled && response.hovered() {
+            ui.painter()
+                .rect_filled(rect, radius, palette.surface_hover);
+        }
+        line.paint(ui, rect.center() - line.size() / 2.0, palette.text);
+    }
+    if !enabled {
+        return false;
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+        .clicked()
+}
+
 pub fn reaction_list_emoji_id(chat: &str, message: &str) -> egui::Id {
     bubble_id(chat, message).with("reaction-list-emoji")
 }
@@ -8623,15 +8766,17 @@ fn context_menu(
                     actions.push(Action::OpenFile(path.clone()));
                     ui.close();
                 }
-                if let Some(folder) = path.parent()
-                    && widgets::menu_item(
-                        ui,
-                        &palette,
-                        Some(Icon::FileText),
-                        show_folder_lbl.as_ref(),
-                    )
-                {
-                    actions.push(Action::OpenFolder(folder.to_path_buf()));
+                if widgets::menu_item(
+                    ui,
+                    &palette,
+                    Some(Icon::FileText),
+                    show_folder_lbl.as_ref(),
+                ) {
+                    actions.push(Action::ShowFileInFolder {
+                        chat: chat.clone(),
+                        message: message.id.clone(),
+                        path: path.clone(),
+                    });
                     ui.close();
                 }
             }

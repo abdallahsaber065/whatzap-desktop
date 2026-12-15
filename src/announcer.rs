@@ -70,6 +70,13 @@ impl Announcer {
         }
     }
 
+    /// Drops `text` from the queue before it is spoken, when what it said
+    /// no longer holds.
+    pub fn retract(&mut self, category: Category, text: &str) {
+        self.queue
+            .retain(|(queued, said, _)| *queued != category || said != text);
+    }
+
     /// Drops the private text waiting to be spoken and empties the slots
     /// that hold some, so it is no longer readable in the tree: behind the
     /// lock screen, or once another account is on screen.

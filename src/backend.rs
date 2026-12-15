@@ -827,6 +827,12 @@ pub enum Command {
         card: Option<usize>,
         path: PathBuf,
     },
+    /// Shows a downloaded attachment in its folder off the interface thread.
+    ShowFileInFolder {
+        chat: ChatId,
+        message: String,
+        path: PathBuf,
+    },
     /// Opens the log, or shows it in its folder, off the interface thread;
     /// only a failure reports back.
     OpenLog(PathBuf),
@@ -1501,6 +1507,10 @@ pub enum Command {
     },
 }
 
+/// The warning shown when the phone leaves a reader's request for older
+/// messages unanswered. It is taken back once the phone answers.
+pub const PHONE_SILENT: &str = "Your phone did not send older messages. Check that it is online";
+
 #[derive(Debug)]
 pub enum Event {
     Blocklist {
@@ -1660,10 +1670,14 @@ pub enum Event {
         paths: Vec<PathBuf>,
         documents: bool,
     },
-    /// Live incoming message for desktop notification.
+    /// Live incoming message, for desktop notification when `notify` and
+    /// for ending its sender's typing state either way.
     Incoming {
         chat: ChatId,
         message: Box<Message>,
+        /// Whether it should raise a notification: unread, and not replayed
+        /// during history sync.
+        notify: bool,
     },
     Contacts(Vec<Contact>),
     /// Message search results with their query, newest first.
@@ -1803,6 +1817,11 @@ pub enum Event {
         chat: ChatId,
         more: bool,
         silent: bool,
+    },
+    /// A foreground phone-history page advanced the cursor without showing
+    /// rows. It counts as an answer from the phone, not a miss.
+    OlderProgress {
+        chat: ChatId,
     },
     /// Whether account privacy disables direct-chat read receipts.
     ReceiptsPrivacy {
@@ -1959,6 +1978,8 @@ pub enum Event {
         failure: ArchiveFailure,
     },
     Error(String),
+    /// An error sent earlier no longer holds, so its toast is taken back.
+    ErrorResolved(String),
     /// A change to a group's name or photo went to WhatsApp (`saving`), or
     /// WhatsApp answered it.
     GroupSaving {

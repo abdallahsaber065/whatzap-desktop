@@ -74,18 +74,35 @@ impl Worker {
             self.publish_blocklist(Some(crate::blocking::Failure::Offline));
             return;
         };
+        // Unblocking names every privacy id we know for the number: the
+        // library resolves a phone number through its own mapping and refuses
+        // without one, while a privacy-id unblock needs no mapping, and ours
+        // may be known when the library's is not (#1420). A block names the
+        // canonical jid alone, as before.
+        let targets = if blocked {
+            vec![jid]
+        } else {
+            self.unblock_targets(&jid)
+        };
         let Some(generation) = self.blocklist.begin_change() else {
             return;
         };
         self.publish_blocklist(None);
         let commands = self.commands.clone();
         tokio::spawn(async move {
-            let result = if blocked {
-                client.blocking().block(&jid).await
-            } else {
-                client.blocking().unblock(&jid).await
+            // Every name the unblock tries gets its request; the change
+            // counts as made when at least one was accepted, and the refetch
+            // that follows a success shows the server's list.
+            let mut accepted = false;
+            for target in &targets {
+                let attempt = if blocked {
+                    client.blocking().block(target).await
+                } else {
+                    client.blocking().unblock(target).await
+                };
+                accepted |= attempt.is_ok();
             }
-            .map_err(|_| ());
+            let result = accepted.then_some(()).ok_or(());
             let _ = commands.send(Command::BlockedSet {
                 generation,
                 chat,
@@ -93,6 +110,29 @@ impl Worker {
                 result,
             });
         });
+    }
+
+    /// The jids an unblock should name: every privacy id the archive mapping
+    /// knows for a phone number, so the request does not depend on the library
+    /// having learned the same mapping, and never picks just one of several
+    /// privacy ids a number may have had (#1420). Without a known mapping the
+    /// phone number itself is the only name.
+    fn unblock_targets(&self, jid: &Jid) -> Vec<Jid> {
+        if jid.is_lid() {
+            return vec![jid.clone()];
+        }
+        let number = jid.user_base();
+        let mut targets: Vec<Jid> = self
+            .lid_to_pn
+            .iter()
+            .filter(|(_, known)| *known == number)
+            .filter_map(|(lid, _)| format!("{lid}@lid").parse().ok())
+            .collect();
+        if targets.is_empty() {
+            return vec![jid.clone()];
+        }
+        targets.sort_by_key(|target| target.to_non_ad_string());
+        targets
     }
 
     pub(super) fn blocked_set(

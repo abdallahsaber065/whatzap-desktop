@@ -81,7 +81,7 @@ pub enum UpdateCheckState {
 fn http_client() -> Result<reqwest::blocking::Client> {
     let mut builder = reqwest::blocking::Client::builder()
         .user_agent(format!("WhatZapDesktop/{}", env!("CARGO_PKG_VERSION")));
-    if let Some(proxy) = crate::proxy::reqwest_proxy() {
+    if let Some(proxy) = crate::proxy::reqwest_proxy().map_err(anyhow::Error::msg)? {
         builder = builder.proxy(proxy);
     }
     Ok(builder.build()?)
@@ -91,7 +91,7 @@ fn http_client() -> Result<reqwest::blocking::Client> {
 pub fn updater() -> Result<Updater> {
     crate::proxy::https_ready();
     let mut builder = reqwest::blocking::Client::builder();
-    if let Some(proxy) = crate::proxy::reqwest_proxy() {
+    if let Some(proxy) = crate::proxy::reqwest_proxy().map_err(anyhow::Error::msg)? {
         builder = builder.proxy(proxy);
     }
     Ok(Updater::new(CONFIG, ReqwestTransport::new(builder)?))

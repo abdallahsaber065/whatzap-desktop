@@ -13926,7 +13926,11 @@ mod tests {
         assert_eq!(app.composer, "Look at these");
         click_review_button(&mut app, &ctx, "Discard attachments");
         assert!(app.pending.is_empty());
-        assert!(app.composer.is_empty(), "Close discards the caption");
+        assert_eq!(
+            app.composer, "Look at these",
+            "discarding attachments keeps the caption draft"
+        );
+        app.composer.clear();
         render(&mut app, &ctx);
         assert!(
             !app.copy_rows.lock().unwrap().is_empty(),
@@ -13947,7 +13951,10 @@ mod tests {
             vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
         );
         assert!(app.pending.is_empty(), "Escape cancels the review too");
-        assert!(app.composer.is_empty(), "Escape discards the caption");
+        assert_eq!(
+            app.composer, "Another caption",
+            "Escape keeps the caption draft"
+        );
     }
 
     /// A large paste renders without resizing; bounded backend pixels are uploaded on a later frame.
@@ -15952,6 +15959,16 @@ mod tests {
                 .expect("Bold menu item")
                 .2;
             if keyboard {
+                // The clipboard items come first; the arrow keys move focus
+                // down to Bold.
+                for _ in 0..4 {
+                    frame_sized(
+                        &mut app,
+                        &ctx,
+                        780.0,
+                        vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+                    );
+                }
                 frame_sized(
                     &mut app,
                     &ctx,

@@ -94,6 +94,13 @@ const AVATAR_FRESH: Duration = Duration::from_secs(24 * 60 * 60);
 const PHONE_PATIENCE: Duration = Duration::from_secs(30);
 /// Phone history-request batch size.
 const PHONE_BATCH: i32 = 50;
+/// Stub-only follow-on pages one foreground click may walk before yielding.
+const OLDER_STUB_PAGES: u32 = 4;
+/// Total time one foreground history click may spend walking stub pages.
+const OLDER_STUB_BUDGET: Duration = Duration::from_secs(60);
+/// Identical no-progress answers at the same anchor before backing off. The
+/// app still lets a later manual click retry.
+const OLDER_NO_PROGRESS_LIMIT: u32 = 3;
 /// `HistorySync.sync_type` for on-demand history responses.
 const ON_DEMAND: i32 = 6;
 
@@ -796,15 +803,22 @@ async fn receipts_allowed(
     client: &Client,
     jid: &Jid,
     commands: &mpsc::UnboundedSender<Command>,
+    wanted: bool,
 ) -> bool {
     if jid.is_group() {
-        return true;
+        // Group read receipts follow the reader's toggle too: before the
+        // read-self change, mark_read collected no ids when the toggle was off.
+        return wanted;
     }
     match client.fetch_privacy_settings().await {
         Ok(settings) => {
             let allowed = account_allows_receipts(&settings);
             let _ = commands.send(Command::ReceiptsPrivacy { disabled: !allowed });
-            allowed
+            let hides = client
+                .persistence_manager()
+                .get_device_snapshot()
+                .read_receipts_disabled;
+            read_receipt_goes(wanted, allowed, hides)
         }
         Err(error) => {
             log::debug!("receipt withheld: account privacy unavailable: {error}");
@@ -823,30 +837,26 @@ fn played_receipt_goes(account_allows: bool, library_hides: bool) -> bool {
     account_allows || library_hides
 }
 
+/// Whether a direct read receipt goes out. When the reader wants them sent it
+/// follows the played rule. When the reader turned them off, only the private
+/// `read-self` form may go, which the library sends exactly when the account
+/// hides read receipts: it tells the phone the chat was read and the sender
+/// learns nothing.
+fn read_receipt_goes(wanted: bool, account_allows: bool, library_hides: bool) -> bool {
+    if wanted {
+        played_receipt_goes(account_allows, library_hides)
+    } else {
+        library_hides
+    }
+}
+
 /// Like `receipts_allowed`, for a played receipt: see `played_receipt_goes`.
 async fn played_receipt_allowed(
     client: &Client,
     jid: &Jid,
     commands: &mpsc::UnboundedSender<Command>,
 ) -> bool {
-    if jid.is_group() {
-        return true;
-    }
-    match client.fetch_privacy_settings().await {
-        Ok(settings) => {
-            let allowed = account_allows_receipts(&settings);
-            let _ = commands.send(Command::ReceiptsPrivacy { disabled: !allowed });
-            let hides = client
-                .persistence_manager()
-                .get_device_snapshot()
-                .read_receipts_disabled;
-            played_receipt_goes(allowed, hides)
-        }
-        Err(error) => {
-            log::debug!("played receipt withheld: account privacy unavailable: {error}");
-            false
-        }
-    }
+    receipts_allowed(client, jid, commands, true).await
 }
 
 /// A sticker file's size and modification time, with the emojis read from it.
@@ -1388,7 +1398,9 @@ pub async fn run(
         presence_generation: 0,
         channel_list_generation: 0,
         pending_older: HashMap::new(),
+        older_cursors: HashMap::new(),
         older_warned: HashSet::new(),
+        phone_silence_shown: false,
         pending_avatars: HashMap::new(),
         channel_pictures: Default::default(),
         sticker_fetches: HashSet::new(),
@@ -2299,9 +2311,15 @@ struct Worker {
     channel_list_generation: u64,
     /// Pending phone-history requests by chat.
     pending_older: HashMap<ChatId, OlderRequest>,
+    /// Stub-only page cursors by canonical chat, kept in memory for this
+    /// session so the next click resumes past content-less phone entries.
+    older_cursors: HashMap<ChatId, HistoryAnchor>,
     /// Chats already told that the phone did not answer; cleared when the
     /// phone sends that chat's history or the link reconnects.
     older_warned: HashSet<ChatId>,
+    /// Whether the window shows the phone-silence warning. Any page from the
+    /// phone takes it back, so it outlives `older_warned`'s resets.
+    phone_silence_shown: bool,
     /// Deferred profile-picture requests and retry counts.
     pending_avatars: HashMap<(String, bool), u32>,
     /// Followed channels' pictures, which no profile-picture lookup finds.
@@ -2463,11 +2481,40 @@ struct ParsedHistory {
     stickers: Vec<wa::StickerMetadata>,
 }
 
+/// A position in history the phone can anchor an older-history request on.
+/// The wire field takes Unix seconds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HistoryAnchor {
+    id: String,
+    from_me: bool,
+    timestamp: i64,
+}
+
+impl HistoryAnchor {
+    fn is_older_than(&self, other: &Self) -> bool {
+        (self.timestamp, self.from_me, self.id.as_str())
+            < (other.timestamp, other.from_me, other.id.as_str())
+    }
+
+    fn is_older_than_pair(&self, timestamp: i64, id: &str) -> bool {
+        (self.timestamp, self.id.as_str()) < (timestamp, id)
+    }
+}
+
 /// A phone-history request waiting for its chunk.
 struct OlderRequest {
+    /// When the last page of this request was sent, for per-page patience.
     asked: Instant,
-    /// The oldest archived message when it was asked.
+    /// When the whole request started, across stub follow-on pages.
+    started: Instant,
+    /// The oldest archived message when the reader asked, for paging the view.
     before: super::PageKey,
+    /// The anchor the current page was requested from.
+    anchor: HistoryAnchor,
+    /// Stub-only follow-on pages already walked by this request.
+    stub_pages: u32,
+    /// Consecutive answers that neither added rows nor moved the anchor.
+    no_progress: u32,
     /// Whether the reader asked by scrolling to the top. Only these report a
     /// phone that does not answer.
     explicit: bool,
@@ -2480,6 +2527,15 @@ struct OlderRequest {
     /// The id the request went out under, once the send returns. The phone's
     /// answer names it, which is how the answer is matched to the request.
     request: Option<String>,
+}
+
+/// What one chat in an on-demand history chunk contributed.
+struct FiledChat {
+    chat: ChatId,
+    visible: usize,
+    more_on_phone: Option<bool>,
+    oldest_entry: Option<HistoryAnchor>,
+    added: usize,
 }
 
 /// A request that timed out, kept in case its answer still arrives.
@@ -2496,8 +2552,8 @@ const LATE_OLDER_LIMIT: usize = 32;
 /// The request an on-demand history answer belongs to.
 #[derive(Debug, PartialEq)]
 enum AnswerOwner {
-    /// The chat's request still waiting.
-    Pending,
+    /// The chat's request still waiting, by its key in `pending_older`.
+    Pending(ChatId),
     /// A request that timed out, by its place in `late_older`.
     Late(usize),
     /// No request here asked for it.
@@ -2525,6 +2581,8 @@ struct ParsedChat {
     lid_jid: Option<String>,
     /// Whether the phone reports more available history.
     more_on_phone: Option<bool>,
+    /// Oldest entry key in the chunk, including content-less stubs.
+    oldest_entry: Option<HistoryAnchor>,
     messages: Vec<ParsedMessage>,
     revoked: Vec<String>,
     poll_updates: Vec<HistoryPollUpdate>,
@@ -2560,6 +2618,9 @@ struct HistoryDiagnostics {
     encrypted_edits: usize,
     other_protocol: usize,
     unclassified: usize,
+    standalone_pins: usize,
+    pin_metadata: usize,
+    pin_add_ons: usize,
 }
 
 struct HistoryPollUpdate {
@@ -2928,6 +2989,7 @@ impl Worker {
         match self.archive.remove_chat_through(chat, through, true) {
             Ok(removed) => {
                 self.pending_older.remove(chat);
+                self.older_cursors.remove(chat);
                 self.late_older.retain(|late| late.chat != chat);
                 self.prefetch.forget_chat(chat);
                 if delete_media {
@@ -2967,6 +3029,7 @@ impl Worker {
         match self.archive.remove_chat_through(chat, through, false) {
             Ok(removed) => {
                 self.pending_older.remove(chat);
+                self.older_cursors.remove(chat);
                 self.late_older.retain(|late| late.chat != chat);
                 self.prefetch.forget_chat(chat);
                 if delete_media {
@@ -5900,6 +5963,22 @@ impl Worker {
                 {
                     self.emit_chat(&chat);
                 }
+                // An admin removing us is a leave, as our own is: the notice
+                // names us, and nothing else marks the group left.
+                if let GroupNotificationAction::Remove { participants, .. } = &*update.action
+                    && participants.iter().any(|participant| {
+                        [
+                            Some(&participant.jid),
+                            participant.phone_number.as_ref(),
+                            participant.lid.as_ref(),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .any(|jid| self.is_me(&self.canonical(jid)))
+                    })
+                {
+                    self.finish_leave(&chat, false);
+                }
                 self.request_group_info(&chat, true);
             }
             E::ArchiveUpdate(update) => {
@@ -6212,6 +6291,9 @@ impl Worker {
         self.older_ids_match = false;
         self.forward_queue = None;
         self.pending_older.clear();
+        self.older_cursors.clear();
+        // No phone is linked to be silent any more.
+        self.retract_phone_silence();
         self.pending_avatars.clear();
         // A star request belongs to the account that just left. A task that
         // finishes after logout must not write the next account, whose
@@ -7847,8 +7929,11 @@ impl Worker {
             .flatten()
             .unwrap_or(message);
         self.polish(&mut stored);
-        // Notify only for live incoming messages, not history replay.
-        let incoming = (unread && !self.syncing).then(|| stored.clone());
+        // Every live incoming message reaches the interface, read or not, so
+        // its sender's typing state ends; only an unread one outside the
+        // history's quiet window notifies.
+        let notify = unread && !self.syncing;
+        let incoming = (is_new && !stored.from_me).then(|| stored.clone());
         self.emit(Event::Messages {
             chat: chat.clone(),
             messages: vec![stored],
@@ -7867,6 +7952,7 @@ impl Worker {
             self.emit(Event::Incoming {
                 chat,
                 message: Box::new(message),
+                notify,
             });
         }
     }
@@ -8090,17 +8176,14 @@ impl Worker {
     }
 
     /// Archives a history chunk. `metadata` controls chat-state updates.
-    /// Returns each chat's message count and whether the phone has more.
+    /// Returns each chat's visible count, whether the phone has more, its
+    /// oldest entry key and how many rows were added.
     ///
     /// The chunk commits once. Committed statement by statement, a first
     /// sync rewrote and re-encrypted the same chat, index and table pages
     /// for every message it filed, and wrote many times the archive's size
     /// (#839). A write that fails still rolls back alone.
-    fn apply_history(
-        &mut self,
-        parsed: ParsedHistory,
-        metadata: bool,
-    ) -> Vec<(ChatId, usize, Option<bool>)> {
+    fn apply_history(&mut self, parsed: ParsedHistory, metadata: bool) -> Vec<FiledChat> {
         let (filed, view_once_downloads) =
             self.in_one_commit(|worker| worker.file_history(parsed, metadata));
         if self.gb.preserve_view_once && self.client.is_some() {
@@ -8154,7 +8237,7 @@ impl Worker {
         &mut self,
         parsed: ParsedHistory,
         metadata: bool,
-    ) -> (Vec<(ChatId, usize, Option<bool>)>, Vec<(ChatId, String)>) {
+    ) -> (Vec<FiledChat>, Vec<(ChatId, String)>) {
         // Chats whose listed pictures, documents or links changed, told
         // once each rather than once per imported message.
         let mut media_changed_in: HashSet<ChatId> = HashSet::new();
@@ -8647,12 +8730,18 @@ impl Worker {
                 // sessions skip asking instead of waiting out a silent phone.
                 let _ = self.archive.set_history_start(&id);
             }
-            filed.push((id, count, chat.more_on_phone));
+            filed.push(FiledChat {
+                chat: id,
+                visible: count,
+                more_on_phone: chat.more_on_phone,
+                oldest_entry: chat.oldest_entry,
+                added,
+            });
         }
         self.pump_poll_votes();
         self.pump_poll_history();
-        for (id, _, _) in &filed {
-            self.emit_chat(id);
+        for filed in &filed {
+            self.emit_chat(&filed.chat);
         }
         for chat in media_changed_in {
             self.emit(Event::ChatSharedChanged(chat));
@@ -8660,29 +8749,122 @@ impl Worker {
         (filed, view_once_downloads)
     }
 
+    /// Takes the phone-silence warning back, if it is showing. Every chat may
+    /// warn again then: a chat warned before would otherwise stay quiet
+    /// through a new silence while no warning is on screen.
+    fn retract_phone_silence(&mut self) {
+        if std::mem::take(&mut self.phone_silence_shown) {
+            self.older_warned.clear();
+            self.emit(Event::ErrorResolved(super::PHONE_SILENT.to_owned()));
+        }
+    }
+
     /// Completes the requests an on-demand history chunk answers. `session`
     /// is the id of the request the phone says it is answering.
-    fn answer_older(&mut self, filed: Vec<(ChatId, usize, Option<bool>)>, session: Option<&str>) {
-        for (chat, count, more_on_phone) in filed {
-            let more = count > 0 && more_on_phone != Some(false);
-            if count > 0 {
+    fn answer_older(&mut self, filed: Vec<FiledChat>, session: Option<&str>) {
+        // Any answer, even one with nothing older, shows the phone is online:
+        // the warning that it may not be no longer holds for any chat.
+        self.retract_phone_silence();
+        for filed in filed {
+            let FiledChat {
+                chat,
+                visible,
+                more_on_phone,
+                oldest_entry,
+                added,
+            } = filed;
+            let more = more_on_phone != Some(false)
+                && (visible > 0
+                    || added > 0
+                    || oldest_entry.is_some()
+                    || more_on_phone == Some(true));
+            if visible > 0 || added > 0 || oldest_entry.is_some() {
                 // The phone answers for this chat again; a later silence is news.
                 self.older_warned.remove(&chat);
             }
             match self.owner_of_answer(&chat, session) {
-                AnswerOwner::Pending => {
-                    let Some(request) = self.pending_older.remove(&chat) else {
+                AnswerOwner::Pending(key) => {
+                    let Some(mut request) = self.pending_older.remove(&key) else {
                         continue;
                     };
+                    let moved = oldest_entry
+                        .as_ref()
+                        .is_some_and(|entry| entry.is_older_than(&request.anchor));
+                    let progress = added > 0 || moved;
+                    if more {
+                        if let Some(entry) = &oldest_entry
+                            && entry.is_older_than(&request.anchor)
+                            && self
+                                .older_cursors
+                                .get(&chat)
+                                .is_none_or(|cursor| entry.is_older_than(cursor))
+                        {
+                            self.older_cursors.insert(chat.clone(), entry.clone());
+                        }
+                    } else {
+                        self.older_cursors.remove(&chat);
+                    }
+                    if progress {
+                        request.no_progress = 0;
+                    } else if more {
+                        request.no_progress = request.no_progress.saturating_add(1);
+                    }
+                    let stalled = !request.background
+                        && more
+                        && added == 0
+                        && !moved
+                        && request.no_progress >= OLDER_NO_PROGRESS_LIMIT;
+                    log::info!(
+                        "history reload: visible={visible}, added={added}, moved={moved}, more={more}, stub_pages={}, no_progress={}, stalled={stalled}",
+                        request.stub_pages,
+                        request.no_progress,
+                    );
                     if request.background {
                         // A background page fills the archive without moving
                         // the view. The app only learns that the archive holds
                         // more than it has paged.
-                        self.prefetch.finish_history(&chat, more, Instant::now());
+                        let now = Instant::now();
+                        if more && added == 0 && moved {
+                            // Content-less stubs moved the cursor: do not
+                            // spend a real page, resume on the next 5-min turn.
+                            self.prefetch.finish_stub_history(&chat, now);
+                        } else if more && added == 0 && !moved {
+                            // Repeated no-progress answer: back off this chat
+                            // instead of counting it as a page.
+                            self.prefetch.timeout_history(&chat, now);
+                        } else {
+                            self.prefetch.finish_history(&chat, more, now);
+                        }
                         self.emit(Event::OlderFetched {
                             chat,
                             more,
                             silent: true,
+                        });
+                        continue;
+                    }
+                    let budget_left = request.started.elapsed() < OLDER_STUB_BUDGET;
+                    let can_continue =
+                        added == 0 && moved && more && request.stub_pages < OLDER_STUB_PAGES && budget_left;
+                    if can_continue {
+                        let next_anchor = oldest_entry.clone().expect("moved requires an entry");
+                        self.emit(Event::OlderProgress { chat: chat.clone() });
+                        if !self.continue_older(chat.clone(), request, next_anchor) {
+                            self.emit(Event::OlderFetched {
+                                chat,
+                                more: true,
+                                silent: false,
+                            });
+                        }
+                        continue;
+                    }
+                    if added == 0 && moved && more {
+                        // Stub pages made progress but hit the per-click cap or
+                        // total deadline. The cursor stays for the next click.
+                        self.emit(Event::OlderProgress { chat: chat.clone() });
+                        self.emit(Event::OlderFetched {
+                            chat,
+                            more: true,
+                            silent: false,
                         });
                         continue;
                     }
@@ -8707,7 +8889,7 @@ impl Worker {
                     }
                     self.emit(Event::OlderFetched {
                         chat,
-                        more,
+                        more: more && !stalled,
                         silent: false,
                     });
                 }
@@ -8743,17 +8925,25 @@ impl Worker {
     /// of the same chat. Until an answer has been seen to carry a known id,
     /// an answer is matched by its chat, which is what the phone's ordering
     /// allows and what this worker did before ids were kept.
+    fn chat_key_matches(&self, key: &str, chat: &str) -> bool {
+        key == chat || self.canonical_str(key) == chat || self.canonical_str(chat) == key
+    }
+
     fn owner_of_answer(&mut self, chat: &str, session: Option<&str>) -> AnswerOwner {
-        let pending = self.pending_older.get(chat);
         if let Some(id) = session {
-            if pending.is_some_and(|request| request.request.as_deref() == Some(id)) {
+            if let Some(key) = self
+                .pending_older
+                .iter()
+                .find(|(_, request)| request.request.as_deref() == Some(id))
+                .map(|(key, _)| key.clone())
+            {
                 self.older_ids_match = true;
-                return AnswerOwner::Pending;
+                return AnswerOwner::Pending(key);
             }
             if let Some(index) = self
                 .late_older
                 .iter()
-                .position(|late| late.chat == chat && late.request.as_deref() == Some(id))
+                .position(|late| late.request.as_deref() == Some(id))
             {
                 self.older_ids_match = true;
                 return AnswerOwner::Late(index);
@@ -8761,17 +8951,32 @@ impl Worker {
             if self.older_ids_match {
                 // The id is none of ours. Only a request whose send has not
                 // returned yet has no id to compare, and may be this one.
-                return if pending.is_some_and(|request| request.request.is_none()) {
-                    AnswerOwner::Pending
-                } else {
-                    AnswerOwner::Unclaimed
+                return match self
+                    .pending_older
+                    .iter()
+                    .find(|(key, request)| {
+                        request.request.is_none() && self.chat_key_matches(key, chat)
+                    })
+                    .map(|(key, _)| key.clone())
+                {
+                    Some(key) => AnswerOwner::Pending(key),
+                    None => AnswerOwner::Unclaimed,
                 };
             }
         }
-        if pending.is_some() {
-            return AnswerOwner::Pending;
+        if let Some(key) = self
+            .pending_older
+            .keys()
+            .find(|key| self.chat_key_matches(key, chat))
+            .cloned()
+        {
+            return AnswerOwner::Pending(key);
         }
-        match self.late_older.iter().position(|late| late.chat == chat) {
+        match self
+            .late_older
+            .iter()
+            .position(|late| self.chat_key_matches(&late.chat, chat))
+        {
             Some(index) => AnswerOwner::Late(index),
             None => AnswerOwner::Unclaimed,
         }
@@ -8795,13 +9000,17 @@ impl Worker {
         let expired: Vec<ChatId> = self
             .pending_older
             .iter()
-            .filter(|(_, request)| request.asked.elapsed() > PHONE_PATIENCE)
+            .filter(|(_, request)| {
+                request.asked.elapsed() > PHONE_PATIENCE
+                    || request.started.elapsed() > OLDER_STUB_BUDGET
+            })
             .map(|(chat, _)| chat.clone())
             .collect();
-        for chat in expired {
-            let Some(request) = self.pending_older.remove(&chat) else {
+        for key in expired {
+            let Some(request) = self.pending_older.remove(&key) else {
                 continue;
             };
+            let chat = self.canonical_str(&key);
             let (explicit, background) = (request.explicit, request.background);
             self.remember_late(chat.clone(), request);
             if background {
@@ -8825,9 +9034,8 @@ impl Worker {
             // the reader made reports the silence, once per chat; later
             // retries back off quietly.
             if explicit && self.older_warned.insert(chat) {
-                self.emit(Event::Error(
-                    "Your phone did not send older messages. Check that it is online".to_owned(),
-                ));
+                self.phone_silence_shown = true;
+                self.emit(Event::Error(super::PHONE_SILENT.to_owned()));
             }
         }
     }
@@ -8859,12 +9067,37 @@ impl Worker {
             }
             return false;
         }
-        // Chats without messages request history from the current time.
-        let (id, from_me, timestamp) = match self.archive.oldest(&chat) {
-            Ok(Some(oldest)) => (oldest.id, oldest.from_me, oldest.timestamp),
-            _ => (String::new(), false, crate::util::now()),
-        };
-        self.request_history(chat, id, from_me, timestamp, explicit, background)
+        // A stub-page cursor wins when it is older than the archive's oldest
+        // visible row; chats without messages request history from now.
+        let anchor = self
+            .history_request_anchor(&chat)
+            .unwrap_or_else(|| HistoryAnchor {
+                id: String::new(),
+                from_me: false,
+                timestamp: crate::util::now(),
+            });
+        self.request_history(chat, anchor, explicit, background)
+    }
+
+    /// The oldest position known for a chat: a stub-page cursor when it is
+    /// older than the archive's oldest visible row, else that visible row.
+    fn history_request_anchor(&self, chat: &str) -> Option<HistoryAnchor> {
+        let oldest = self.archive.oldest(chat).ok().flatten();
+        self.older_cursors
+            .get(chat)
+            .filter(|cursor| {
+                oldest
+                    .as_ref()
+                    .is_none_or(|oldest| cursor.is_older_than_pair(oldest.timestamp, &oldest.id))
+            })
+            .cloned()
+            .or_else(|| {
+                oldest.as_ref().map(|oldest| HistoryAnchor {
+                    id: oldest.id.clone(),
+                    from_me: oldest.from_me,
+                    timestamp: oldest.timestamp,
+                })
+            })
     }
 
     fn reload_history(&mut self, chat: ChatId, message: String) {
@@ -8893,11 +9126,14 @@ impl Worker {
         // This repairs gaps inside existing history, even when the phone has
         // already told us there is nothing before the start of the chat.
         self.older_warned.remove(&chat);
+        self.older_cursors.remove(&chat);
         self.request_history(
             chat,
-            anchor.id,
-            anchor.from_me,
-            anchor.timestamp,
+            HistoryAnchor {
+                id: anchor.id,
+                from_me: anchor.from_me,
+                timestamp: anchor.timestamp,
+            },
             true,
             false,
         );
@@ -8906,9 +9142,7 @@ impl Worker {
     fn request_history(
         &mut self,
         chat: ChatId,
-        id: String,
-        from_me: bool,
-        timestamp: i64,
+        anchor: HistoryAnchor,
         explicit: bool,
         background: bool,
     ) -> bool {
@@ -8925,30 +9159,93 @@ impl Worker {
         };
         self.older_serial += 1;
         let serial = self.older_serial;
+        let request_id = client.generate_message_id();
+        let request_string = request_id.as_str().to_owned();
         self.pending_older.insert(
             chat.clone(),
             OlderRequest {
                 asked: Instant::now(),
-                before: (timestamp, id.clone()),
+                started: Instant::now(),
+                before: (anchor.timestamp, anchor.id.clone()),
+                anchor: anchor.clone(),
+                stub_pages: 0,
+                no_progress: 0,
                 explicit,
                 background,
                 serial,
-                request: None,
+                request: Some(request_string),
             },
         );
+        self.spawn_history_request(chat, serial, client, jid, anchor, request_id);
+        true
+    }
+
+    /// Sends one more stub follow-on page under the same foreground request.
+    fn continue_older(
+        &mut self,
+        chat: ChatId,
+        old: OlderRequest,
+        next_anchor: HistoryAnchor,
+    ) -> bool {
+        let Some(client) = self.client.clone() else {
+            return false;
+        };
+        let Some(jid) = Self::jid_of(&chat) else {
+            return false;
+        };
+        self.older_serial += 1;
+        let serial = self.older_serial;
+        let request_id = client.generate_message_id();
+        let request_string = request_id.as_str().to_owned();
+        self.pending_older.insert(
+            chat.clone(),
+            OlderRequest {
+                asked: Instant::now(),
+                started: old.started,
+                before: old.before,
+                anchor: next_anchor.clone(),
+                stub_pages: old.stub_pages.saturating_add(1),
+                no_progress: 0,
+                explicit: old.explicit,
+                background: old.background,
+                serial,
+                request: Some(request_string),
+            },
+        );
+        self.spawn_history_request(chat, serial, client, jid, next_anchor, request_id);
+        true
+    }
+
+    fn spawn_history_request(
+        &self,
+        chat: ChatId,
+        serial: u64,
+        client: Arc<Client>,
+        jid: Jid,
+        anchor: HistoryAnchor,
+        request_id: whatsapp_rust::MessageId,
+    ) {
         let commands = self.commands.clone();
         tokio::spawn(async move {
+            let id = anchor.id.clone();
             match client
                 // Despite its `Ms` name, the protocol field takes Unix seconds.
                 // https://github.com/tulir/whatsmeow/commit/54650307d891f89ab346a57953d316106caee371
-                .fetch_message_history(&jid, &id, from_me, timestamp, PHONE_BATCH)
+                .fetch_message_history_with_id(
+                    &jid,
+                    &id,
+                    anchor.from_me,
+                    anchor.timestamp,
+                    PHONE_BATCH,
+                    &request_id,
+                )
                 .await
             {
-                Ok(request) => {
+                Ok(()) => {
                     let _ = commands.send(Command::OlderSent {
                         chat,
                         serial,
-                        request,
+                        request: request_id.as_str().to_owned(),
                     });
                 }
                 Err(error) => {
@@ -8961,7 +9258,6 @@ impl Worker {
                 }
             }
         });
-        true
     }
 
     /// Records the id a history request went out under, so its answer can be
@@ -9951,19 +10247,21 @@ impl Worker {
             Command::SaveAttachmentAs { source, name } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let save_dir = shared_save_dir();
                 tokio::task::spawn_blocking(move || {
                     let mut dialog = rfd::FileDialog::new()
                         .set_title("Save attachment")
                         .set_file_name(&name);
-                    if let Some(downloads) = directories::UserDirs::new()
-                        .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
-                    {
-                        dialog = dialog.set_directory(downloads);
+                    if let Some(start) = save_dialog_dir(remembered_save_dir(&save_dir)) {
+                        dialog = dialog.set_directory(start);
                     }
                     // Cancelling the dialog saves nothing and says nothing.
                     let Some(target) = dialog.save_file() else {
                         return;
                     };
+                    if let Some(parent) = target.parent() {
+                        note_save_dir(&save_dir, parent);
+                    }
                     let event = match copy_unless_same_file(&source, &target) {
                         Ok(()) => Event::Info(format!(
                             "Saved {}",
@@ -9986,6 +10284,35 @@ impl Worker {
                 card,
                 path,
             } => self.attachment_missing(&chat, &message, card, &path),
+            Command::ShowFileInFolder {
+                chat,
+                message,
+                path,
+            } => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                let commands = self.commands.clone();
+                tokio::task::spawn_blocking(move || match crate::opener::show_in_folder(&path) {
+                    Ok(()) => {}
+                    Err(crate::opener::RevealError::Missing) => {
+                        let _ = commands.send(Command::AttachmentMissing {
+                            chat,
+                            message,
+                            card: None,
+                            path,
+                        });
+                        let _ = events.send(Event::Error(
+                            "This file is no longer on this computer. Download it again."
+                                .to_owned(),
+                        ));
+                        waker.wake();
+                    }
+                    Err(crate::opener::RevealError::Other(error)) => {
+                        let _ = events.send(Event::Error(error));
+                        waker.wake();
+                    }
+                });
+            }
             Command::OpenLog(path) => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
@@ -9999,16 +10326,16 @@ impl Worker {
             Command::SaveAttachments { files } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let save_dir = shared_save_dir();
                 tokio::task::spawn_blocking(move || {
                     let mut dialog = rfd::FileDialog::new().set_title("Save album");
-                    if let Some(downloads) = directories::UserDirs::new()
-                        .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
-                    {
-                        dialog = dialog.set_directory(downloads);
+                    if let Some(start) = save_dialog_dir(remembered_save_dir(&save_dir)) {
+                        dialog = dialog.set_directory(start);
                     }
                     let Some(folder) = dialog.pick_folder() else {
                         return;
                     };
+                    note_save_dir(&save_dir, &folder);
                     let mut saved = 0usize;
                     let mut failed = Vec::new();
                     for (source, name) in files {
@@ -10817,7 +11144,7 @@ impl Worker {
                 {
                     let _ = self.archive.queue_read_sync(&chat);
                     self.pump_read_sync();
-                    self.send_read_receipts(chat, ids);
+                    self.send_read_receipts(chat, ids, true);
                 }
             }
             Command::MarkStatusViewed { id, sender } => {
@@ -11376,6 +11703,8 @@ impl Worker {
                     log::warn!("unlinking a removed account timed out");
                 }
                 self.stop_bot().await;
+                // Before the account goes, so its warning does not outlive it.
+                self.retract_phone_silence();
                 self.emit(Event::AccountRemoved);
             }
             Command::Reconnect => {
@@ -12815,8 +13144,12 @@ impl Worker {
         let canonical = self.canonical_str(&chat);
         let hide_blue = self.gb.hide_blue_ticks_for(&canonical);
         let hide_second = self.gb.hide_second_tick_for(&canonical);
-        // Collect before advancing the archive's read position.
-        let ids = if receipts && !hide_blue {
+        // Collect before advancing the archive's read position. When receipts
+        // are off, the private `read-self` form still tells our own phone the
+        // chat was read without disclosing it to the sender.
+        let read_self =
+            !receipts && !hide_blue && !hide_second && !self.gb.read_receipts_on_reply;
+        let ids = if (receipts && !hide_blue) || read_self {
             self.archive
                 .unread_incoming(&chat, row.unread)
                 .unwrap_or_default()
@@ -12852,7 +13185,7 @@ impl Worker {
             let _ = self.archive.queue_read_sync(&chat);
             self.pump_read_sync();
         }
-        self.send_read_receipts(chat, ids);
+        self.send_read_receipts(chat, ids, receipts);
     }
 
     fn pump_read_sync(&mut self) {
@@ -12938,7 +13271,7 @@ impl Worker {
         }
     }
 
-    fn send_read_receipts(&self, chat: ChatId, ids: Vec<(String, String)>) {
+    fn send_read_receipts(&self, chat: ChatId, ids: Vec<(String, String)>, wanted: bool) {
         let canonical = self.canonical_str(&chat);
         if ids.is_empty() || self.gb.hide_blue_ticks_for(&canonical) {
             return;
@@ -12956,10 +13289,16 @@ impl Worker {
         let batches = read_receipt_batches(jid.is_group(), ids);
         let commands = self.commands.clone();
         tokio::spawn(async move {
-            if !receipts_allowed(&client, &jid, &commands).await {
+            if !receipts_allowed(&client, &jid, &commands, wanted).await {
                 return;
             }
             for ((list, sender), ids) in batches {
+                // A broadcast-list destination is not a private direct chat:
+                // the library sends `read`, not `read-self`, for it. When the
+                // reader turned receipts off, suppress those batches.
+                if !wanted && list.is_some() {
+                    continue;
+                }
                 let to = match list {
                     Some(list) => match list.parse::<Jid>() {
                         Ok(list) => list,
@@ -13414,15 +13753,18 @@ impl Worker {
             )
         });
         tokio::spawn(async move {
-            let cache_id = card.map_or_else(|| id.clone(), |index| format!("{id}-card-{index}"));
-            let cache_path = media_path(&cache, &chat, &cache_id, &mime, file_name.as_deref());
+            let slot = card.map(|index| format!("card-{index}"));
+            let unnamed = |dir: &Path| match slot.as_deref() {
+                Some(slot) => derived_media_path(dir, &chat, &id, slot, &mime),
+                None => media_path(dir, &chat, &id, &mime, file_name.as_deref()),
+            };
+            let cache_path = unnamed(&cache);
             let named = file_name
                 .as_deref()
                 .filter(|_| own_folder)
                 .and_then(|name| named_media_path(&dir, &mime, name));
             let keep_others = named.is_some();
-            let path = named
-                .unwrap_or_else(|| media_path(&dir, &chat, &cache_id, &mime, file_name.as_deref()));
+            let path = named.unwrap_or_else(|| unnamed(&dir));
             let result = with_attachment_deadline(deadline, async {
                 match fetch_attachment_cancellable(
                     &client,
@@ -13542,7 +13884,7 @@ impl Worker {
         let dir = self.dirs.media_cache_dir();
         let commands = self.commands.clone();
         tokio::spawn(async move {
-            let path = media_path(&dir, &chat, &format!("{id}-motion"), "video/mp4", None);
+            let path = derived_media_path(&dir, &chat, &id, "motion", "video/mp4");
             let result = with_attachment_deadline(
                 attachment_deadline(video.file_length),
                 download_attachment(&client, &video, &dir, &path, ATTACHMENT_DOWNLOAD_LIMIT),
@@ -13607,7 +13949,7 @@ impl Worker {
         let commands = self.commands.clone();
         let deadline = attachment_deadline(audio.file_length);
         tokio::spawn(async move {
-            let path = media_path(&dir, &chat, &format!("{id}-sticker-audio"), &mime, None);
+            let path = derived_media_path(&dir, &chat, &id, "sticker-audio", &mime);
             let result = with_attachment_deadline(deadline, async {
                 match fetch_attachment(
                     &client,
@@ -16060,12 +16402,12 @@ impl Worker {
                     quoted_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new(), quote)
                         .await?;
                 if let Some(audio_bytes) = audio {
-                    let audio_path = media_path(
+                    let audio_path = derived_media_path(
                         &dir,
                         &chat,
-                        &format!("{}-sticker-audio", row.id),
+                        &row.id,
+                        "sticker-audio",
                         "audio/ogg; codecs=opus",
-                        None,
                     );
                     if tokio::fs::write(&audio_path, &audio_bytes).await.is_ok()
                         && let Content::Sticker {
@@ -16736,16 +17078,30 @@ fn extension_for(mime: &str, file_name: Option<&str>) -> String {
     })
 }
 
+/// The most bytes a media file's name keeps before its extension. Linux and
+/// macOS allow 255 bytes in one name (Windows 255 UTF-16 units, which a name
+/// never has more of than UTF-8 bytes), and it must still fit with a `.` and
+/// a validated extension (17 bytes at most), a ` (999)` copy number from
+/// `publish_beside` (6), and the hidden staging file's `.` and
+/// `.{16 hex digits}.part` (23).
+const MAX_STEM_BYTES: usize = 200;
+
+/// Cuts `text` to at most `max` bytes, never inside a character.
+fn cut_to_bytes(text: &mut String, max: usize) {
+    text.truncate(text.floor_char_boundary(max));
+}
+
 /// A document's own name in the reader's download folder, made safe for
 /// every platform's file system: no path, no characters Windows refuses, no
-/// device names, no leading dot, at most 120 characters before a validated
-/// extension. `None` when nothing of the name is left.
+/// device names, no leading dot, at most 120 characters and
+/// `MAX_STEM_BYTES` bytes before a validated extension. `None` when nothing
+/// of the name is left.
 fn named_media_path(dir: &Path, mime: &str, file_name: &str) -> Option<PathBuf> {
     let extension = extension_for(mime, Some(file_name));
     // Only the last component of whatever path the sender's name holds.
     let name = file_name.rsplit(['/', '\\']).next().unwrap_or_default();
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    let stem: String = stem
+    let mut stem: String = stem
         .chars()
         .map(|c| {
             if c.is_control()
@@ -16759,6 +17115,7 @@ fn named_media_path(dir: &Path, mime: &str, file_name: &str) -> Option<PathBuf> 
         })
         .take(120)
         .collect();
+    cut_to_bytes(&mut stem, MAX_STEM_BYTES);
     let stem = stem
         .trim_start_matches(['.', ' '])
         .trim_end_matches(['.', ' ']);
@@ -16778,16 +17135,109 @@ fn named_media_path(dir: &Path, mime: &str, file_name: &str) -> Option<PathBuf> 
     Some(dir.join(format!("{stem}.{extension}")))
 }
 
+/// Where message `id`'s attachment lives in `dir`: a document keeps its name
+/// after a digest that tells it from every other message's file.
 fn media_path(dir: &Path, chat: &str, id: &str, mime: &str, file_name: Option<&str>) -> PathBuf {
+    slot_media_path(dir, chat, id, None, mime, file_name)
+}
+
+/// Where a file derived from message `id` (a motion photo's clip, an audio
+/// sticker's sound, a carousel card's picture) lives in the cache: `slot`
+/// names which one, kept apart from every message's own file.
+fn derived_media_path(dir: &Path, chat: &str, id: &str, slot: &str, mime: &str) -> PathBuf {
+    slot_media_path(dir, chat, id, Some(slot), mime, None)
+}
+
+/// A digest of everything that tells one cached file from another: the
+/// chat, the message id, and the derived file's slot.
+fn media_key(chat: &str, id: &str, slot: Option<&str>) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for part in [Some(chat), Some(id), slot] {
+        match part {
+            Some(part) => {
+                hasher.update([1]);
+                hasher.update((part.len() as u64).to_le_bytes());
+                hasher.update(part.as_bytes());
+            }
+            None => hasher.update([0]),
+        }
+    }
+    hasher.finalize()[..MEDIA_KEY_BYTES]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Bytes of the digest a cached file's name carries: 64 bits.
+const MEDIA_KEY_BYTES: usize = 8;
+
+fn slot_media_path(
+    dir: &Path,
+    chat: &str,
+    id: &str,
+    slot: Option<&str>,
+    mime: &str,
+    file_name: Option<&str>,
+) -> PathBuf {
     let extension = extension_for(mime, file_name);
+    let key = media_key(chat, id, slot);
+    let room = MAX_STEM_BYTES.saturating_sub(key.len() + 1);
     let stem = match file_name.and_then(|name| Path::new(name).file_stem()?.to_str()) {
-        Some(name) => format!("{}-{}", sanitize(id), sanitize(name)),
-        None => format!("{}-{}", sanitize(chat), sanitize(id)),
+        Some(name) => {
+            let mut id = sanitize(id);
+            cut_to_bytes(&mut id, room / 2);
+            let mut name = sanitize(name);
+            cut_to_bytes(&mut name, room.saturating_sub(id.len() + 1));
+            format!("{id}-{key}-{name}")
+        }
+        None => {
+            let mut readable = format!("{}-{}", sanitize(chat), sanitize(id));
+            if let Some(slot) = slot {
+                readable = format!("{readable}-{}", sanitize(slot));
+            }
+            cut_to_bytes(&mut readable, room);
+            format!("{readable}-{key}")
+        }
     };
     // The stem contains only ASCII alphanumerics, '_' and '-', and the validated
     // extension only alphanumerics and '-'. The single literal dot cannot create
     // a path component, drive prefix or alternate data stream on either OS.
     dir.join(format!("{stem}.{extension}"))
+}
+
+/// The folder save dialogs last settled on, for the whole run and every
+/// account: a field per worker would forget it on an account switch, and
+/// the folder is the operating system's, not an account's (#1435).
+fn shared_save_dir() -> Arc<std::sync::Mutex<Option<PathBuf>>> {
+    static SAVE_DIR: std::sync::OnceLock<Arc<std::sync::Mutex<Option<PathBuf>>>> =
+        std::sync::OnceLock::new();
+    SAVE_DIR
+        .get_or_init(|| Arc::new(std::sync::Mutex::new(None)))
+        .clone()
+}
+
+/// Where a save dialog opens: the folder the last one settled on, else
+/// the user's Downloads (#1435).
+fn save_dialog_dir(remembered: Option<PathBuf>) -> Option<PathBuf> {
+    remembered.or_else(|| {
+        directories::UserDirs::new().and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
+    })
+}
+
+/// Notes where a save dialog settled, for the next one (#1435).
+fn note_save_dir(save_dir: &Arc<std::sync::Mutex<Option<PathBuf>>>, dir: &Path) {
+    if let Ok(mut remembered) = save_dir.lock() {
+        *remembered = Some(dir.to_path_buf());
+    }
+}
+
+/// The folder the last save dialog settled on, if any (#1435).
+fn remembered_save_dir(save_dir: &Arc<std::sync::Mutex<Option<PathBuf>>>) -> Option<PathBuf> {
+    save_dir
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// Copy `source` to `target`, skipping a target that is the source itself:
@@ -19561,6 +20011,7 @@ fn parse_conversation_with_options(
     let mut clips = Vec::new();
     let mut pins = Vec::new();
     let mut newest = 0;
+    let mut oldest_entry: Option<HistoryAnchor> = None;
     for entry in &conversation.messages {
         let Some(info) = entry.message.as_option() else {
             diagnostics.missing_envelope += 1;
@@ -19574,7 +20025,21 @@ fn parse_conversation_with_options(
             diagnostics.missing_key += 1;
             continue;
         };
+        let entry_from_me = key.from_me.unwrap_or(false);
+        let entry_timestamp = info.message_timestamp.unwrap_or(0) as i64;
+        let candidate = HistoryAnchor {
+            id: id.clone(),
+            from_me: entry_from_me,
+            timestamp: entry_timestamp,
+        };
+        if oldest_entry
+            .as_ref()
+            .is_none_or(|oldest| candidate.is_older_than(oldest))
+        {
+            oldest_entry = Some(candidate);
+        }
         let Some(original) = info.message.as_option() else {
+            read_attached_history_pins(info, &id, &mut diagnostics, &mut pins);
             // A missed call the phone filed as a bare notice.
             if let Some(content) = info.message_stub_type.and_then(calls::missed_call_stub) {
                 let from_me = key.from_me.unwrap_or(false);
@@ -19663,6 +20128,7 @@ fn parse_conversation_with_options(
         });
         let edited = snapshot.is_some() || original.edited_message.is_set();
         diagnostics.edit_snapshots += usize::from(snapshot.is_some());
+        read_attached_history_pins(info, &id, &mut diagnostics, &mut pins);
         let base = unwrap_view_once_base(message);
         if let Some(protocol) = base.protocol_message.as_option() {
             if protocol.r#type == Some(wa::message::protocol_message::Type::MESSAGE_EDIT) {
@@ -19725,6 +20191,7 @@ fn parse_conversation_with_options(
             continue;
         }
         if let Some(pin) = base.pin_in_chat_message.as_option() {
+            diagnostics.standalone_pins += 1;
             let duration = base
                 .message_context_info
                 .as_option()
@@ -19961,6 +20428,7 @@ fn parse_conversation_with_options(
         pn_jid: conversation.pn_jid.clone(),
         lid_jid: conversation.lid_jid.clone(),
         more_on_phone,
+        oldest_entry,
         messages,
         revoked,
         clips,
@@ -19982,6 +20450,110 @@ fn pin_action(pin: &wa::message::PinInChatMessage, duration: u32) -> Option<(Str
         Some(wa::message::pin_in_chat_message::Type::UnpinForAll)
     );
     Some((id, pinned, duration))
+}
+
+/// A history snapshot can attach a pin to the message it affects. Use the
+/// message's archive id, which may differ from the outer key for an edit.
+/// The add-on key, when present, names the action and its author.
+fn read_attached_history_pins(
+    info: &wa::WebMessageInfo,
+    target: &str,
+    diagnostics: &mut HistoryDiagnostics,
+    pins: &mut Vec<HistoryPin>,
+) {
+    let snapshot_pin = |pinned, server_ms, sender_ms, duration, actor: Option<&wa::MessageKey>| {
+        // Use the action's time to order replays and calculate expiry. The
+        // parent may be months older than its pin and cannot supply this time.
+        let at = [server_ms, sender_ms]
+            .into_iter()
+            .flatten()
+            .map(|ms: i64| ms / 1000)
+            .find(|&at| at > 0)?;
+        let actor = actor.filter(|key| {
+            key.id
+                .as_deref()
+                .is_some_and(|id| !id.is_empty() && id != target)
+        });
+        Some(HistoryPin {
+            target: target.to_owned(),
+            pinned,
+            duration_secs: duration,
+            at,
+            pinner: crate::archive::Pinner {
+                by_me: actor.and_then(|key| key.from_me).unwrap_or(false),
+                sender: actor
+                    .and_then(|key| key.participant.clone().or_else(|| key.remote_jid.clone()))
+                    .unwrap_or_default(),
+            },
+        })
+    };
+    let duration_of =
+        |context: &wa::MessageAddOnContextInfo| context.message_add_on_duration_in_secs;
+
+    if let Some(pin) = info.pin_in_chat.as_option() {
+        diagnostics.pin_metadata += 1;
+        use wa::pin_in_chat::Type;
+        let pinned = match pin.r#type {
+            Some(Type::PinForAll) => Some(true),
+            Some(Type::UnpinForAll) => Some(false),
+            _ => None,
+        };
+        if let Some(pinned) = pinned {
+            pins.extend(snapshot_pin(
+                pinned,
+                pin.server_timestamp_ms,
+                pin.sender_timestamp_ms,
+                pin.message_add_on_context_info
+                    .as_option()
+                    .and_then(duration_of)
+                    .unwrap_or(0),
+                pin.key.as_option(),
+            ));
+        }
+    }
+    for add_on in &info.message_add_ons {
+        if add_on.message_add_on_type != Some(wa::message_add_on::MessageAddOnType::PinInChat) {
+            continue;
+        }
+        diagnostics.pin_add_ons += 1;
+        let Some(message) = add_on
+            .message_add_on
+            .as_option()
+            .map(wa::Message::get_base_message)
+        else {
+            continue;
+        };
+        let Some(pin) = message.pin_in_chat_message.as_option() else {
+            continue;
+        };
+        use wa::message::pin_in_chat_message::Type;
+        let pinned = match pin.r#type {
+            Some(Type::PinForAll) => true,
+            Some(Type::UnpinForAll) => false,
+            _ => continue,
+        };
+        if pin.key.as_option().and_then(|key| key.id.as_deref()) != Some(target) {
+            continue;
+        }
+        let duration = add_on
+            .add_on_context_info
+            .as_option()
+            .and_then(duration_of)
+            .or_else(|| {
+                message
+                    .message_context_info
+                    .as_option()
+                    .and_then(|context| context.message_add_on_duration_in_secs)
+            })
+            .unwrap_or(0);
+        pins.extend(snapshot_pin(
+            pinned,
+            add_on.server_timestamp_ms,
+            add_on.sender_timestamp_ms.or(pin.sender_timestamp_ms),
+            duration,
+            add_on.message_add_on_key.as_option(),
+        ));
+    }
 }
 
 /// Displayed emoji for a reaction: `text`, else `groupingKey` when text is empty.
@@ -20579,6 +21151,17 @@ mod tests {
     }
 
     #[test]
+    fn a_read_receipt_the_reader_turned_off_goes_only_as_read_self() {
+        assert!(read_receipt_goes(true, true, false));
+        assert!(read_receipt_goes(true, false, true));
+        assert!(!read_receipt_goes(true, false, false));
+        assert!(read_receipt_goes(false, false, true));
+        assert!(read_receipt_goes(false, true, true));
+        assert!(!read_receipt_goes(false, true, false));
+        assert!(!read_receipt_goes(false, false, false));
+    }
+
+    #[test]
     fn only_mp4_video_is_sent_as_a_video_message() {
         let video = |name: &str| {
             let mime = mime_guess2::from_path(name)
@@ -21102,22 +21685,58 @@ mod tests {
     #[test]
     fn media_paths_keep_document_names_and_map_mimes() {
         let dir = Path::new("/cache");
+        let chat = "1@s.whatsapp.net";
+        let name = |path: PathBuf| path.file_name().unwrap().to_str().unwrap().to_owned();
+        let key = media_key(chat, "ABC", None);
+        assert_eq!(key.len(), 2 * MEDIA_KEY_BYTES);
         assert_eq!(
-            media_path(dir, "1@s.whatsapp.net", "ABC", "image/jpeg", None),
-            PathBuf::from("/cache/1_s_whatsapp_net-ABC.jpg")
+            name(media_path(dir, chat, "ABC", "image/jpeg", None)),
+            format!("1_s_whatsapp_net-ABC-{key}.jpg")
         );
         assert_eq!(
-            media_path(
+            name(media_path(
                 dir,
-                "1@s.whatsapp.net",
+                chat,
                 "ABC",
                 "application/pdf",
                 Some("tax return.pdf")
-            ),
-            PathBuf::from("/cache/ABC-tax_return.pdf")
+            )),
+            format!("ABC-{key}-tax_return.pdf")
+        );
+        assert_eq!(
+            name(derived_media_path(dir, chat, "ABC", "motion", "video/mp4")),
+            format!(
+                "1_s_whatsapp_net-ABC-motion-{}.mp4",
+                media_key(chat, "ABC", Some("motion"))
+            )
         );
         assert_eq!(extension_for("audio/ogg; codecs=opus", None), "ogg");
         assert_eq!(extension_for("application/x-unknown", None), "x-unknown");
+    }
+
+    #[test]
+    fn a_sender_cannot_name_another_messages_cached_file() {
+        let dir = Path::new("/cache");
+        let group = "120363000000000000@g.us";
+        let peer = "1@s.whatsapp.net";
+        let pdf =
+            |chat: &str, id: &str| media_path(dir, chat, id, "application/pdf", Some("report.pdf"));
+        assert_ne!(pdf(group, "3EB0AA"), pdf(peer, "3EB0AA"));
+        assert_ne!(pdf(peer, "3EB0-AA"), pdf(peer, "3EB0_AA"));
+        let video = |id: &str| media_path(dir, group, id, "video/mp4", None);
+        let derived = |slot: &str| derived_media_path(dir, group, "3EB0AA", slot, "video/mp4");
+        for slot in ["motion", "audio", "card-0"] {
+            for id in [
+                format!("3EB0AA-{slot}"),
+                format!("3EB0AA_{}", slot.replace('-', "_")),
+            ] {
+                assert_ne!(derived(slot), video(&id), "{id}");
+            }
+        }
+        assert_ne!(derived("motion"), video("3EB0AA"));
+        assert_ne!(derived("card-0"), derived("card-1"));
+        assert_ne!(derived(""), video("3EB0AA"));
+        assert_eq!(pdf(group, "3EB0AA"), pdf(group, "3EB0AA"));
     }
 
     #[test]
@@ -21303,6 +21922,56 @@ mod tests {
             "gz"
         );
         assert_eq!(extension_for("image/jpeg", Some("no-extension")), "jpg");
+    }
+
+    /// Every name a download writes (the file, a numbered copy beside it, and
+    /// its hidden `.part` staging file) must fit the 255 bytes Linux and macOS
+    /// allow in one name, or the download fails with "File name too long".
+    #[test]
+    fn long_document_names_fit_the_file_system() {
+        const NAME_MAX: usize = 255;
+        let dir = Path::new("/downloads");
+        let id = "3EB0C431C26A1916E9A5F2";
+        let names = [
+            "a".repeat(300) + ".pdf",
+            "報告書".repeat(40) + ".pdf",
+            "📄".repeat(120) + ".pdf",
+        ];
+        for name in &names {
+            let paths = [
+                media_path(
+                    dir,
+                    "1@s.whatsapp.net",
+                    id,
+                    "application/pdf",
+                    Some(name),
+                ),
+                named_media_path(dir, "application/pdf", name).expect("a name is left"),
+            ];
+            for path in paths {
+                for candidate in [
+                    path.clone(),
+                    numbered_path(&path, 999),
+                    temporary_attachment_path(&numbered_path(&path, 999)),
+                ] {
+                    assert!(
+                        candidate.file_name().unwrap().len() <= NAME_MAX,
+                        "{candidate:?} is too long"
+                    );
+                }
+            }
+        }
+        // Cutting never touches the id, so two messages keep two files.
+        let long_id = "A".repeat(220);
+        let with_name = media_path(
+            dir,
+            "1@s.whatsapp.net",
+            &long_id,
+            "application/pdf",
+            Some(&names[0]),
+        );
+        let without_name = media_path(dir, "1@s.whatsapp.net", &long_id, "application/pdf", None);
+        assert_ne!(with_name, without_name);
     }
 
     #[test]
@@ -26632,7 +27301,9 @@ mod receipt_tests {
             presence_generation: 0,
             channel_list_generation: 0,
             pending_older: HashMap::new(),
+            older_cursors: HashMap::new(),
             older_warned: HashSet::new(),
+            phone_silence_shown: false,
             pending_avatars: HashMap::new(),
             channel_pictures: Default::default(),
             sticker_fetches: HashSet::new(),
@@ -30407,7 +31078,8 @@ mod receipt_tests {
         assert!(
             !events
                 .try_iter()
-                .any(|event| matches!(event, Event::Incoming { .. }))
+                .any(|event| matches!(event, Event::Incoming { notify: true, .. })),
+            "a late message does not notify"
         );
     }
 
@@ -32758,6 +33430,7 @@ mod chat_removal_tests {
                 pn_jid: None,
                 lid_jid: None,
                 more_on_phone: None,
+                oldest_entry: None,
                 messages: timestamps
                     .iter()
                     .map(|&at| ParsedMessage {
@@ -33921,7 +34594,15 @@ mod older_history_tests {
             CHAT.to_owned(),
             OlderRequest {
                 asked: Instant::now(),
+                started: Instant::now(),
                 before: (100, "m100".into()),
+                anchor: HistoryAnchor {
+                    id: "m100".into(),
+                    from_me: false,
+                    timestamp: 100,
+                },
+                stub_pages: 0,
+                no_progress: 0,
                 explicit,
                 background,
                 serial,
@@ -34398,6 +35079,251 @@ mod older_history_tests {
         worker.apply_history(history, true);
         worker.apply_history(chat_removal_tests::history(CHAT, &[90]), true);
         assert!(!worker.archive.history_start(CHAT).unwrap());
+    }
+
+    fn stub_history(chat: &str, oldest: HistoryAnchor, more: Option<bool>) -> ParsedHistory {
+        let mut history = chat_removal_tests::history(chat, &[]);
+        history.chats[0].oldest_entry = Some(oldest);
+        history.chats[0].more_on_phone = more;
+        history
+    }
+
+    fn resolved(events: &[Event]) -> bool {
+        events.iter().any(|event| {
+            matches!(event, Event::ErrorResolved(message) if message == crate::backend::PHONE_SILENT)
+        })
+    }
+
+    #[test]
+    fn stub_only_history_remembers_the_oldest_entry() {
+        let mut conversation = wa::Conversation::default();
+        conversation.id = CHAT.into();
+        conversation.end_of_history_transfer_type = Some(
+            wa::conversation::EndOfHistoryTransferType::COMPLETE_ON_DEMAND_SYNC_BUT_MORE_MSG_REMAIN_ON_PRIMARY,
+        );
+        for (id, timestamp) in [("stub-new", 200), ("stub-old", 50)] {
+            let mut entry = wa::HistorySyncMsg::default();
+            let mut info = wa::WebMessageInfo::default();
+            let mut key = wa::MessageKey::default();
+            key.id = Some(id.into());
+            key.from_me = Some(false);
+            key.remote_jid = Some(CHAT.into());
+            info.key = MessageField::some(key);
+            info.message_timestamp = Some(timestamp);
+            entry.message = MessageField::some(info);
+            conversation.messages.push(entry);
+        }
+        let parsed = parse_conversation(conversation);
+        assert_eq!(parsed.messages.len(), 0);
+        assert_eq!(
+            parsed.oldest_entry,
+            Some(HistoryAnchor {
+                id: "stub-old".into(),
+                from_me: false,
+                timestamp: 50,
+            })
+        );
+        assert_eq!(parsed.more_on_phone, Some(true));
+        let mut history = chat_removal_tests::history(CHAT, &[]);
+        history.chats[0].oldest_entry = parsed.oldest_entry;
+        history.chats[0].more_on_phone = parsed.more_on_phone;
+        assert!(history.chats[0].oldest_entry.is_some());
+    }
+
+    /// A stub-only page stores a cursor older than its anchor and reports
+    /// phone progress. Offline continuation ends safely with the cursor kept.
+    #[test]
+    fn a_stub_page_advances_the_cursor_and_counts_as_progress() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        asked(&mut worker, true, false, 1, Some("reader"));
+        let stub = HistoryAnchor {
+            id: "m50".into(),
+            from_me: false,
+            timestamp: 50,
+        };
+        let filed = worker.apply_history(stub_history(CHAT, stub.clone(), Some(true)), false);
+        worker.answer_older(filed, Some("reader"));
+        let events = drain(&events);
+        assert!(pages(&events) == 0);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::OlderProgress { chat } if chat == CHAT))
+        );
+        assert_eq!(fetched(&events), Some(true));
+        assert_eq!(worker.older_cursors.get(CHAT), Some(&stub));
+        assert!(worker.pending_older.is_empty());
+    }
+
+    /// At the per-click stub cap, the request yields, keeps the cursor, and
+    /// the next click anchors there.
+    #[test]
+    fn stub_cap_yields_and_next_click_resumes_from_cursor() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        asked(&mut worker, true, false, 1, Some("reader"));
+        worker.pending_older.get_mut(CHAT).unwrap().stub_pages = OLDER_STUB_PAGES;
+        let stub = HistoryAnchor {
+            id: "m50".into(),
+            from_me: false,
+            timestamp: 50,
+        };
+        let filed = worker.apply_history(stub_history(CHAT, stub.clone(), Some(true)), false);
+        worker.answer_older(filed, Some("reader"));
+        let events = drain(&events);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::OlderProgress { chat } if chat == CHAT))
+        );
+        assert_eq!(fetched(&events), Some(true));
+        assert!(pages(&events) == 0);
+        assert!(worker.pending_older.is_empty());
+        assert_eq!(
+            worker.history_request_anchor(CHAT),
+            Some(stub),
+            "next click asks the phone from the stub cursor"
+        );
+    }
+
+    /// Repeating the same anchor with no new rows is a no-progress answer:
+    /// the cursor does not move, no progress is reported, and one click sends
+    /// at most one request.
+    #[test]
+    fn a_repeated_no_progress_page_does_not_loop_or_report_progress() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        for serial in 1..=2 {
+            asked(&mut worker, true, false, serial, Some("reader"));
+            let same = HistoryAnchor {
+                id: "m100".into(),
+                from_me: false,
+                timestamp: 100,
+            };
+            let filed = worker.apply_history(stub_history(CHAT, same, Some(true)), false);
+            worker.answer_older(filed, Some("reader"));
+            let events = drain(&events);
+            assert!(
+                !events
+                    .iter()
+                    .any(|event| matches!(event, Event::OlderProgress { .. }))
+            );
+            assert_eq!(fetched(&events), Some(true));
+            assert!(worker.older_cursors.is_empty());
+            assert!(worker.pending_older.is_empty());
+        }
+    }
+
+    /// A pending request sent under a raw privacy id is completed when the
+    /// answer canonicalizes the chat to its phone number.
+    #[test]
+    fn an_answer_under_a_canonical_chat_matches_a_lid_request() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        let lid_chat = "123@lid";
+        worker.learn_lid("123", CHAT.split('@').next().unwrap());
+        worker.pending_older.insert(
+            lid_chat.to_owned(),
+            OlderRequest {
+                asked: Instant::now(),
+                started: Instant::now(),
+                before: (100, "m100".into()),
+                anchor: HistoryAnchor {
+                    id: "m100".into(),
+                    from_me: false,
+                    timestamp: 100,
+                },
+                stub_pages: 0,
+                no_progress: 0,
+                explicit: true,
+                background: false,
+                serial: 1,
+                request: Some("reader".into()),
+            },
+        );
+        worker.answer_older(
+            vec![FiledChat {
+                chat: CHAT.to_owned(),
+                visible: 0,
+                more_on_phone: Some(false),
+                oldest_entry: None,
+                added: 0,
+            }],
+            Some("reader"),
+        );
+        let events = drain(&events);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::OlderFetched { chat, more: false, silent: false } if chat == CHAT))
+        );
+        assert!(worker.pending_older.is_empty());
+    }
+
+    /// Background stub progress does not spend a real page and keeps the
+    /// chat eligible after the ordinary gap.
+    #[test]
+    fn a_background_stub_page_keeps_the_page_budget() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        prefetching(&mut worker);
+        worker
+            .prefetch
+            .set_chats(&[Chat::new(CHAT.into(), "First".into())]);
+        asked(&mut worker, false, true, 1, Some("bg"));
+        let stub = HistoryAnchor {
+            id: "m50".into(),
+            from_me: false,
+            timestamp: 50,
+        };
+        let filed = worker.apply_history(stub_history(CHAT, stub, Some(true)), false);
+        worker.answer_older(filed, Some("bg"));
+        let events = drain(&events);
+        assert_eq!(silences(&events), [true]);
+        assert!(worker.pending_older.is_empty());
+        let now = Instant::now();
+        assert!(
+            worker
+                .prefetch
+                .next_history(now + prefetch::HISTORY_GAP + Duration::from_secs(1), false)
+                .as_deref()
+                == Some(CHAT),
+            "the chat remains askable after the gap"
+        );
+    }
+
+    /// Any on-demand answer or account logout takes the silence warning back.
+    #[test]
+    fn an_answer_takes_back_the_phone_silence_warning() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        waiting(&mut worker, true);
+        worker.expire_older_requests();
+        assert_eq!(warnings(&drain(&events)), 1);
+        worker.answer_older(
+            vec![FiledChat {
+                chat: CHAT.to_owned(),
+                visible: 0,
+                more_on_phone: Some(false),
+                oldest_entry: None,
+                added: 0,
+            }],
+            None,
+        );
+        assert!(resolved(&drain(&events)));
+    }
+
+    #[tokio::test]
+    async fn leaving_the_account_takes_back_the_warning() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        waiting(&mut worker, true);
+        worker.expire_older_requests();
+        assert_eq!(warnings(&drain(&events)), 1);
+        worker.handle_command(Command::RemoveAccount).await;
+        let events = drain(&events);
+        assert!(resolved(&events));
+        let resolution = events
+            .iter()
+            .position(|event| matches!(event, Event::ErrorResolved(_)));
+        let removal = events
+            .iter()
+            .position(|event| matches!(event, Event::AccountRemoved));
+        assert!(resolution.is_some() && removal.is_some() && resolution < removal);
     }
 }
 

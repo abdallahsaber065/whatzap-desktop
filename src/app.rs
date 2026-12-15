@@ -172,6 +172,9 @@ pub const INFO_TOAST_LIFETIME: Duration = Duration::from_millis(3200);
 const MAX_ERROR_TOASTS: usize = 3;
 /// Typing-state timeout when no stop event arrives.
 const TYPING_TIMEOUT: Duration = Duration::from_secs(12);
+/// How fresh a message must be for its whole second to be trusted as newer
+/// than a typing state received before it, in seconds of arrival delay.
+const PROMPT: f64 = 10.0;
 /// How long the chat list's search waits after the last keystroke before it
 /// scans the archive, which takes seconds on a long history.
 const SEARCH_DELAY: Duration = Duration::from_millis(250);
@@ -602,6 +605,8 @@ pub struct App {
     pub dropping: bool,
     /// Where the Ctrl/Cmd+V shortcut stands across frames.
     paste_keys: PasteKeys,
+    /// The paste the composer menu queued, and the draft that asked for it.
+    pending_paste: Option<PendingPaste>,
     /// Open emoji, GIF, or sticker picker tab.
     pub picker: Option<PickerTab>,
     /// Picker anchor at the composer button.
@@ -1757,6 +1762,7 @@ impl App {
             sweep: None,
             dropping: false,
             paste_keys: PasteKeys::default(),
+            pending_paste: None,
             picker: None,
             picker_anchor: None,
             picker_search: String::new(),
@@ -3012,6 +3018,7 @@ impl App {
         self.zoom_applied = false;
         self.window_hidden = false;
         self.paste_keys = PasteKeys::default();
+        self.pending_paste = None;
         self.hide_intent = false;
         self.wants_show = false;
         self.reopen = false;
@@ -3942,6 +3949,68 @@ impl App {
         })
     }
 
+    /// Ends a sender's typing state when their message arrives: only theirs
+    /// in a group, every state in a direct chat. A delayed message older than
+    /// a typing state does not end it.
+    fn end_typing(&mut self, chat: &str, sender: &str, sent_at: i64) {
+        use crate::model::ChatKind;
+        let group = ChatKind::from_id(chat) == ChatKind::Group;
+        let now = Instant::now();
+        let wall = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |wall| wall.as_secs_f64());
+        let Some(typers) = self.typing.get_mut(chat) else {
+            return;
+        };
+        let ends = |since: Instant| {
+            Self::message_ends_typing(
+                now.saturating_duration_since(since).as_secs_f64(),
+                wall,
+                sent_at,
+            )
+        };
+        if group {
+            typers.retain(|(who, _, since)| who != sender || !ends(*since));
+        } else {
+            typers.retain(|(_, _, since)| !ends(*since));
+        }
+    }
+
+    /// Whether a message sent at `sent_at` can end a typing state that began
+    /// `ago` seconds before the message was handled, at wall-clock second
+    /// `wall`.
+    fn message_ends_typing(ago: f64, wall: f64, sent_at: i64) -> bool {
+        let age = wall - sent_at as f64;
+        ago > age || age < PROMPT
+    }
+
+    /// Moves typing state saved under a privacy id to the phone number once
+    /// the mapping is learned.
+    fn rekey_typing(&mut self, from: &str, to: &str) {
+        if from == to {
+            return;
+        }
+        if let Some(typers) = self.typing.remove(from) {
+            self.typing.entry(to.to_owned()).or_default().extend(typers);
+        }
+        for typers in self.typing.values_mut() {
+            for (who, _, _) in typers.iter_mut() {
+                if who == from {
+                    *who = to.to_owned();
+                }
+            }
+            let mut kept: Vec<(String, crate::model::ChatActivity, Instant)> = Vec::new();
+            for typer in typers.drain(..) {
+                match kept.iter_mut().find(|(who, _, _)| *who == typer.0) {
+                    Some(existing) if existing.2 < typer.2 => *existing = typer,
+                    Some(_) => {}
+                    None => kept.push(typer),
+                }
+            }
+            *typers = kept;
+        }
+    }
+
     /// Active typers and voice recorders in a chat, with their display names.
     pub fn typing_in(&self, chat: &str) -> Vec<(String, String, crate::model::ChatActivity)> {
         self.typing
@@ -4035,6 +4104,7 @@ impl App {
                 chats,
                 state,
             } => {
+                self.rekey_typing(&from, &to);
                 if !self.events_hidden
                     && let Some(Dialog::ConfirmBlock { chat, .. }) = &mut self.dialog
                     && chat == &from
@@ -4429,7 +4499,12 @@ impl App {
                         .collect();
                 }
             }
-            Event::Incoming { chat, message } => {
+            Event::Incoming {
+                chat,
+                message,
+                notify,
+            } => {
+                self.end_typing(&chat, &message.sender, message.timestamp);
                 if !message.from_me && !chat.ends_with("@g.us") {
                     self.block_status.remove(&chat);
                 }
@@ -4439,7 +4514,9 @@ impl App {
                     crate::mcp::config::WebhookEventKind::MessageReceived
                 };
                 self.emit_mcp_webhook_for_message(&message, wh_kind);
-                self.maybe_notify(&chat, &message);
+                if notify {
+                    self.maybe_notify(&chat, &message);
+                }
                 self.maybe_auto_reply(&chat, &message);
             }
             Event::Picked {
@@ -5082,6 +5159,13 @@ impl App {
                 }
             }
             Event::SyncProgress(percent) => self.sync_percent = Some(percent),
+            Event::OlderProgress { chat } => {
+                // A foreground page that advanced the stub cursor is an
+                // answer from the phone, not a miss, even without rows.
+                if let Some(conversation) = self.conversations.get_mut(&chat) {
+                    conversation.phone_delivered = true;
+                }
+            }
             Event::OlderFetched { chat, more, silent } => {
                 let conversation = self.conversations.entry(chat).or_default();
                 if silent {
@@ -6052,12 +6136,42 @@ impl App {
                     ));
                 }
             }
+            Event::ErrorResolved(message) => {
+                // What this account said no longer holds, whatever the toast.
+                let shown = if message == crate::backend::PHONE_SILENT {
+                    crate::i18n::gettext(self.locale, crate::backend::PHONE_SILENT).into_owned()
+                } else {
+                    message.clone()
+                };
+                let said = self.toast_said(&shown);
+                self.announcer
+                    .retract(crate::announcer::Category::Error, &said);
+                if message == crate::backend::PHONE_SILENT {
+                    self.account_mut().phone_silent = false;
+                    // Another account's phone may still be silent.
+                    if self.accounts.iter().any(|account| account.phone_silent) {
+                        return;
+                    }
+                }
+                self.toasts.retain(|toast| {
+                    toast.kind != ToastKind::Error
+                        || (toast.message != message && toast.message != shown)
+                });
+            }
             Event::Error(message) => {
                 self.sticker_import_pending = false;
+                if message == crate::backend::PHONE_SILENT {
+                    self.account_mut().phone_silent = true;
+                }
                 // The worker sends the English catalog key. `gettext` only
                 // accepts a static key, so unknown errors stay as the worker
                 // wrote them.
                 let shown = match message.as_str() {
+                    crate::backend::PHONE_SILENT => crate::i18n::gettext(
+                        self.locale,
+                        "Your phone did not send older messages. Check that it is online",
+                    )
+                    .into_owned(),
                     "This chat already has three pinned messages" => crate::i18n::gettext(
                         self.locale,
                         "This chat already has three pinned messages",
@@ -7280,6 +7394,12 @@ impl App {
     /// requests never report a silent phone.
     pub fn fetch_older(&mut self, chat: &str, explicit: bool) {
         let account = &mut self.accounts[self.active];
+        // Every request wakes the phone, and an iPhone shows a "Finished
+        // syncing" notification for each one. Without Fetch older history,
+        // only the reader asks: opening an empty or short chat does not.
+        if !explicit && !account.settings.history_prefetch {
+            return;
+        }
         let Some(conversation) = account.conversations.get_mut(chat) else {
             return;
         };
@@ -8360,8 +8480,8 @@ impl App {
                 account.save_settings(&self.files);
             }
         }
-        if !self.typing.is_empty() || self.composing {
-            ctx.request_repaint_after(Duration::from_secs(1));
+        if let Some(wait) = self.typing_expiry(now) {
+            ctx.request_repaint_after(wait);
         }
         // A pin that has run out its seven days is no longer on the message,
         // and the worker only speaks when a pin changes. Drop it from the
@@ -9606,6 +9726,17 @@ impl App {
                 open::that_detached(path).map_err(|error| error.to_string())
             }),
             Action::OpenLog(path) => self.backend.send(Command::OpenLog(path)),
+            Action::ShowFileInFolder {
+                chat,
+                message,
+                path,
+            } => {
+                self.backend.send(Command::ShowFileInFolder {
+                    chat,
+                    message,
+                    path,
+                });
+            }
             Action::ExportChat {
                 chat,
                 include_media,
@@ -10205,17 +10336,6 @@ impl App {
                 self.gb.video_edits.clear();
                 self.gb.video_origins.clear();
                 self.gb.video_edit_busy.clear();
-                self.composer.clear();
-                self.composer_mentions.clear();
-                self.extra_mentions.clear();
-                self.emoji_start = None;
-                self.mention_start = None;
-                self.reply_to = None;
-                if let Some(chat) = self.open_chat.clone() {
-                    self.drafts.remove(&chat);
-                    self.draft_mentions.remove(&chat);
-                    self.store_draft(&chat, "");
-                }
                 self.pending.clear();
                 self.pending_view_once = false;
                 self.forget_unstaged_pictures();
@@ -11602,6 +11722,13 @@ impl App {
             }
             Action::StartRecording => {
                 if self.open_chat.is_some() && self.recording.is_none() {
+                    // Stop any active or pending voice playback before opening
+                    // the microphone so speakers do not bleed into the recording.
+                    self.player.stop();
+                    self.voice_chat = None;
+                    self.voice_clip_chat = None;
+                    self.voice_wanted = None;
+                    self.sticker_audio_wanted = None;
                     self.picker = None;
                     self.composer_tools_open = false;
                     // An offline demo never opens the microphone.
@@ -12076,6 +12203,18 @@ impl App {
             }
             Action::FormatComposer { format, start, end } => {
                 self.format_composer(ctx, format, start, end);
+            }
+            Action::CopyComposer { start, end } => {
+                self.copy_composer(ctx, start, end);
+            }
+            Action::CutComposer { start, end } => {
+                self.cut_composer(ctx, start, end);
+            }
+            Action::SelectComposerAll => {
+                self.select_composer_all(ctx);
+            }
+            Action::PasteComposer => {
+                self.paste_composer(ctx);
             }
             Action::SearchGifs(query) => {
                 self.gif_query = query.trim().to_owned();
@@ -12641,6 +12780,18 @@ impl App {
                 }
             }
             Action::MessageMenuOpened => self.open_message_menu = None,
+            Action::PointMessage(id) => {
+                if let Some(chat) = self.open_chat.clone() {
+                    // The reader chose where they are: a replied message
+                    // still loading does not take the list back later.
+                    self.pending_follow = None;
+                    self.message_cursor.insert(chat, id);
+                    self.focus_search = false;
+                    self.focus_composer = false;
+                    // The list takes focus when it is next drawn.
+                    self.focus_messages = true;
+                }
+            }
             Action::FocusMessages => {
                 if self.current_chat().is_some() {
                     // The Calls tab keeps its history beside the chat, as
@@ -13136,11 +13287,22 @@ impl App {
                 if value == self.settings.proxy {
                     return;
                 }
-                if !value.is_empty()
-                    && let Err(error) = crate::proxy::Proxy::parse(&value)
-                {
-                    self.toast_error(error);
-                    return;
+                if !value.is_empty() {
+                    let refused = match crate::proxy::Proxy::parse(&value) {
+                        Ok(proxy) if proxy.carries_downloads() => None,
+                        Ok(_) => Some(
+                            crate::i18n::gettext(
+                                self.locale,
+                                "This proxy address can't be used for downloads. Check the user name and password.",
+                            )
+                            .into_owned(),
+                        ),
+                        Err(error) => Some(error),
+                    };
+                    if let Some(error) = refused {
+                        self.toast_error(error);
+                        return;
+                    }
                 }
                 self.settings.proxy = value.clone();
                 self.mark_settings_dirty();
@@ -13709,6 +13871,29 @@ impl App {
             .iter()
             .filter(|chat| chat.pinned && !chat.archived)
             .count()
+    }
+
+    /// How long until the next typing state runs out: our own composing
+    /// state `COMPOSING_TIMEOUT` after the last keystroke, or a contact's
+    /// `TYPING_TIMEOUT` after their last update. `tick` drops each one at
+    /// its frame, so one wake at the deadline replaces a frame every second.
+    fn typing_expiry(&self, now: Instant) -> Option<Duration> {
+        // Both checks are strict, so wake just past the deadline.
+        const PAST: Duration = Duration::from_millis(5);
+        let composing = (self.composing && self.open_chat.is_some())
+            .then_some(self.last_keystroke)
+            .flatten()
+            .map(|last| last + COMPOSING_TIMEOUT);
+        let typing = self
+            .typing
+            .values()
+            .flatten()
+            .map(|(_, _, since)| *since + TYPING_TIMEOUT);
+        composing
+            .into_iter()
+            .chain(typing)
+            .min()
+            .map(|at| at.saturating_duration_since(now) + PAST)
     }
 
     /// Tells the backend whether the person is looking at the app, so the
@@ -14821,6 +15006,20 @@ impl App {
         } else {
             self.scrolling.apply(ctx);
             self.route_scroll(ctx);
+            // A menu paste joins the frame's input as the keyboard's own
+            // would, so files and pictures still go through the same path.
+            // It belongs to the draft that asked for it: a notification or
+            // link that opened another chat or account first drops it.
+            if let Some(paste) = self.pending_paste.take()
+                && paste.account == self.account().id
+                && paste.chat == self.open_chat
+                && paste.editing == self.editing
+                && self.chat_view()
+            {
+                ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("composer-text")));
+                ctx.input_mut(|input| input.events.push(paste.event));
+                self.focus_composer = true;
+            }
             Self::paste_shift_insert(ctx);
             self.take_drops_and_pastes(ctx);
         }
@@ -14920,6 +15119,77 @@ impl App {
         self.emoji_start = None;
         self.mention_start = None;
         self.focus_composer = true;
+    }
+
+    /// Copies the composer's selected character range.
+    fn copy_composer(&mut self, ctx: &egui::Context, start: usize, end: usize) {
+        if let Some(text) = composer_char_range(&self.composer, start, end) {
+            ctx.copy_text(text);
+        }
+    }
+
+    /// Copies and removes the composer's selected character range.
+    fn cut_composer(&mut self, ctx: &egui::Context, start: usize, end: usize) {
+        let Some(text) = composer_char_range(&self.composer, start, end) else {
+            return;
+        };
+        ctx.copy_text(text);
+        let id = egui::Id::unique("composer-text");
+        let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+        let original = egui::text::CCursorRange::two(
+            egui::text::CCursor::new(start),
+            egui::text::CCursor::new(end),
+        );
+        let mut undo = state.undoer();
+        undo.add_undo(&(original, self.composer.clone()));
+        let bytes = composer_char_bytes(&self.composer, start, end);
+        self.composer.replace_range(bytes, "");
+        let range = egui::text::CCursorRange::one(egui::text::CCursor::new(start));
+        undo.feed_state(
+            ctx.input(|input| input.time),
+            &(range, self.composer.clone()),
+        );
+        state.set_undoer(undo);
+        state.cursor.set_char_range(Some(range));
+        egui::TextEdit::store_state(ctx, id, state);
+        ctx.memory_mut(|memory| memory.request_focus(id));
+        self.emoji_start = None;
+        self.mention_start = None;
+        self.focus_composer = true;
+    }
+
+    /// Selects the composer's whole draft.
+    fn select_composer_all(&mut self, ctx: &egui::Context) {
+        let id = egui::Id::unique("composer-text");
+        let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+        let range = egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(self.composer.chars().count()),
+        );
+        state.cursor.set_char_range(Some(range));
+        egui::TextEdit::store_state(ctx, id, state);
+        ctx.memory_mut(|memory| memory.request_focus(id));
+    }
+
+    /// Pastes the clipboard on the next frame, as Ctrl/Cmd+V would.
+    fn paste_composer(&mut self, ctx: &egui::Context) {
+        let text = if cfg!(test) {
+            ctx.data_mut(|data| {
+                data.remove_temp::<String>(egui::Id::unique("fixture-clipboard-text"))
+            })
+            .unwrap_or_default()
+        } else {
+            clipboard_text().unwrap_or_default()
+        };
+        self.pending_paste = Some(PendingPaste {
+            account: self.account().id.clone(),
+            chat: self.open_chat.clone(),
+            editing: self.editing.clone(),
+            event: egui::Event::Paste(text),
+        });
+        self.emoji_start = None;
+        self.mention_start = None;
+        ctx.request_repaint();
     }
 
     /// Inserts text at the composer cursor or end.
@@ -15349,6 +15619,15 @@ fn mention_refs(ids: &[String]) -> Vec<crate::model::MentionRef> {
 /// How long after Ctrl/Cmd goes up a V release still completes the paste
 /// shortcut: a quick tap often lets go of the modifier first (#494).
 const PASTE_RELEASE_GRACE: f64 = 0.5;
+
+/// A paste the composer menu queued for the next frame. It only applies
+/// while the same account, chat and edited message own the field.
+struct PendingPaste {
+    account: AccountId,
+    chat: Option<ChatId>,
+    editing: Option<String>,
+    event: egui::Event,
+}
 
 /// Follows the Ctrl/Cmd+V shortcut across frames.
 ///
@@ -16485,7 +16764,7 @@ impl PendingMaximize {
 /// xdg-activation request, and Hyprland focuses the window for it when
 /// `misc:focus_on_activate` is on, as Omarchy sets it: a window in a special
 /// workspace then opens that workspace over what the user is doing (#530).
-fn hyprland(signature: bool, desktop: Option<&str>) -> bool {
+pub(crate) fn hyprland(signature: bool, desktop: Option<&str>) -> bool {
     signature
         && desktop.is_some_and(|desktop| {
             desktop
@@ -16510,6 +16789,28 @@ pub use calls::CallPerson;
 /// at a time, so each range stops short of the whitespace at its edges, and a
 /// selection over several lines gets a range per line that has text. Monospace
 /// is one range, since its marker is not limited to a line on the phone.
+/// The composer characters in `start..end`, if the range is a real one.
+fn composer_char_range(text: &str, start: usize, end: usize) -> Option<String> {
+    if start >= end {
+        return None;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if end > chars.len() {
+        return None;
+    }
+    Some(chars[start..end].iter().collect())
+}
+
+/// The byte range of composer characters `start..end`.
+fn composer_char_bytes(text: &str, start: usize, end: usize) -> std::ops::Range<usize> {
+    let byte = |at| {
+        text.char_indices()
+            .nth(at)
+            .map_or(text.len(), |(byte, _)| byte)
+    };
+    byte(start)..byte(end)
+}
+
 fn composer_format_spans(
     text: &str,
     start: usize,
@@ -20141,6 +20442,7 @@ mod tests {
         let (backend, mut commands, events) = Backend::recording_with_events();
         app.backend = backend;
         app.link = LinkStatus::Connected;
+        app.account_mut().settings.history_prefetch = true;
         let chat = "4915700000003@s.whatsapp.net";
         let conversation = app.conversations.entry(chat.into()).or_default();
         conversation.merge(vec![message(chat, "m1", 100)], false);
@@ -20178,6 +20480,51 @@ mod tests {
             [false; 0],
             "a chat at its start is not asked again"
         );
+    }
+
+    /// Without Fetch older history, opening an empty chat or loading a short
+    /// one does not ask the phone; the reader's request still does.
+    #[test]
+    fn automatic_phone_requests_wait_for_fetch_older_history() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        assert!(!app.account().settings.history_prefetch);
+        let chat = "4915700000004@s.whatsapp.net";
+        app.conversations.entry(chat.into()).or_default().complete = true;
+        let mut asked = || {
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .filter_map(|command| match command {
+                    Command::FetchOlder { explicit, .. } => Some(explicit),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        app.fetch_older(chat, false);
+        assert!(asked().is_empty(), "opening an empty chat stays quiet");
+        app.fetch_older(chat, true);
+        assert_eq!(asked(), [true], "the reader's request still asks");
+    }
+
+    /// The phone-silence warning is retracted when the worker says it no
+    /// longer holds, keeping unrelated errors.
+    #[test]
+    fn a_resolved_error_takes_its_toast_back() {
+        let mut app = app();
+        let (backend, events) = Backend::detached();
+        app.backend = backend;
+        for message in [crate::backend::PHONE_SILENT, "Could not save the attachment"] {
+            events.send(Event::Error(message.into())).unwrap();
+        }
+        app.handle_events();
+        assert_eq!(app.toasts.len(), 2);
+        events
+            .send(Event::ErrorResolved(crate::backend::PHONE_SILENT.into()))
+            .unwrap();
+        app.handle_events();
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].message, "Could not save the attachment");
     }
 
     #[test]

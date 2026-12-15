@@ -528,21 +528,34 @@ fn decode_still(path: &Path) -> Option<Decoded> {
 
 /// Decodes animated GIF with the `image` crate.
 fn decode_image(path: &Path, extension: &str, limit: usize) -> Option<Decoded> {
-    use image::AnimationDecoder;
     if extension != "gif" {
         return decode_webp(path, limit);
     }
-    let file = std::fs::File::open(path).ok()?;
-    let reader = std::io::BufReader::new(file);
-    let frames = image::codecs::gif::GifDecoder::new(reader)
-        .ok()?
-        .into_frames();
+    decode_gif(&image_source(path)?, limit)
+}
+
+/// Decodes animated GIF within the same limits as stills and WebP. The
+/// `image` crate's GIF decoder starts without limits, and its frames are
+/// composited on a canvas of the size the file declares, so a file of a few
+/// bytes could ask for gigabytes before a single pixel was read.
+fn decode_gif(bytes: &[u8], limit: usize) -> Option<Decoded> {
+    use image::{AnimationDecoder, ImageDecoder};
+    let mut decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    decoder.set_limits(image_limits()).ok()?;
     let mut decoded = Vec::new();
-    for frame in frames.take(limit) {
+    for frame in decoder.into_frames().take(limit) {
         let frame = frame.ok()?;
         let (numerator, denominator) = frame.delay().numer_denom_ms();
         let delay = Duration::from_millis(u64::from(numerator / denominator.max(1)).max(20));
         let image = frame.into_buffer();
+        // A poster fits both sides, as an animated WebP's does.
+        let image = if limit == 1 && (image.width() > MAX_WIDTH || image.height() > MAX_WIDTH) {
+            image::DynamicImage::ImageRgba8(image)
+                .thumbnail(MAX_WIDTH, MAX_WIDTH)
+                .to_rgba8()
+        } else {
+            image
+        };
         decoded.push((to_color_image(&image), delay));
     }
     Some(Decoded { frames: decoded })
@@ -606,6 +619,36 @@ fn to_color_image(image: &image::RgbaImage) -> ColorImage {
 fn decode_video(path: &Path, limit: usize) -> Option<Decoded> {
     // Decode WhatsApp's H.264 MP4s in-process and use ffmpeg for other codecs.
     decode_mp4(path, limit).or_else(|| decode_with_ffmpeg(path, limit))
+}
+
+/// The demuxer `ffmpeg` and `ffprobe` must read a file with, or `None` for
+/// a file they are not given. The extension comes from the sender, so the
+/// format is pinned rather than probed: a probed `.m3u8` playlist or `.sdp`
+/// would have ffmpeg fetch addresses from the network, past the proxy.
+fn ffmpeg_format(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    match extension.as_str() {
+        "mp4" | "m4v" | "mov" | "3gp" => Some("mov"),
+        "webm" | "mkv" => Some("matroska"),
+        _ => None,
+    }
+}
+
+/// The size ffmpeg scales a `width` x `height` video to: at most
+/// [`MAX_WIDTH`] wide and [`MAX_IMAGE_SIDE`] tall, as decoded WebP and GIF
+/// frames are, keeping the aspect ratio, with an even height.
+fn ffmpeg_size(width: u32, height: u32) -> (u32, u32) {
+    let (width, height) = (u64::from(width.max(1)), u64::from(height.max(1)));
+    let (numerator, denominator) =
+        if u64::from(MAX_WIDTH) * height <= u64::from(MAX_IMAGE_SIDE) * width {
+            (u64::from(MAX_WIDTH).min(width), width)
+        } else {
+            (u64::from(MAX_IMAGE_SIDE).min(height), height)
+        };
+    let out_width = (width * numerator / denominator).clamp(1, u64::from(MAX_WIDTH)) as u32;
+    let out_height =
+        ((height * numerator / denominator).clamp(2, u64::from(MAX_IMAGE_SIDE)) as u32) & !1;
+    (out_width, out_height)
 }
 
 /// Decodes an MP4 video track in-process.
@@ -1419,6 +1462,7 @@ pub(crate) fn avcc_to_annex_b(out: &mut Vec<u8>, sample: &[u8]) {
 }
 
 fn decode_with_ffmpeg(path: &Path, limit: usize) -> Option<Decoded> {
+    let format = ffmpeg_format(path)?;
     if !ffmpeg_present() {
         return None;
     }
@@ -1426,6 +1470,10 @@ fn decode_with_ffmpeg(path: &Path, limit: usize) -> Option<Decoded> {
         .args([
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            format,
             "-select_streams",
             "v:0",
             "-show_entries",
@@ -1443,12 +1491,18 @@ fn decode_with_ffmpeg(path: &Path, limit: usize) -> Option<Decoded> {
     if width == 0 || height == 0 {
         return None;
     }
-    let out_width = width.min(MAX_WIDTH);
-    // Use even dimensions and preserve aspect ratio.
-    let out_height = ((height as u64 * out_width as u64 / width as u64) as u32).max(2) & !1;
+    let (out_width, out_height) = ffmpeg_size(width, height);
     let fps = 15u32;
     let mut child = crate::ffmpeg::command()
-        .args(["-v", "error", "-i"])
+        .args([
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            format,
+            "-i",
+        ])
         .arg(path)
         .args([
             "-an",
@@ -2856,6 +2910,73 @@ Input #0, mov,mp4, from 'phone.mov':
         assert_eq!((poster.width, poster.height), (1280, 720));
         assert!((2..=4).contains(&poster.seconds), "seconds={}", poster.seconds);
         assert!(poster.picture.is_some());
+    }
+
+    fn gif_bytes(width: u32, height: u32, frames: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+            for index in 0..frames {
+                let shade = if index % 2 == 0 { 40 } else { 200 };
+                let frame = image::Frame::from_parts(
+                    image::RgbaImage::from_pixel(width, height, image::Rgba([shade, 0, 0, 255])),
+                    0,
+                    0,
+                    image::Delay::from_numer_denom_ms(100, 1),
+                );
+                encoder.encode_frame(frame).unwrap();
+            }
+        }
+        bytes
+    }
+
+    #[test]
+    fn a_gif_declaring_a_huge_canvas_is_refused() {
+        let mut bytes = gif_bytes(1, 1, 2);
+        assert!(decode_gif(&bytes, MAX_FRAMES).is_some());
+        bytes[6..10].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]);
+        assert!(decode_gif(&bytes, 1).is_none());
+        assert!(decode_gif(&bytes, MAX_FRAMES).is_none());
+    }
+
+    #[test]
+    fn tall_gif_posters_bound_both_sides() {
+        let bytes = gif_bytes(64, 2048, 2);
+        let poster = decode_gif(&bytes, 1).unwrap();
+        let size = poster.frames[0].0.size;
+        assert!(size.into_iter().all(|side| side <= MAX_WIDTH as usize));
+        let playback = decode_gif(&bytes, MAX_FRAMES).unwrap();
+        assert_eq!(playback.frames.len(), 2);
+        assert_eq!(playback.frames[0].0.size, [64, 2048]);
+    }
+
+    #[test]
+    fn ffmpeg_reads_only_pinned_video_containers() {
+        for (name, format) in [
+            ("clip.mp4", Some("mov")),
+            ("clip.MOV", Some("mov")),
+            ("clip.3gp", Some("mov")),
+            ("clip.webm", Some("matroska")),
+            ("list.m3u8", None),
+            ("session.sdp", None),
+            ("concat.ffconcat", None),
+            ("noextension", None),
+        ] {
+            assert_eq!(ffmpeg_format(Path::new(name)), format, "{name}");
+        }
+    }
+
+    #[test]
+    fn ffmpeg_frames_fit_both_sides() {
+        assert_eq!(ffmpeg_size(1280, 720), (320, 180));
+        assert_eq!(ffmpeg_size(200, 101), (200, 100));
+        let (width, height) = ffmpeg_size(320, 100_000);
+        assert!(height <= MAX_IMAGE_SIDE && height % 2 == 0, "{height}");
+        assert!((1..=MAX_WIDTH).contains(&width));
+        let (width, height) = ffmpeg_size(100_000, 1);
+        assert_eq!((width, height), (MAX_WIDTH, 2));
+        let (width, height) = ffmpeg_size(u32::MAX, u32::MAX);
+        assert!(width <= MAX_WIDTH && height <= MAX_IMAGE_SIDE);
     }
 }
 

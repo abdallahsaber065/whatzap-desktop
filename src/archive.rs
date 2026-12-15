@@ -185,7 +185,9 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 CREATE TABLE IF NOT EXISTS chat_removals (
     chat TEXT PRIMARY KEY,
-    through INTEGER NOT NULL
+    through INTEGER NOT NULL,
+    muted_until INTEGER,
+    mute_updated_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS message_removals (
     account TEXT NOT NULL DEFAULT '',
@@ -264,6 +266,9 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
         "account",
         "TEXT NOT NULL DEFAULT ''",
     ),
+    // A removed chat keeps its mute so it stays quiet when someone writes again.
+    ("chat_removals", "muted_until", "INTEGER"),
+    ("chat_removals", "mute_updated_at", "INTEGER"),
     ("messages", "history_order", "INTEGER"),
     ("messages", "thumbnail", "BLOB"),
     ("messages", "mentions", "TEXT NOT NULL DEFAULT '[]'"),
@@ -427,10 +432,11 @@ const SEARCH_COLUMNS: &str = "chat, id, sender, sender_name, from_me, timestamp,
 /// never drawn.
 const BARE_COLUMNS: &str = "chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, NULL AS thumbnail, mentions, forwarded, delivered_at, read_at, history_order";
 
-/// The lowercased text a search matches: text, captions, file names, poll
-/// questions, contact names and places, one per line.
-/// `Content::text_matching` previews from the same fields.
-const SEARCHED_TEXT: &str = "lower(
+/// The text a search matches, folded by [`SEARCH_KEY`] so case and accents
+/// do not matter: text, captions, file names, poll questions, contact names
+/// and places, one per line. `Content::text_matching` previews from the same
+/// fields.
+const SEARCHED_TEXT: &str = "search_key(
     coalesce(json_extract(content, '$.text'), '') || char(10) ||
     coalesce(json_extract(content, '$.caption'), '') || char(10) ||
     coalesce(json_extract(content, '$.file_name'), '') || char(10) ||
@@ -439,16 +445,44 @@ const SEARCHED_TEXT: &str = "lower(
     coalesce(json_extract(content, '$.name'), '')
 )";
 
-/// A `LIKE` pattern that finds `needle` anywhere, with its wildcards taken
-/// as text, or `None` for a blank needle.
+/// The SQL function that folds text as [`crate::util::search_key`] does, so
+/// "voce" finds "Você" in the archive as it does in the chat list.
+const SEARCH_KEY: &str = "search_key";
+
+/// Lets the archive's SQL call [`SEARCH_KEY`].
+fn register_search_key(connection: &Connection) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    connection.create_scalar_function(
+        SEARCH_KEY,
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            let text = context
+                .get_raw(0)
+                .as_str_or_null()
+                .map_err(|error| rusqlite::Error::UserFunctionError(error.into()))?;
+            Ok(text.map(crate::util::search_key))
+        },
+    )
+}
+
+/// A `LIKE` pattern that finds `needle` anywhere, folded as the searched
+/// text is and with its wildcards taken as text, or `None` for a blank
+/// needle.
 fn search_pattern(needle: &str) -> Option<String> {
     let needle = needle.trim();
     (!needle.is_empty()).then(|| {
+        // A lone accent folds to nothing; kept as typed, it matches nothing
+        // rather than every message.
+        let key = crate::util::search_key(needle);
+        let key = if key.is_empty() {
+            needle.to_owned()
+        } else {
+            key
+        };
         format!(
             "%{}%",
-            needle
-                .to_lowercase()
-                .replace('\\', "\\\\")
+            key.replace('\\', "\\\\")
                 .replace('%', "\\%")
                 .replace('_', "\\_")
         )
@@ -605,6 +639,7 @@ impl Archive {
 
     fn prepare(connection: Connection) -> Result<Self> {
         connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+        register_search_key(&connection)?;
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(labels::SCHEMA)?;
         connection.execute_batch(polls::SCHEMA)?;
@@ -630,11 +665,23 @@ impl Archive {
         Ok(Self { connection })
     }
 
-    /// Creates a chat or replaces a phone-number title with a better name.
+    /// Creates a chat or replaces a phone-number title with a better name. A
+    /// chat removed while muted takes that mute back when its row returns,
+    /// unless the arriving snapshot carries a newer state of its own.
     pub fn upsert_chat(&self, chat: &Chat) -> Result<()> {
         self.connection.execute(
-            "INSERT INTO chats (id, name, kind, last_activity, unread, archived, pinned, muted_until, pinned_at, group_subject_known)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            "INSERT INTO chats (id, name, kind, last_activity, unread, archived, pinned,
+                muted_until, pinned_at, group_subject_known, mute_updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                CASE
+                    WHEN (SELECT mute_updated_at FROM chat_removals WHERE chat = ?1) IS NOT NULL
+                        THEN (SELECT muted_until FROM chat_removals WHERE chat = ?1)
+                    WHEN ?8 IS NULL
+                        THEN (SELECT muted_until FROM chat_removals WHERE chat = ?1)
+                    ELSE ?8
+                END,
+                ?9, ?10,
+                (SELECT mute_updated_at FROM chat_removals WHERE chat = ?1))
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 group_subject_known = excluded.group_subject_known,
@@ -659,10 +706,14 @@ impl Archive {
         Ok(())
     }
 
-    /// Inserts a chat row only when missing.
+    /// Inserts a chat row only when missing, muted as it was before its
+    /// removal if it was.
     pub fn ensure_chat(&self, id: &str, name: &str) -> Result<()> {
         self.connection.execute(
-            "INSERT OR IGNORE INTO chats (id, name, kind) VALUES (?1, ?2, ?3)",
+            "INSERT OR IGNORE INTO chats (id, name, kind, muted_until, mute_updated_at)
+             VALUES (?1, ?2, ?3,
+                (SELECT muted_until FROM chat_removals WHERE chat = ?1),
+                (SELECT mute_updated_at FROM chat_removals WHERE chat = ?1))",
             params![id, name, kind_name(ChatKind::from_id(id))],
         )?;
         Ok(())
@@ -1338,8 +1389,30 @@ impl Archive {
             params![lid, pn],
         )?;
         self.connection.execute(
-            "INSERT INTO chat_removals (chat, through) SELECT ?2, through FROM chat_removals WHERE chat = ?1
-             ON CONFLICT(chat) DO UPDATE SET through = MAX(through, excluded.through)",
+            "INSERT INTO chat_removals (chat, through, muted_until, mute_updated_at)
+             SELECT ?2, through, muted_until, mute_updated_at FROM chat_removals WHERE chat = ?1
+             ON CONFLICT(chat) DO UPDATE SET
+                through = MAX(through, excluded.through),
+                muted_until = CASE
+                    WHEN (excluded.muted_until IS NOT NULL OR excluded.mute_updated_at IS NOT NULL)
+                     AND ((chat_removals.muted_until IS NULL
+                           AND chat_removals.mute_updated_at IS NULL)
+                          OR (excluded.mute_updated_at IS NOT NULL
+                              AND (chat_removals.mute_updated_at IS NULL
+                                   OR excluded.mute_updated_at
+                                       > chat_removals.mute_updated_at)))
+                    THEN excluded.muted_until
+                    ELSE chat_removals.muted_until END,
+                mute_updated_at = CASE
+                    WHEN (excluded.muted_until IS NOT NULL OR excluded.mute_updated_at IS NOT NULL)
+                     AND ((chat_removals.muted_until IS NULL
+                           AND chat_removals.mute_updated_at IS NULL)
+                          OR (excluded.mute_updated_at IS NOT NULL
+                              AND (chat_removals.mute_updated_at IS NULL
+                                   OR excluded.mute_updated_at
+                                       > chat_removals.mute_updated_at)))
+                    THEN excluded.mute_updated_at
+                    ELSE chat_removals.mute_updated_at END",
             params![lid_chat, phone_chat])?;
         self.connection.execute(
             "INSERT INTO message_removals (account, chat, id)
@@ -1513,10 +1586,25 @@ impl Archive {
              WHERE id = ?4 AND EXISTS(SELECT 1 FROM chats WHERE id = ?1)",
             params![lid_chat, pn, phone_chat, phone_chat],
         )?;
+        // A mute saved for the removed chat outlives the merge. The privacy id
+        // may have recreated the row unmuted, so restore it unless the merged
+        // row carries a state of its own at the same or a later timestamp.
+        let restored = transaction.execute(
+            "UPDATE chats SET
+                muted_until = (SELECT muted_until FROM chat_removals WHERE chat = ?1),
+                mute_updated_at = (SELECT mute_updated_at FROM chat_removals WHERE chat = ?1)
+             WHERE id = ?1
+               AND EXISTS (SELECT 1 FROM chat_removals WHERE chat = ?1
+                   AND (muted_until IS NOT NULL OR mute_updated_at IS NOT NULL))
+               AND (mute_updated_at IS NULL
+                   OR mute_updated_at < COALESCE(
+                       (SELECT mute_updated_at FROM chat_removals WHERE chat = ?1), -1))",
+            params![phone_chat],
+        )?;
         self.purge_chat_rows(&lid_chat)?;
         transaction.execute("DELETE FROM chats WHERE id = ?1", params![lid_chat])?;
         transaction.commit()?;
-        Ok(changed > 0 || favorite || removed > 0 || had_lid_chat)
+        Ok(changed > 0 || favorite || removed > 0 || had_lid_chat || restored > 0)
     }
 
     /// Both copies of each message that merging `from` into `to` meets and
@@ -2384,12 +2472,26 @@ impl Archive {
         Ok(removed)
     }
 
-    /// Removes a chat with everything stored for it.
+    /// Removes a chat with everything stored for it. Its mute outlives the
+    /// row, so a chat that comes back stays quiet until it is unmuted.
     ///
     /// `existed` reports whether a chat row was actually there, so a replayed
     /// sync action does not announce a removal twice.
     pub fn delete_chat(&self, chat: &str) -> Result<Removed> {
         let media = self.chat_media(chat)?;
+        self.connection.execute(
+            "INSERT INTO chat_removals (chat, through, muted_until, mute_updated_at)
+             SELECT id, COALESCE((SELECT through FROM chat_removals WHERE chat = ?1), 0),
+                 muted_until, mute_updated_at
+             FROM chats WHERE id = ?1
+                 AND (muted_until IS NOT NULL OR mute_updated_at IS NOT NULL)
+             ON CONFLICT(chat) DO UPDATE SET
+                 muted_until = excluded.muted_until,
+                 mute_updated_at = excluded.mute_updated_at
+             WHERE COALESCE(excluded.mute_updated_at, -1)
+                 >= COALESCE(chat_removals.mute_updated_at, -1)",
+            params![chat],
+        )?;
         let existed = self
             .connection
             .execute("DELETE FROM chats WHERE id = ?1", params![chat])?
@@ -4399,6 +4501,113 @@ pub(crate) mod tests {
         let hits = archive.search_messages("e", 1).expect("search");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id, "m3", "newest first");
+    }
+
+    #[test]
+    fn a_deleted_chats_mute_survives_its_return() {
+        let archive = Archive::in_memory().unwrap();
+        let id = "1@s.whatsapp.net";
+        archive.ensure_chat(id, "Fixture").unwrap();
+        archive.set_muted_at(id, Some(0), 200).unwrap();
+        archive.delete_chat(id).unwrap();
+        assert!(archive.chat(id).unwrap().is_none());
+        archive.ensure_chat(id, "Fixture").unwrap();
+        assert_eq!(archive.chat(id).unwrap().unwrap().muted_until, Some(0));
+        archive.set_muted_at(id, None, 300).unwrap();
+        assert_eq!(archive.chat(id).unwrap().unwrap().muted_until, None);
+        archive.delete_chat(id).unwrap();
+        archive.ensure_chat(id, "Fixture").unwrap();
+        assert_eq!(archive.chat(id).unwrap().unwrap().muted_until, None);
+    }
+
+    #[test]
+    fn a_recreated_chat_takes_its_stored_mute_over_stale_history() {
+        let archive = Archive::in_memory().unwrap();
+        let id = "1@s.whatsapp.net";
+        archive.ensure_chat(id, "Fixture").unwrap();
+        archive.set_muted_at(id, Some(0), 200).unwrap();
+        archive.delete_chat(id).unwrap();
+        archive
+            .upsert_chat(&Chat::new(id.into(), "History name".into()))
+            .unwrap();
+        assert_eq!(archive.chat(id).unwrap().unwrap().muted_until, Some(0));
+        archive.set_muted_at(id, None, 300).unwrap();
+        archive.delete_chat(id).unwrap();
+        let mut history = Chat::new(id.into(), "History name".into());
+        history.muted_until = Some(0);
+        archive.upsert_chat(&history).unwrap();
+        assert_eq!(archive.chat(id).unwrap().unwrap().muted_until, None);
+    }
+
+    #[test]
+    fn a_history_mute_survives_deletion_without_a_timestamp() {
+        let archive = Archive::in_memory().unwrap();
+        let id = "1@s.whatsapp.net";
+        let mut history = Chat::new(id.into(), "Fixture".into());
+        history.muted_until = Some(0);
+        archive.upsert_chat(&history).unwrap();
+        archive.delete_chat(id).unwrap();
+        archive
+            .upsert_chat(&Chat::new(id.into(), "Fixture".into()))
+            .unwrap();
+        assert_eq!(archive.chat(id).unwrap().unwrap().muted_until, Some(0));
+        archive.set_muted_at(id, None, 300).unwrap();
+        assert_eq!(archive.chat(id).unwrap().unwrap().muted_until, None);
+    }
+
+    #[test]
+    fn search_ignores_accents_and_case() {
+        let archive = Archive::in_memory().expect("opens");
+        let chat = "1@s.whatsapp.net";
+        archive.ensure_chat(chat, "Ada").expect("chat");
+        for (id, timestamp, text) in [
+            ("m1", 10, "Você vem amanhã?"),
+            ("m2", 20, "A AÇÃO começa às seis"),
+            ("m3", 30, "Cafe\u{301} da manhã"),
+            ("m4", 40, "Nada a ver"),
+            ("m5", 50, "Aydın Yıldız"),
+        ] {
+            let mut row = message(chat, id, timestamp, false);
+            row.content = Content::text(text);
+            archive.insert_message(&row, None).expect("insert");
+        }
+        let ids =
+            |hits: Vec<Message>| -> Vec<String> { hits.into_iter().map(|hit| hit.id).collect() };
+        for (typed, expected) in [
+            ("voce", vec!["m1"]),
+            ("VOCÊ", vec!["m1"]),
+            ("acao", vec!["m2"]),
+            ("ação", vec!["m2"]),
+            ("café", vec!["m3"]),
+            ("manha", vec!["m3", "m1"]),
+            ("as seis", vec!["m2"]),
+            ("aydin", vec!["m5"]),
+        ] {
+            assert_eq!(
+                ids(archive.search_messages(typed, 10).expect("search")),
+                expected,
+                "global search for {typed:?}"
+            );
+            assert_eq!(
+                ids(archive
+                    .search_chat_messages(chat, typed, None, None, 10)
+                    .expect("search")),
+                expected,
+                "chat search for {typed:?}"
+            );
+        }
+        assert!(
+            archive
+                .search_messages("\u{301}", 10)
+                .expect("search")
+                .is_empty()
+        );
+        assert!(
+            archive
+                .search_chat_messages(chat, "\u{301}", None, None, 10)
+                .expect("search")
+                .is_empty()
+        );
     }
 
     #[test]

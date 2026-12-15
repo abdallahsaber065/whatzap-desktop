@@ -78,10 +78,104 @@ pub fn layout(
     style: &Style,
     max_width: f32,
 ) -> Text {
+    let prepared = prepared(ui, text, mentions, style);
+    let mut job = prepared.job.clone();
+    job.wrap.max_width = max_width;
+    // egui keeps the galley for a job it laid out last frame, and lays it out
+    // again when its fonts change, so only the parse above is cached here.
+    let galley = bidi::layout_job(ui, job);
+    Text {
+        galley,
+        placements: prepared.placements.clone(),
+        links: prepared.links.clone(),
+        big: prepared.big,
+        accessible_text: prepared.accessible_text.clone(),
+    }
+}
+
+/// A message's text parsed into styled runs, before it is wrapped to a width.
+struct Prepared {
+    job: LayoutJob,
+    placements: Vec<String>,
+    links: Vec<(Range<usize>, String)>,
+    big: bool,
+    accessible_text: String,
+}
+
+/// Parsed texts kept between frames.
+#[derive(Default)]
+struct Cache {
+    entries: std::collections::HashMap<u64, (Arc<Prepared>, u64)>,
+}
+
+/// Parsed texts kept before the ones not drawn in the last two frames go.
+const CACHE_ENTRIES: usize = 2048;
+
+fn cache(ctx: &egui::Context) -> Arc<std::sync::Mutex<Cache>> {
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<Arc<std::sync::Mutex<Cache>>>(egui::Id::unique(
+            "whatzap-markup-cache",
+        ))
+        .clone()
+    })
+}
+
+/// Drops every parsed text: the emoji placeholders were measured with the
+/// fonts in place when they were parsed.
+pub fn fonts_changed(ctx: &egui::Context) {
+    cache(ctx)
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .entries
+        .clear();
+}
+
+/// What a parse depends on: everything but the width it is wrapped to.
+fn cache_key(ui: &egui::Ui, text: &str, mentions: &[Mention], style: &Style) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    for mention in mentions {
+        mention.user.hash(&mut hasher);
+        mention.name.hash(&mut hasher);
+    }
+    mentions.len().hash(&mut hasher);
+    style.size.to_bits().hash(&mut hasher);
+    for color in [style.color, style.secondary, style.link, style.mention] {
+        color.to_array().hash(&mut hasher);
+    }
+    ui.pixels_per_point().to_bits().hash(&mut hasher);
+    hasher.finish()
+}
+
+fn prepared(ui: &egui::Ui, text: &str, mentions: &[Mention], style: &Style) -> Arc<Prepared> {
+    let key = cache_key(ui, text, mentions, style);
+    let frame = ui.ctx().cumulative_frame_nr();
+    let cache = cache(ui.ctx());
+    if let Some((prepared, used)) = cache
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .entries
+        .get_mut(&key)
+    {
+        *used = frame;
+        return Arc::clone(prepared);
+    }
+    let prepared = Arc::new(prepare(ui, text, mentions, style));
+    let mut cache = cache.lock().unwrap_or_else(|poison| poison.into_inner());
+    if cache.entries.len() >= CACHE_ENTRIES {
+        cache
+            .entries
+            .retain(|_, (_, used)| used.saturating_add(1) >= frame);
+    }
+    cache.entries.insert(key, (Arc::clone(&prepared), frame));
+    prepared
+}
+
+fn prepare(ui: &egui::Ui, text: &str, mentions: &[Mention], style: &Style) -> Prepared {
     let big = emoji::only_emoji(text).is_some_and(|count| count <= 3);
     let size = if big { style.size * 2.4 } else { style.size };
     let mut job = LayoutJob::default();
-    job.wrap.max_width = max_width;
     let mut placements = Vec::new();
     let mut links = Vec::new();
     let mut characters = 0;
@@ -132,9 +226,8 @@ pub fn layout(
             TextFormat::simple(theme::regular(size), style.color),
         );
     }
-    let galley = bidi::layout_job(ui, job);
-    Text {
-        galley,
+    Prepared {
+        job,
         placements,
         links,
         big,

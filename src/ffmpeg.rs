@@ -292,7 +292,7 @@ fn provision_managed_ffmpeg() -> Result<PathBuf, String> {
         .user_agent(format!("ZapFastPlus/{}", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(15))
         .timeout(std::time::Duration::from_secs(120));
-    if let Some(proxy) = crate::proxy::reqwest_proxy() {
+    if let Some(proxy) = crate::proxy::reqwest_proxy()? {
         builder = builder.proxy(proxy);
     }
     let client = builder

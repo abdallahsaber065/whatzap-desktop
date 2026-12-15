@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use rusqlite::{Connection, params};
@@ -16,15 +16,16 @@ use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 
 use super::backup::{
-    MAX_KDF_ROUNDS, PBKDF2_ROUNDS, derive_sqlcipher_key, extract_zip_entry, generate_salt,
-    hex_decode, hex_encode, is_sqlite_plaintext, now_unix_secs, open_and_verify_db,
-    open_db_for_export, query_count, read_zip_json, sha256_file, sqlcipher_export_db,
-    sync_parent_dir, validate_all_zip_entries, validate_zip_path, verify_integrity,
-    write_file_to_zip,
+    MAX_KDF_ROUNDS, PBKDF2_ROUNDS, copy_zip_entry_with_key, derive_entries_key,
+    derive_sqlcipher_key, extract_zip_entry, generate_salt, hex_decode, hex_encode,
+    is_sqlite_plaintext, now_unix_secs, open_and_verify_db, open_db_for_export, query_count,
+    read_zip_json, sha256_file, sqlcipher_export_db, sync_parent_dir, validate_all_zip_entries,
+    validate_zip_path, verify_integrity, write_encrypted_file_to_zip, write_file_to_zip,
 };
 use super::{Archive, Batch};
 
-pub const TRANSFER_FORMAT_VERSION: u32 = 1;
+pub const TRANSFER_FORMAT_VERSION: u32 = 2;
+const TRANSFER_MIN_FORMAT_VERSION: u32 = 1;
 pub const MIN_TRANSFER_PASSPHRASE_CHARS: usize = 4;
 
 /// User choices for exporting a `.zftransfer` device-to-device history bundle.
@@ -144,6 +145,7 @@ fn export_transfer_with_optional_key(
 
     let salt = generate_salt()?;
     let transfer_key = derive_sqlcipher_key(&options.passphrase, &salt, PBKDF2_ROUNDS);
+    let entries_key = derive_entries_key(&options.passphrase, &salt, PBKDF2_ROUNDS);
 
     let staging = tempfile::Builder::new()
         .prefix("zftransfer-export-")
@@ -195,10 +197,11 @@ fn export_transfer_with_optional_key(
         )?;
 
         for (bundle_rel, src_file) in &media_sources {
-            write_file_to_zip(
+            write_encrypted_file_to_zip(
                 &mut zip,
                 bundle_rel,
                 src_file,
+                &entries_key,
                 zip::CompressionMethod::Stored,
             )?;
         }
@@ -280,7 +283,7 @@ pub fn import_transfer_merge(
     validate_all_zip_entries(&mut zip)?;
 
     let manifest: TransferManifest = read_zip_json(&mut zip, "manifest.json")?;
-    if manifest.format_version != TRANSFER_FORMAT_VERSION {
+    if !(TRANSFER_MIN_FORMAT_VERSION..=TRANSFER_FORMAT_VERSION).contains(&manifest.format_version) {
         return Err(format!(
             "Unsupported transfer format version: {}",
             manifest.format_version
@@ -314,6 +317,8 @@ pub fn import_transfer_merge(
     }
 
     let transfer_key = derive_sqlcipher_key(passphrase, &salt, manifest.kdf_rounds);
+    let entries_key = (manifest.format_version >= 2)
+        .then(|| derive_entries_key(passphrase, &salt, manifest.kdf_rounds));
     let src_conn = open_and_verify_db(&history_db, Some(&*transfer_key)).map_err(|e| {
         format!("Could not unlock transfer history (wrong passphrase or corrupted bundle): {e}")
     })?;
@@ -343,10 +348,14 @@ pub fn import_transfer_merge(
         let bundle_key = format!("media/{file_name}");
         let dest_file = dest_media_dir.join(&file_name);
         if !dest_file.exists() {
-            let mut tmp = tempfile::NamedTempFile::new_in(dest_media_dir)
+            let tmp = tempfile::NamedTempFile::new_in(dest_media_dir)
                 .map_err(|e| format!("Could not stage extracted media file: {e}"))?;
-            io::copy(&mut entry, tmp.as_file_mut())
-                .map_err(|e| format!("Could not extract media file {file_name}: {e}"))?;
+            copy_zip_entry_with_key(
+                &mut entry,
+                tmp.path(),
+                entries_key.as_deref(),
+                &raw_name,
+            )?;
             tmp.as_file()
                 .sync_all()
                 .map_err(|e| format!("Could not flush media file {file_name}: {e}"))?;
@@ -1576,6 +1585,20 @@ mod tests {
                 assert!(!v.contains('/'));
                 assert!(!v.contains('\\'));
             }
+        }
+
+        // Media entries are encrypted inside the bundle, not stored as plaintext.
+        let raw_bundle = fs::read(&bundle).unwrap();
+        for marker in [
+            b"jpg-bytes-123".as_slice(),
+            b"mp4-motion-bytes",
+            b"webp-sticker-bytes",
+            b"ogg-audio-bytes",
+        ] {
+            assert!(
+                !raw_bundle.windows(marker.len()).any(|window| window == marker),
+                "plaintext media leaked into transfer bundle"
+            );
         }
 
         // Import into a fresh destination archive.

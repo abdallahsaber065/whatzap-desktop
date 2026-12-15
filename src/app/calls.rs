@@ -797,6 +797,8 @@ impl App {
                     .is_some_and(|call| call.phase.is_live() && call.phase != CallPhase::Incoming)
                     && !self.call_is_private()
                 {
+                    #[cfg(target_os = "linux")]
+                    crate::hyprland::prepare_call_popout();
                     self.set_call_fullscreen(ctx, false);
                     self.call_popped_out = true;
                     self.call_surface_hidden = true;

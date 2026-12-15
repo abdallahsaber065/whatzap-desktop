@@ -214,6 +214,21 @@ impl State {
         true
     }
 
+    /// A content-less stub page moved the cursor forward. It answered the
+    /// phone, so clear timeout state and keep the turn paced, but do not spend
+    /// one of the chat's real pages on it.
+    pub fn finish_stub_history(&mut self, chat: &str, now: Instant) -> bool {
+        if self.history_chat.as_deref() != Some(chat) {
+            return false;
+        }
+        self.history_chat = None;
+        self.history_failures = 0;
+        self.history_retries.remove(chat);
+        self.history_due = Some(now + HISTORY_GAP);
+        self.rotate(chat);
+        true
+    }
+
     /// A matched late background answer breaks its chat's timeout streak,
     /// without completing a newer turn or changing account-wide backoff.
     pub fn answered_late(&mut self, chat: &str) {
@@ -391,6 +406,31 @@ mod tests {
 
     /// The phone never answers a chat that is gone or offline. That chat goes
     /// to the back, so the ones behind it get their turn.
+    /// A stub-only background page does not spend one of the chat's real
+    /// pages and keeps the turn paced by the ordinary gap.
+    #[test]
+    fn a_stub_page_does_not_spend_the_page_budget() {
+        let mut state = State::default();
+        state.configure(true, None);
+        state.set_chats(&[chat("a", 1, false, 0, false)]);
+        let now = Instant::now();
+        assert_eq!(state.next_history(now, false).as_deref(), Some("a"));
+        state.start_history("a".into());
+        assert!(state.finish_stub_history("a", now));
+        assert_eq!(state.pages.get("a").copied().unwrap_or(0), 0);
+        assert!(
+            state
+                .next_history(now + HISTORY_GAP - Duration::from_millis(1), false)
+                .is_none()
+        );
+        assert_eq!(
+            state
+                .next_history(now + HISTORY_GAP + Duration::from_millis(1), false)
+                .as_deref(),
+            Some("a")
+        );
+    }
+
     #[test]
     fn a_failing_chat_goes_to_the_back_of_the_queue() {
         let mut state = State::default();
