@@ -3288,6 +3288,8 @@ pub enum Dialog {
     CreatePoll(ChatId),
     /// Picks the spot to send, from coordinates or a map link.
     SendLocation(ChatId),
+    /// Picks a contact to send to the chat as a contact card.
+    SendContact(ChatId),
     PollResults {
         chat: ChatId,
         message: String,
@@ -3668,6 +3670,12 @@ pub enum Action {
         text: String,
         /// Quoted message id.
         quoting: Option<crate::model::ReplyTarget>,
+    },
+    /// Sends one of the reader's contacts as a contact card.
+    SendContact {
+        chat: ChatId,
+        contact: ChatId,
+        name: String,
     },
     /// Sends a spot as a location message.
     SendLocation {

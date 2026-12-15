@@ -616,6 +616,8 @@ pub struct App {
     pub chat_lock_confirm: String,
     pub chat_lock_error: bool,
     pub new_chat_search: String,
+    /// What the reader typed to find a contact to send as a card.
+    pub send_contact_search: String,
     /// Last answer from the slow code verifier, keyed by what was checked.
     chat_lock_check: std::cell::RefCell<Option<(String, Option<String>, bool)>>,
     /// Receipts of the message whose "Message info" is open.
@@ -1844,6 +1846,7 @@ impl App {
             chat_lock_confirm: String::new(),
             chat_lock_error: false,
             new_chat_search: String::new(),
+            send_contact_search: String::new(),
             chat_lock_check: Default::default(),
             message_receipts: None,
             receipts_watch: None,
@@ -3498,6 +3501,7 @@ impl App {
             Some(
                 Dialog::CreatePoll(chat)
                     | Dialog::SendLocation(chat)
+                    | Dialog::SendContact(chat)
                     | Dialog::ConfirmDeleteChat(chat)
                     | Dialog::ConfirmClearChat(chat)
             ) if chat == id
@@ -3807,6 +3811,20 @@ impl App {
             }
             None => "Unknown".to_owned(),
         }
+    }
+
+    /// The name written on a contact card sent to someone else.
+    pub(crate) fn card_name(&self, id: &str) -> String {
+        self.contacts
+            .get(id)
+            .and_then(crate::model::Contact::display_name)
+            .map_or_else(
+                || {
+                    let name = self.display_name(id);
+                    name.strip_prefix('~').map(str::to_owned).unwrap_or(name)
+                },
+                str::to_owned,
+            )
     }
 
     /// Resolves message mentions for markup.
@@ -8181,6 +8199,9 @@ impl App {
         if self.chat(&id).is_some_and(|chat| chat.locked) && !self.locked_folder_open() {
             return;
         }
+        if matches!(&self.dialog, Some(Dialog::SendContact(chat)) if chat != &id) {
+            self.dialog = None;
+        }
         if self.locked_folder && self.chat(&id).is_some_and(|chat| !chat.locked) {
             self.close_locked_folder();
             self.search.clear();
@@ -9532,6 +9553,7 @@ impl App {
         let destination = match &action {
             Action::SendText { chat, .. }
             | Action::SendLocation { chat, .. }
+            | Action::SendContact { chat, .. }
             | Action::ReplyInteractive { chat, .. }
             | Action::CreatePoll { chat, .. }
             | Action::VotePoll { chat, .. }
@@ -9839,6 +9861,19 @@ impl App {
                 self.location_draft.clear();
                 self.dialog = None;
             }
+            Action::SendContact {
+                chat,
+                contact,
+                name,
+            } if self.open_chat.as_deref() == Some(chat.as_str()) => {
+                self.backend.send(Command::SendContact {
+                    chat,
+                    contact,
+                    name,
+                });
+                self.follow_outgoing();
+            }
+            Action::SendContact { .. } => {}
             Action::RefreshPoll { chat, message } => {
                 if let Some(row) = self
                     .conversations
@@ -13140,6 +13175,9 @@ impl App {
                 }
                 if matches!(&dialog, Dialog::SendLocation(_)) {
                     self.location_draft.clear();
+                }
+                if matches!(&dialog, Dialog::SendContact(_)) {
+                    self.send_contact_search.clear();
                 }
                 if let Dialog::Forward { chat, messages } = &dialog {
                     self.forward_search.clear();

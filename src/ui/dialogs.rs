@@ -80,6 +80,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::CreatePoll(_) => 420.0,
                 Dialog::SendLocation(_) => 420.0,
+                Dialog::SendContact(_) => {
+                    420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+                }
                 Dialog::PollResults { .. }
                 | Dialog::InteractiveList { .. }
                 | Dialog::MessageInfo { .. } => {
@@ -101,6 +104,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             match dialog {
                 Dialog::CreatePoll(chat) => super::polls::create(app, ui, &chat),
                 Dialog::SendLocation(chat) => super::locations::send(app, ui, &chat),
+                Dialog::SendContact(chat) => send_contact(app, ui, &chat),
                 Dialog::PollResults { chat, message } => {
                     super::polls::results(app, ui, &chat, &message)
                 }
@@ -855,6 +859,120 @@ fn message_number(digits: &str) -> Action {
         last: String::new(),
         to_phone: None,
     }
+}
+
+/// Picks one of the reader's contacts to send to a chat as a contact card.
+fn send_contact(app: &mut App, ui: &mut egui::Ui, chat: &str) {
+    let palette = app.palette;
+    title(ui, app, &crate::i18n::gettext(app.locale, "Send contact"));
+    let width = ui.available_width();
+    let search_hint = crate::i18n::gettext(app.locale, "Search contacts");
+    let field = egui::Id::unique("send-contact-search");
+    let search = super::widgets::search_field(
+        ui,
+        &palette,
+        field,
+        &mut app.send_contact_search,
+        &search_hint,
+        width,
+    );
+    if ui.memory(|memory| memory.focused().is_none()) {
+        search.request_focus();
+    }
+    let needle = crate::util::search_key(app.send_contact_search.trim());
+    let contacts: Vec<_> = shareable_contacts(app, &needle)
+        .into_iter()
+        .filter(|contact| contact.id != chat)
+        .collect();
+    egui::ScrollArea::vertical()
+        .id_salt("send-contact-list")
+        .max_height((ui.ctx().content_rect().height() - 280.0).clamp(100.0, 420.0))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            if contacts.is_empty() {
+                theme::text(
+                    ui,
+                    crate::i18n::gettext(app.locale, "No matching contacts"),
+                    theme::regular(13.0),
+                    palette.secondary,
+                );
+            }
+            for contact in contacts {
+                let name = app.display_name(&contact.id);
+                let detail = crate::model::phone_of(&contact.id).map(crate::util::phone);
+                let clicked = ui
+                    .push_id(&contact.id, |ui| {
+                        let row = super::chats::person_row(
+                            app,
+                            ui,
+                            &contact.id,
+                            &name,
+                            detail.as_deref(),
+                            false,
+                        );
+                        row.widget_info(|| {
+                            let label = match &detail {
+                                Some(number) => format!("{name}, {number}"),
+                                None => name.clone(),
+                            };
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, label)
+                        });
+                        row.clicked()
+                    })
+                    .inner;
+                if clicked {
+                    app.actions.push(Action::SendContact {
+                        chat: chat.to_owned(),
+                        contact: contact.id.clone(),
+                        name: app.card_name(&contact.id),
+                    });
+                    app.actions.push(Action::CloseDialog);
+                }
+            }
+        });
+    cancel_row(app, ui);
+}
+
+/// The people Send contact offers: saved contacts and people with an
+/// unlocked one-to-one chat.
+pub(crate) fn shareable_contacts(app: &App, needle: &str) -> Vec<crate::model::Contact> {
+    let mut contacts = app.contacts.clone();
+    for chat in &app.chats {
+        if chat.kind == crate::model::ChatKind::Direct {
+            contacts
+                .entry(chat.id.clone())
+                .or_insert_with(|| crate::model::Contact {
+                    id: chat.id.clone(),
+                    full_name: Some(app.chat_title(chat)),
+                    ..Default::default()
+                });
+        }
+    }
+    let mut contacts: Vec<_> = contacts
+        .into_values()
+        .filter(|contact| {
+            crate::model::phone_of(&contact.id).is_some()
+                && app.me.as_deref() != Some(contact.id.as_str())
+                && (app.chat(&contact.id).is_some_and(|chat| !chat.locked)
+                    || contact
+                        .full_name
+                        .as_deref()
+                        .is_some_and(|name| !name.is_empty()))
+                && (needle.is_empty()
+                    || crate::util::search_matches(
+                        &crate::util::search_key(&app.display_name(&contact.id)),
+                        needle,
+                    )
+                    || crate::model::phone_of(&contact.id)
+                        .is_some_and(|phone| phone.contains(needle))
+                    || phone_needle(needle).is_some_and(|digits| {
+                        crate::model::phone_of(&contact.id)
+                            .is_some_and(|phone| phone.contains(digits.as_str()))
+                    }))
+        })
+        .collect();
+    contacts.sort_by_key(|contact| crate::util::search_key(&app.display_name(&contact.id)));
+    contacts
 }
 
 /// The people New chat and New call offer, by name: the contacts and the

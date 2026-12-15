@@ -1928,13 +1928,14 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             // field and the panel holding it grow on the keystroke that wraps
             // a line rather than a frame later, which made them jump.
             let wrap_id = id.with("wrap");
+            let markers = palette.dim;
             let text_height = ui
                 .ctx()
                 .data(|data| data.get_temp::<f32>(wrap_id))
                 .map(|wrap| {
                     let format =
                         egui::TextFormat::simple(theme::regular(BODY_SIZE), palette.text);
-                    crate::bidi::layout_editor(ui, &app.composer, &format, wrap, true)
+                    layout_draft(ui, &app.composer, &format, markers, wrap)
                         .0
                         .size()
                         .y
@@ -2099,12 +2100,12 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                 let mut layouter = |ui: &egui::Ui,
                                                     text: &dyn egui::TextBuffer,
                                                     wrap: f32| {
-                                    let (galley, found) = crate::bidi::layout_editor(
+                                    let (galley, found) = layout_draft(
                                         ui,
                                         text.as_str(),
                                         &format,
+                                        markers,
                                         wrap,
-                                        true,
                                     );
                                     clusters = found;
                                     galley
@@ -2184,12 +2185,12 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     output.galley_pos,
                                     output.galley.size(),
                                 );
-                                let measured = crate::bidi::layout_editor(
+                                let measured = layout_draft(
                                     ui,
                                     &app.composer,
                                     &format,
+                                    markers,
                                     wrap,
-                                    true,
                                 )
                                 .0
                                 .size()
@@ -2553,6 +2554,35 @@ pub(crate) fn scroll_metrics_id(chat: &ChatId) -> egui::Id {
     egui::Id::unique(("message-scroll-metrics", chat))
 }
 
+/// The draft as the composer shows it: its markup styled as it is typed,
+/// every character in place, emoji returned for painting over.
+fn layout_draft(
+    ui: &egui::Ui,
+    text: &str,
+    format: &egui::TextFormat,
+    markers: Color32,
+    wrap: f32,
+) -> (std::sync::Arc<egui::Galley>, Vec<(usize, usize, String)>) {
+    // Code as tall as the text around it, so a block's rows do not shrink
+    // the field or move its last line off the controls' centre.
+    let mono = ui.fonts_mut(|fonts| {
+        let size = format.font_id.size;
+        let text = fonts.row_height(&format.font_id);
+        let code = fonts.row_height(&egui::FontId::monospace(size));
+        if code > 0.0 {
+            egui::FontId::monospace(size * text / code)
+        } else {
+            egui::FontId::monospace(size * 0.95)
+        }
+    });
+    let (mut job, clusters) = crate::emoji::editor_job(text, format);
+    markup::style_draft(&mut job, markers, &mono);
+    (
+        crate::bidi::layout_editor_job(ui, job, format, wrap, true),
+        clusters,
+    )
+}
+
 /// How far below the top of a composer text row the middle of its ink sits,
 /// at this scale: halfway from a capital's top to a descender's bottom.
 fn ink_middle(ui: &egui::Ui, line_height: f32) -> f32 {
@@ -2607,6 +2637,7 @@ fn composer_tools_menu(app: &mut App, ui: &egui::Ui, chat: &Chat, plus: &egui::R
         let send_files = crate::i18n::gettext(app.locale, "Send files");
         let document = crate::i18n::gettext(app.locale, "Send as document");
         let send_location = crate::i18n::gettext(app.locale, "Send location");
+        let send_contact = crate::i18n::gettext(app.locale, "Send contact");
         let create_poll = crate::i18n::gettext(app.locale, "Create poll");
         let width = widgets::menu_width(
             ui,
@@ -2614,6 +2645,7 @@ fn composer_tools_menu(app: &mut App, ui: &egui::Ui, chat: &Chat, plus: &egui::R
                 send_files.as_ref(),
                 document.as_ref(),
                 send_location.as_ref(),
+                send_contact.as_ref(),
                 create_poll.as_ref(),
             ],
             true,
@@ -2636,6 +2668,10 @@ fn composer_tools_menu(app: &mut App, ui: &egui::Ui, chat: &Chat, plus: &egui::R
                 if widgets::menu_item(ui, &app.palette, Some(Icon::MapPin), &send_location) {
                     app.actions
                         .push(Action::ShowDialog(Dialog::SendLocation(chat.id.clone())));
+                }
+                if widgets::menu_item(ui, &app.palette, Some(Icon::Contact), &send_contact) {
+                    app.actions
+                        .push(Action::ShowDialog(Dialog::SendContact(chat.id.clone())));
                 }
                 if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
                     app.actions
@@ -9777,6 +9813,23 @@ fn shared_contacts(vcard: &str, fallback_name: &str) -> Vec<SharedContact> {
         .collect()
 }
 
+/// A vCard text value with its escapes undone.
+fn vcard_unescape(value: &str) -> String {
+    let mut text = String::new();
+    let mut chars = value.chars();
+    while let Some(character) = chars.next() {
+        match character {
+            '\\' => match chars.next() {
+                Some('n' | 'N') => text.push(' '),
+                Some(escaped) => text.push(escaped),
+                None => {}
+            },
+            _ => text.push(character),
+        }
+    }
+    text
+}
+
 /// One vCard's name and number, with the message's name as the first
 /// card's fallback when the card has none.
 fn parse_shared_contact(card: &[String], fallback_name: &str) -> Option<SharedContact> {
@@ -9791,7 +9844,7 @@ fn parse_shared_contact(card: &[String], fallback_name: &str) -> Option<SharedCo
         let raw_name = property.split(';').next().unwrap_or(property);
         let property_name = raw_name.rsplit('.').next().unwrap_or(raw_name);
         if property_name.eq_ignore_ascii_case("FN") {
-            name = Some(value.trim().to_owned());
+            name = Some(vcard_unescape(value.trim()));
         } else if property_name.eq_ignore_ascii_case("N") {
             first_name = vcard_first_name(value);
         } else if property_name.eq_ignore_ascii_case("TEL") {
