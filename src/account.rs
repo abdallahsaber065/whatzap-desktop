@@ -374,6 +374,61 @@ impl Account {
         None
     }
 
+    /// Returns or requests a cached full-size profile picture.
+    pub fn avatar_full(&mut self, id: &str) -> Option<PathBuf> {
+        if let Some(known) = self.avatars_full.get(id) {
+            return known.clone();
+        }
+        if self.avatar_full_requests.insert(id.to_owned()) {
+            self.backend.send(crate::backend::Command::FetchAvatar {
+                id: id.to_owned(),
+                full: true,
+                force: false,
+            });
+        }
+        None
+    }
+
+    /// Asks WhatsApp for a chat's picture again when the remembered copy is
+    /// old, so a picture changed on the phone shows without waiting out the
+    /// cache. A forced lookup shows the cached picture first, and opening the
+    /// chat again within `AVATAR_REVALIDATE` does not ask again (#1062).
+    pub fn revalidate_avatar(&mut self, id: &str, full: bool, now: Instant) {
+        let remembered = if full {
+            &self.avatars_full
+        } else {
+            &self.avatars
+        };
+        let age = remembered
+            .get(id)
+            .and_then(Option::as_ref)
+            .and_then(|path| path.metadata().ok())
+            .and_then(|metadata| metadata.modified().ok())
+            .and_then(|modified| modified.elapsed().ok());
+        if age.is_some_and(|age| age < AVATAR_REVALIDATE) {
+            return;
+        }
+        if self
+            .avatar_revalidations
+            .get(&(id.to_owned(), full))
+            .is_some_and(|last| now.duration_since(*last) < AVATAR_REVALIDATE)
+        {
+            return;
+        }
+        self.avatar_revalidations.insert((id.to_owned(), full), now);
+        let requests = if full {
+            &mut self.avatar_full_requests
+        } else {
+            &mut self.avatar_requests
+        };
+        requests.insert(id.to_owned());
+        self.backend.send(crate::backend::Command::FetchAvatar {
+            id: id.to_owned(),
+            full,
+            force: true,
+        });
+    }
+
     /// Our phone number, formatted, once WhatsApp has told us.
     pub fn phone(&self) -> Option<String> {
         let me = self.me.as_deref()?;

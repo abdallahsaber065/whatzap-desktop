@@ -795,7 +795,9 @@ person is not already in ZapFast's contacts, **Add** saves them, adding them to
 your phone's contacts if you chose that for the last contact you added. Under the
 name the card shows the WhatsApp number those buttons use, which is the one
 WhatsApp attached to the card even where the card writes another; a card with
-only a local number shows that number.
+only a local number shows that number. A message sharing several contacts
+shows the first name and how many more follow, and **View all** lists each of
+them with its own **Chat** and **Add**.
 
 The contact or group details, opened from the chat header or by right-clicking
 a chat in the list, show a chat's disappearing-messages timer, or **Off** once

@@ -4130,16 +4130,7 @@ impl App {
 
     /// Returns or requests a full-size profile picture.
     pub fn avatar_full(&mut self, id: &str) -> Option<PathBuf> {
-        if let Some(known) = self.avatars_full.get(id) {
-            return known.clone();
-        }
-        if self.avatar_full_requests.insert(id.to_owned()) {
-            self.backend.send(Command::FetchAvatar {
-                id: id.to_owned(),
-                full: true,
-            });
-        }
-        None
+        self.account_mut().avatar_full(id)
     }
 
     /// Whether an outgoing message is still editable.
@@ -9619,6 +9610,19 @@ impl App {
             Action::MarkUnread(chat) => self.mark_unread(&chat),
             Action::LoadOlder { chat, explicit } => self.load_older(&chat, explicit),
             Action::FetchOlder(chat) => self.fetch_older(&chat, true),
+            Action::FetchAvatar { account, id, full } => {
+                // Bound to the account that queued it: an account switch
+                // queued earlier in the same frame applies first, and
+                // must not send this account's picture request to the
+                // account now on screen. A removed account asks nothing.
+                if let Some(account) = self.accounts.iter_mut().find(|a| a.id == account) {
+                    if full {
+                        account.avatar_full(&id);
+                    } else {
+                        account.avatar(&id);
+                    }
+                }
+            }
             Action::ReloadHistory { chat, message } => {
                 if !self.is_connected() {
                     return;
@@ -29605,6 +29609,55 @@ mod tests {
         );
         assert!(!old, "the old picture is gone, so the new file is read");
         assert_eq!(app.avatars.get(group), Some(&Some(path)));
+    }
+
+    /// A queued avatar fetch asks the named account's backend once per
+    /// id and size, however often the view queues it, and asks nothing
+    /// for an account that is gone.
+    #[test]
+    fn a_queued_avatar_fetch_asks_once() {
+        let mut app = app();
+        let (backend, mut commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let id = "15550002222@s.whatsapp.net";
+        let account = app.account().id.clone();
+        let fetch = |full: bool| Action::FetchAvatar {
+            account: account.clone(),
+            id: id.into(),
+            full,
+        };
+        app.apply(fetch(false), &ctx);
+        app.apply(fetch(false), &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchAvatar {
+                id: asked,
+                full: false,
+                force: false,
+            }) if asked == id
+        ));
+        assert!(
+            commands.try_recv().is_err(),
+            "a picture already asked for is not asked for again"
+        );
+        app.apply(
+            Action::FetchAvatar {
+                account: crate::model::AccountId("gone".into()),
+                id: id.into(),
+                full: false,
+            },
+            &ctx,
+        );
+        assert!(
+            commands.try_recv().is_err(),
+            "a removed account asks for nothing"
+        );
+        app.apply(fetch(true), &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchAvatar { full: true, .. })
+        ));
     }
 
     /// A picture whose file is deleted while the app runs, as when the cache

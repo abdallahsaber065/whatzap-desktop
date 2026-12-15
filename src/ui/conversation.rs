@@ -3503,6 +3503,41 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         let picture = app.avatar(&sender);
         avatars.insert(sender, picture);
     }
+    // People a shared-contact card names may have a cached picture even
+    // when they sent and reacted to nothing in this chat (#1363). Their
+    // pictures are read from the cache here, and a missing one is asked
+    // for with an Action applied after the frame, not from the view.
+    let mut shared_people = HashSet::new();
+    for message in &conversation.messages {
+        if let Content::Contact {
+            display_name,
+            vcard,
+        } = &message.content
+        {
+            for contact in shared_contacts(vcard, display_name) {
+                if let Some(account) = contact.account {
+                    shared_people.insert(format!("{account}@s.whatsapp.net"));
+                }
+            }
+        }
+    }
+    let account = app.account().id.clone();
+    for id in shared_people {
+        let cached = app.account().avatars.get(&id).cloned();
+        match cached {
+            Some(known) => {
+                avatars.insert(id, known);
+            }
+            None => {
+                avatars.insert(id.clone(), None);
+                app.actions.push(Action::FetchAvatar {
+                    account: account.clone(),
+                    id,
+                    full: false,
+                });
+            }
+        }
+    }
     let names_or = |id: &str, hint: Option<&str>| app.display_name_or(id, hint);
     let mention_names = |id: &str| app.mention_name(id);
     let keyboard_navigation = std::cell::Cell::new(false);
@@ -9002,7 +9037,8 @@ fn button_entries(
 }
 
 /// The entries the message menu adds for what the keys reach nowhere else,
-/// in reading order: an interactive card's buttons, then what is about the
+/// in reading order: an interactive card's buttons, a shared contact's
+/// **Chat** and **Add** for each person named, then what is about the
 /// message rather than in it, each as its click target does: the quote,
 /// and a group sender's name and picture. The links, cards, poll options
 /// and files in the message are the item cursor's; a video fills the window
@@ -9019,6 +9055,53 @@ fn inner_entries(view: &View<'_>, message: &Message) -> Vec<InnerEntry> {
         for (index, child) in card.carousel.iter().enumerate() {
             let row = carousel_row(message, index, child);
             button_entries(view, &row, child, Some(index), &mut entries);
+        }
+    }
+    if let Content::Contact {
+        display_name,
+        vcard,
+    } = &message.content
+    {
+        // What each contact card's **Chat** and **Add** do, for every
+        // person the card names: the keys reach them only here (#1363).
+        for contact in shared_contacts(vcard, display_name) {
+            let Some(account) = &contact.account else {
+                continue;
+            };
+            let id = format!("{account}@s.whatsapp.net");
+            entries.push(InnerEntry {
+                label: crate::a11y::fill(
+                    &crate::i18n::gettext(view.locale, "Chat with {name}"),
+                    &[("name", &contact.name)],
+                ),
+                icon: Icon::MessageCircle,
+                action: Some(Action::StartChat {
+                    id: id.clone(),
+                    name: contact.name.clone(),
+                    dismiss_dialog: true,
+                }),
+                enabled: true,
+                hint: None,
+            });
+            if !contact_is_saved(view.contacts, &id) {
+                let (first, last) =
+                    crate::util::editor_names(&contact.name, contact.first_name.as_deref());
+                entries.push(InnerEntry {
+                    label: crate::a11y::fill(
+                        &crate::i18n::gettext(view.locale, "Add {name} as a contact"),
+                        &[("name", &contact.name)],
+                    ),
+                    icon: Icon::UserPlus,
+                    action: Some(Action::NewContact {
+                        phone: format!("+{account}"),
+                        first,
+                        last,
+                        to_phone: None,
+                    }),
+                    enabled: true,
+                    hint: None,
+                });
+            }
         }
     }
     if let Some(quoted) = &message.quoted {
@@ -9362,6 +9445,19 @@ fn vcard_tel_account(property: &str, value: &str) -> Option<String> {
         .filter(|account| account.len() >= 7)
 }
 
+/// Whether the contacts book already has this person saved, in the
+/// sense `App::is_saved_contact` reads it: a record with a full name.
+/// A profile-only record (a name the person sent with, no full name)
+/// is not saved yet, so **Add** stays offered for it.
+fn contact_is_saved(contacts: &HashMap<String, crate::model::Contact>, id: &str) -> bool {
+    contacts.get(id).is_some_and(|contact| {
+        contact
+            .full_name
+            .as_deref()
+            .is_some_and(|name| !name.is_empty())
+    })
+}
+
 /// The number a contact card shows under its name: the WhatsApp account that
 /// **Chat** and **Add** act on when there is one, even where the card's own
 /// telephone number differs, so the name cannot stand in for someone else.
@@ -9372,37 +9468,69 @@ fn shared_contact_number(contact: &SharedContact) -> String {
         .map_or_else(|| contact.number.clone(), crate::util::phone)
 }
 
-fn shared_contact_details(vcard: &str, fallback_name: &str) -> Option<SharedContact> {
-    let mut name = None;
-    let mut first_name = None;
-    let mut first_phone = None;
-    let mut preferred_phone: Option<(u8, (String, Option<String>))> = None;
-    let mut first_card: Vec<String> = Vec::new();
-    for line in vcard.lines() {
-        let line = line.trim_end_matches('\r');
+/// Every contact a shared-contacts message carries, in the order sent
+/// (#1363). Cards without a usable number are skipped, as a lone card
+/// without one showed nothing.
+fn shared_contacts(vcard: &str, fallback_name: &str) -> Vec<SharedContact> {
+    let mut cards: Vec<Vec<String>> = Vec::new();
+    let mut current: Vec<String> = Vec::new();
+    // Lines before the first `BEGIN:VCARD` (a blank separator, say) are
+    // no card at all: only a card of its own counts for the fallback
+    // name, so they are dropped when its `BEGIN` arrives. Text with no
+    // `BEGIN` anywhere still parses as one card at the end, as before.
+    let mut in_card = false;
+    for raw in vcard.lines() {
+        let line = raw.trim_end_matches('\r');
         if line.starts_with([' ', '\t']) {
-            if let Some(previous) = first_card.last_mut() {
+            if let Some(previous) = current.last_mut() {
                 previous.push_str(line.trim_start());
             }
             continue;
         }
-        if line.eq_ignore_ascii_case("END:VCARD") && !first_card.is_empty() {
-            break;
-        }
         if line.eq_ignore_ascii_case("BEGIN:VCARD") {
-            if first_card.is_empty() {
-                first_card.push(line.to_owned());
+            if in_card && !current.is_empty() {
+                cards.push(std::mem::take(&mut current));
+            } else {
+                current.clear();
             }
+            in_card = true;
+            current.push(line.to_owned());
             continue;
         }
-        if !first_card.is_empty() {
-            first_card.push(line.to_owned());
+        let ended = line.eq_ignore_ascii_case("END:VCARD");
+        current.push(line.to_owned());
+        if ended {
+            cards.push(std::mem::take(&mut current));
+            in_card = false;
         }
     }
-    if first_card.is_empty() {
-        first_card.extend(vcard.lines().map(str::to_owned));
+    if !current.is_empty() {
+        cards.push(current);
     }
-    for line in first_card {
+    // The fallback name belongs to the first contact that reads, not
+    // the first card on the page: a card skipped for having no number
+    // must not spend it.
+    let mut fallback = Some(fallback_name);
+    cards
+        .iter()
+        .filter_map(|card| {
+            let contact = parse_shared_contact(card, fallback.unwrap_or(""));
+            if contact.is_some() {
+                fallback = None;
+            }
+            contact
+        })
+        .collect()
+}
+
+/// One vCard's name and number, with the message's name as the first
+/// card's fallback when the card has none.
+fn parse_shared_contact(card: &[String], fallback_name: &str) -> Option<SharedContact> {
+    let mut name = None;
+    let mut first_name = None;
+    let mut first_phone = None;
+    let mut preferred_phone: Option<(u8, (String, Option<String>))> = None;
+    for line in card.iter().map(String::as_str) {
         let Some((property, value)) = line.split_once(':') else {
             continue;
         };
@@ -9440,6 +9568,101 @@ fn shared_contact_details(vcard: &str, fallback_name: &str) -> Option<SharedCont
         account,
         first_name,
     })
+}
+
+/// **Chat** and **Add** for one shared contact, when its number names a
+/// WhatsApp account.
+fn shared_contact_buttons(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    contact: &SharedContact,
+    actions: &mut Vec<Action>,
+) {
+    let palette = view.palette;
+    let Some(account) = &contact.account else {
+        return;
+    };
+    let id = format!("{account}@s.whatsapp.net");
+    ui.horizontal(|ui| {
+        if theme::pill_button(
+            ui,
+            &palette,
+            crate::i18n::gettext(view.locale, "Chat").as_ref(),
+            true,
+        )
+        .clicked()
+        {
+            actions.push(Action::StartChat {
+                id: id.clone(),
+                name: contact.name.clone(),
+                dismiss_dialog: true,
+            });
+        }
+        if !contact_is_saved(view.contacts, &id)
+            && theme::pill_button(
+                ui,
+                &palette,
+                crate::i18n::gettext(view.locale, "Add").as_ref(),
+                false,
+            )
+            .clicked()
+        {
+            // Split where the card's first name ends, so a
+            // first name of several words stays whole.
+            let (first, last) =
+                crate::util::editor_names(&contact.name, contact.first_name.as_deref());
+            actions.push(Action::NewContact {
+                phone: format!("+{account}"),
+                first,
+                last,
+                to_phone: None,
+            });
+        }
+    });
+}
+
+/// One contact in a shared-contacts message's **View all** list (#1363):
+/// picture or initials, name and number, and its **Chat** and **Add**.
+fn shared_contact_row(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    contact: &SharedContact,
+    actions: &mut Vec<Action>,
+) {
+    let palette = view.palette;
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
+        let account_id = contact
+            .account
+            .as_ref()
+            .map(|account| format!("{account}@s.whatsapp.net"));
+        widgets::paint_avatar(
+            ui,
+            &palette,
+            rect,
+            &contact.name,
+            account_id.as_deref().unwrap_or(&contact.number),
+            account_id
+                .as_deref()
+                .and_then(|id| view.avatars.get(id))
+                .and_then(|picture| picture.as_deref()),
+        );
+        // The buttons take their own line under the number, as on a
+        // single-contact card: beside the name, a long one would leave
+        // them no room inside the bubble's width.
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            widgets::rich_text(ui, &contact.name, theme::medium(13.5), palette.text);
+            theme::text(
+                ui,
+                shared_contact_number(contact),
+                theme::regular(12.0),
+                palette.secondary,
+            );
+            shared_contact_buttons(ui, view, contact, actions);
+        });
+    });
+    ui.add_space(4.0);
 }
 
 /// Draws a message body and returns optional footer space on its last line.
@@ -9871,65 +10094,58 @@ fn content(
             let icon = |ui: &mut egui::Ui| {
                 theme::icon(ui, Icon::Contact, 18.0, palette.accent);
             };
-            let details = shared_contact_details(vcard, display_name);
+            let contacts = shared_contacts(vcard, display_name);
+            let details = contacts.first();
             mirrored_row(ui, own, icon, |ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 5.0;
-                    let name = details
-                        .as_ref()
-                        .map_or(display_name.as_str(), |contact| contact.name.as_str());
+                    let name =
+                        details.map_or(display_name.as_str(), |contact| contact.name.as_str());
                     widgets::rich_text(ui, name, theme::medium(14.0), palette.text);
-                    if let Some(contact) = details.as_ref() {
-                        theme::text(
+                    if contacts.len() > 1 {
+                        // Several contacts share one card: name the first
+                        // and count the rest, with **View all** listing
+                        // each of them (#1363).
+                        let others = contacts.len() - 1;
+                        let subtitle = crate::i18n::ngettext(
+                            view.locale,
+                            "and {} other contact",
+                            "and {} other contacts",
+                            others as u32,
+                        )
+                        .replace("{}", &others.to_string());
+                        theme::text(ui, subtitle, theme::regular(12.5), palette.secondary);
+                        let open_id = ui.make_persistent_id(("shared-contacts-open", &message.id));
+                        let mut open = ui
+                            .ctx()
+                            .data(|data| data.get_temp::<bool>(open_id))
+                            .unwrap_or(false);
+                        if theme::link(
                             ui,
-                            shared_contact_number(contact),
-                            theme::regular(12.5),
-                            palette.secondary,
-                        );
-                    }
-                    if let Some(SharedContact {
-                        account: Some(account),
-                        first_name,
-                        ..
-                    }) = details.as_ref()
-                    {
-                        let id = format!("{account}@s.whatsapp.net");
-                        ui.horizontal(|ui| {
-                            if theme::pill_button(
+                            crate::i18n::gettext(view.locale, "View all"),
+                            theme::regular(13.0),
+                            palette.accent,
+                        )
+                        .clicked()
+                        {
+                            open = !open;
+                        }
+                        ui.ctx().data_mut(|data| data.insert_temp(open_id, open));
+                        if open {
+                            for contact in &contacts {
+                                shared_contact_row(ui, view, contact, actions);
+                            }
+                        }
+                    } else {
+                        if let Some(contact) = details {
+                            theme::text(
                                 ui,
-                                &palette,
-                                crate::i18n::gettext(view.locale, "Chat").as_ref(),
-                                true,
-                            )
-                            .clicked()
-                            {
-                                actions.push(Action::StartChat {
-                                    id: id.clone(),
-                                    name: name.to_owned(),
-                                    dismiss_dialog: true,
-                                });
-                            }
-                            if !view.contacts.contains_key(&id)
-                                && theme::pill_button(
-                                    ui,
-                                    &palette,
-                                    crate::i18n::gettext(view.locale, "Add").as_ref(),
-                                    false,
-                                )
-                                .clicked()
-                            {
-                                // Split where the card's first name ends, so a
-                                // first name of several words stays whole.
-                                let (first, last) =
-                                    crate::util::editor_names(name, first_name.as_deref());
-                                actions.push(Action::NewContact {
-                                    phone: format!("+{account}"),
-                                    first,
-                                    last,
-                                    to_phone: None,
-                                });
-                            }
-                        });
+                                shared_contact_number(contact),
+                                theme::regular(12.5),
+                                palette.secondary,
+                            );
+                            shared_contact_buttons(ui, view, contact, actions);
+                        }
                     }
                 });
             });
@@ -14461,6 +14677,10 @@ mod tests {
         )));
     }
 
+    fn first_contact(vcard: &str, fallback_name: &str) -> Option<SharedContact> {
+        shared_contacts(vcard, fallback_name).into_iter().next()
+    }
+
     fn contact(name: &str, number: &str, account: Option<&str>) -> Option<SharedContact> {
         Some(SharedContact {
             name: name.to_owned(),
@@ -14473,7 +14693,7 @@ mod tests {
     #[test]
     fn a_shared_contact_keeps_the_first_name_of_its_card() {
         let first = |card: &str| {
-            shared_contact_details(card, "Fallback")
+            first_contact(card, "Fallback")
                 .expect("a contact")
                 .first_name
         };
@@ -14508,7 +14728,7 @@ mod tests {
     #[test]
     fn shared_contact_accepts_case_insensitive_vcard_property_names() {
         assert_eq!(
-            shared_contact_details(
+            first_contact(
                 "BEGIN:VCARD\nversion:3.0\nitem1.fn:Case-insensitive name\nitem1.tel;type=cell;waid=1234567:+1 234567\nEND:VCARD",
                 "Fallback",
             ),
@@ -14519,7 +14739,7 @@ mod tests {
     #[test]
     fn shared_contact_uses_first_valid_telephone_when_multiple_are_present() {
         assert_eq!(
-            shared_contact_details(
+            first_contact(
                 "BEGIN:VCARD\nFN:Two numbers\nTEL;TYPE=HOME:+1111111\nTEL;TYPE=CELL:+2222222\nEND:VCARD",
                 "Fallback",
             ),
@@ -14530,7 +14750,7 @@ mod tests {
     #[test]
     fn shared_contact_prefers_lowest_vcard_tel_preference() {
         assert_eq!(
-            shared_contact_details(
+            first_contact(
                 "BEGIN:VCARD\nFN:Preferred number\nTEL;TYPE=HOME:+1111111\nitem1.TEL;TYPE=CELL;PREF=2:+2222222\nTEL;TYPE=WORK;PREF=1:+3333333\nEND:VCARD",
                 "Fallback",
             ),
@@ -14541,7 +14761,7 @@ mod tests {
     #[test]
     fn shared_contact_prefers_vcard_name_and_reads_the_account_from_waid() {
         assert_eq!(
-            shared_contact_details(
+            first_contact(
                 "BEGIN:VCARD\nVERSION:3.0\nFN:Alice Example\nitem1.TEL;waid=15550101234:+1 (555) 010-1234\nEND:VCARD",
                 "Contact from sender",
             ),
@@ -14552,7 +14772,7 @@ mod tests {
     #[test]
     fn a_contact_card_shows_the_number_its_buttons_use() {
         let shown = |card: &str| {
-            shared_contact_number(&shared_contact_details(card, "Fallback").expect("a contact"))
+            shared_contact_number(&first_contact(card, "Fallback").expect("a contact"))
         };
         // A card whose waid is not its written number shows the waid one,
         // since Chat and Add go there.
@@ -14590,7 +14810,7 @@ END:VCARD"
     fn a_local_number_names_no_account_and_stays_readable() {
         // Without a country code the digits are not a WhatsApp account.
         assert_eq!(
-            shared_contact_details(
+            first_contact(
                 "BEGIN:VCARD\nFN:Local\nTEL;TYPE=CELL:0171 1234567\nEND:VCARD",
                 "Fallback",
             ),
@@ -14601,11 +14821,11 @@ END:VCARD"
     #[test]
     fn shared_contact_without_vcard_name_uses_message_name_and_rejects_missing_phone() {
         assert_eq!(
-            shared_contact_details("BEGIN:VCARD\nTEL:+1234567\nEND:VCARD", "Shared person"),
+            first_contact("BEGIN:VCARD\nTEL:+1234567\nEND:VCARD", "Shared person"),
             contact("Shared person", "+1234567", Some("1234567"))
         );
         assert_eq!(
-            shared_contact_details("BEGIN:VCARD\nFN:No phone\nEND:VCARD", "Fallback"),
+            first_contact("BEGIN:VCARD\nFN:No phone\nEND:VCARD", "Fallback"),
             None
         );
     }
@@ -14613,12 +14833,132 @@ END:VCARD"
     #[test]
     fn shared_contact_details_use_the_first_vcard_when_multiple_contacts_are_shared() {
         assert_eq!(
-            shared_contact_details(
+            first_contact(
                 "BEGIN:VCARD\nFN:Alice\nTEL:+15550101234\nEND:VCARD\nBEGIN:VCARD\nFN:Bob\nTEL:+15550105678\nEND:VCARD",
                 "Several contacts",
             ),
             contact("Alice", "+15550101234", Some("15550101234"))
         );
+    }
+
+    #[test]
+    fn every_shared_contact_is_listed_when_several_are_shared() {
+        // #1363: a card carrying three contacts shows the first and counts
+        // the rest, so every one must parse, in the order sent.
+        let card = "BEGIN:VCARD\nFN:Alice\nTEL:+15550101234\nEND:VCARD\n\
+                    BEGIN:VCARD\nFN:Bob\nTEL:+15550105678\nEND:VCARD\n\
+                    BEGIN:VCARD\nFN:Carol\nTEL:+15550109012\nEND:VCARD";
+        assert_eq!(
+            shared_contacts(card, "Several contacts"),
+            vec![
+                contact("Alice", "+15550101234", Some("15550101234")).unwrap(),
+                contact("Bob", "+15550105678", Some("15550105678")).unwrap(),
+                contact("Carol", "+15550109012", Some("15550109012")).unwrap(),
+            ]
+        );
+        // A later card without a number is skipped, not shown empty, and
+        // the fallback name is the first card's alone.
+        let patchy = "BEGIN:VCARD\nTEL:+15550101234\nEND:VCARD\n\
+                      BEGIN:VCARD\nFN:No phone\nEND:VCARD\n\
+                      BEGIN:VCARD\nFN:Carol\nTEL:+15550109012\nEND:VCARD";
+        assert_eq!(
+            shared_contacts(patchy, "Several contacts"),
+            vec![
+                contact("Several contacts", "+15550101234", Some("15550101234")).unwrap(),
+                contact("Carol", "+15550109012", Some("15550109012")).unwrap(),
+            ]
+        );
+        // A blank separator before the first card spends neither a card
+        // slot nor the fallback name, and a phoneless first card does
+        // not spend the fallback either.
+        assert_eq!(
+            shared_contacts("\nBEGIN:VCARD\nTEL:+15550101234\nEND:VCARD", "Fallback"),
+            vec![contact("Fallback", "+15550101234", Some("15550101234")).unwrap()]
+        );
+        assert_eq!(
+            shared_contacts(
+                "BEGIN:VCARD\nFN:No phone\nEND:VCARD\nBEGIN:VCARD\nTEL:+15550101234\nEND:VCARD",
+                "Several contacts"
+            ),
+            vec![contact("Several contacts", "+15550101234", Some("15550101234")).unwrap()]
+        );
+        assert!(shared_contacts("", "Fallback").is_empty());
+        assert_eq!(
+            shared_contacts(
+                "BEGIN:VCARD\nFN:Alice\nTEL:+15550101234\nEND:VCARD",
+                "Fallback"
+            )
+            .len(),
+            1
+        );
+    }
+
+    /// **Add** stays offered until a full name is saved: a profile-only
+    /// record (no full name yet) does not count as saved.
+    #[test]
+    fn only_a_named_contact_counts_as_saved() {
+        let contact = |full_name: Option<&str>, saved: bool| crate::model::Contact {
+            id: "15550002222@s.whatsapp.net".into(),
+            full_name: full_name.map(str::to_owned),
+            first_name: None,
+            push_name: Some("Sender name".into()),
+            saved,
+        };
+        let book = |record: Option<crate::model::Contact>| {
+            let mut contacts = HashMap::new();
+            if let Some(record) = record {
+                contacts.insert(record.id.clone(), record);
+            }
+            contacts
+        };
+        let id = "15550002222@s.whatsapp.net";
+        assert!(!contact_is_saved(&book(None), id), "not in the book");
+        assert!(
+            !contact_is_saved(&book(Some(contact(None, false))), id),
+            "profile-only is not saved"
+        );
+        assert!(
+            !contact_is_saved(&book(Some(contact(Some(""), false))), id),
+            "an empty full name is not saved"
+        );
+        assert!(
+            contact_is_saved(&book(Some(contact(Some("Bob Smith"), false))), id),
+            "a full name counts, as App::is_saved_contact reads it"
+        );
+        assert!(contact_is_saved(
+            &book(Some(contact(Some("Bob Smith"), true))),
+            id
+        ));
+    }
+
+    /// Every person a shared-contacts card names is reachable from the
+    /// keys-opened message menu, as its **Chat** and **Add** are by pointer.
+    #[test]
+    fn shared_contact_actions_reach_the_keys_menu() {
+        with_still_view(|view| {
+            let card = "BEGIN:VCARD\nFN:Alice\nTEL;waid=15550101234:+1 555-010-1234\nEND:VCARD\n\
+                        BEGIN:VCARD\nFN:Bob Smith\nTEL;waid=15550105678:+1 555-010-5678\nEND:VCARD";
+            let message = message(Content::Contact {
+                display_name: "Several contacts".into(),
+                vcard: card.into(),
+            });
+            let entries = inner_entries(view, &message);
+            let labels: Vec<&str> = entries.iter().map(|entry| entry.label.as_str()).collect();
+            assert!(labels.contains(&"Chat with Alice"), "{labels:?}");
+            assert!(labels.contains(&"Chat with Bob Smith"), "{labels:?}");
+            assert!(labels.contains(&"Add Alice as a contact"), "{labels:?}");
+            assert!(labels.contains(&"Add Bob Smith as a contact"), "{labels:?}");
+            assert!(
+                entries
+                    .iter()
+                    .any(|entry| matches!(entry.action, Some(Action::StartChat { .. })))
+            );
+            assert!(
+                entries
+                    .iter()
+                    .any(|entry| matches!(entry.action, Some(Action::NewContact { .. })))
+            );
+        });
     }
 
     #[test]
