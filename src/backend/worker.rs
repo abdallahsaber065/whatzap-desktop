@@ -10945,6 +10945,7 @@ impl Worker {
                 trim_duration,
                 audio_duration,
                 include_audio,
+                high_quality,
                 pack_name,
                 emojis,
             } => {
@@ -10960,6 +10961,7 @@ impl Worker {
                         trim_duration,
                         audio_duration,
                         include_audio,
+                        high_quality,
                         &pack_name,
                         &emojis,
                     )

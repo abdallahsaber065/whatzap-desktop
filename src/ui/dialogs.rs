@@ -2225,6 +2225,14 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 draft.no_loop = false;
             }
+            ui.add_space(10.0);
+            super::widgets::switch(ui, &palette, &mut draft.high_quality);
+            theme::text(
+                ui,
+                gettext(locale, "High quality (up to 5 MB)"),
+                theme::regular(13.0),
+                palette.text,
+            );
         });
 
         let seek_preview = |actions: &mut Vec<Action>,
@@ -2406,7 +2414,17 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 });
             }
         }
-        if draft.trim_duration > 8.0 {
+        if draft.high_quality {
+            theme::text(
+                ui,
+                gettext(
+                    locale,
+                    "High quality bypasses the 500 KB limit (up to 5 MB) for higher FPS and sharpness.",
+                ),
+                theme::regular(11.5),
+                palette.dim,
+            );
+        } else if draft.trim_duration > 8.0 {
             theme::text(
                 ui,
                 gettext(

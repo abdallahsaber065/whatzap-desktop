@@ -2977,6 +2977,8 @@ pub struct StickerDraft {
     pub use_full_video: bool,
     /// User choice: end audio together with the video clip without looping the video.
     pub no_loop: bool,
+    /// User choice: bypass the 500 KB mobile pack limit (allow up to 5 MB) for higher FPS/quality.
+    pub high_quality: bool,
     /// True when the selected video has an audio track.
     pub has_audio: bool,
     /// User choice: include the video's audio track to build an audio sticker.

@@ -127,11 +127,15 @@ pub fn ogg_opus_duration_secs(bytes: &[u8]) -> u32 {
 pub const SIDE: u32 = 512;
 /// WhatsApp rejects still stickers larger than this.
 const LIMIT: usize = 100 * 1024;
-/// WhatsApp rejects animated stickers larger than 500 KB (512,000 bytes).
+/// WhatsApp rejects animated stickers larger than 500 KB (512,000 bytes) in mobile packs.
 const ANIMATED_LIMIT: usize = 500 * 1024;
 /// Target WebP payload size before appending WhatsApp EXIF metadata so the
 /// final `.webp` strictly stays under 500 KB on mobile clients.
 const ANIMATED_PAYLOAD_BUDGET: usize = 485 * 1024;
+/// Extended limit (5 MB) when High Quality mode bypasses the 500 KB mobile pack cap.
+const HIGH_QUALITY_ANIMATED_LIMIT: usize = 5 * 1024 * 1024;
+/// Target WebP payload budget in High Quality mode before EXIF metadata.
+const HIGH_QUALITY_PAYLOAD_BUDGET: usize = 4_900 * 1024;
 /// Maximum animated sticker duration in milliseconds.
 const MAX_ANIMATED_MS: u64 = 6_000;
 /// Maximum standard video sticker duration in seconds.
@@ -350,6 +354,7 @@ pub type StickerMediaOutput = (Vec<u8>, bool, Option<Vec<u8>>);
 /// Creates a static, animated, or video sticker according to `kind`.
 /// Returns `(webp_bytes, is_animated, optional_ogg_opus_audio)`.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub fn make_media(
     source: &Path,
     kind: StickerSourceKind,
@@ -359,6 +364,7 @@ pub fn make_media(
     trim_duration: f32,
     audio_duration: f32,
     include_audio: bool,
+    high_quality: bool,
     pack_name: &str,
     emojis: &[String],
 ) -> Result<StickerMediaOutput, String> {
@@ -390,12 +396,23 @@ pub fn make_media(
             } else {
                 MAX_VIDEO_STICKER_SECS
             };
+            let (payload_budget, final_limit) = if high_quality {
+                (HIGH_QUALITY_PAYLOAD_BUDGET, HIGH_QUALITY_ANIMATED_LIMIT)
+            } else {
+                (ANIMATED_PAYLOAD_BUDGET, ANIMATED_LIMIT)
+            };
             let (webp_res, audio_res) = std::thread::scope(|scope| {
                 let audio_handle = include_audio.then(|| {
                     scope.spawn(|| extract_video_audio(source, trim_start, audio_duration))
                 });
-                let webp_res =
-                    make_video_sticker(source, crop, trim_start, trim_duration, max_video_secs);
+                let webp_res = make_video_sticker(
+                    source,
+                    crop,
+                    trim_start,
+                    trim_duration,
+                    max_video_secs,
+                    payload_budget,
+                );
                 let audio_res = match audio_handle {
                     Some(handle) => match handle.join() {
                         Ok(res) => res.map(Some),
@@ -409,10 +426,11 @@ pub fn make_media(
             let audio = audio_res?;
             let sound_sha256 = audio.as_deref().map(audio_sha256_b64);
             let final_webp = attach_metadata(&webp, pack_name, emojis, sound_sha256);
-            if final_webp.len() > ANIMATED_LIMIT {
+            if final_webp.len() > final_limit {
                 return Err(format!(
-                    "Sticker is {} KB (WhatsApp's mobile limit is 500 KB). Reduce duration slightly and try again.",
-                    final_webp.len().div_ceil(1024)
+                    "Sticker is {} KB (limit is {} KB). Reduce duration slightly and try again.",
+                    final_webp.len().div_ceil(1024),
+                    final_limit / 1024
                 ));
             }
             Ok((final_webp, true, audio))
@@ -945,6 +963,7 @@ fn make_video_sticker(
     trim_start: f32,
     trim_duration: f32,
     max_video_secs: f32,
+    payload_budget: usize,
 ) -> Result<Vec<u8>, String> {
     let start = trim_start.max(0.0);
     let duration = trim_duration.clamp(0.5, max_video_secs);
@@ -1009,10 +1028,10 @@ fn make_video_sticker(
         let mut smallest = Vec::new();
         let mut best_fit: Option<Vec<u8>> = None;
         let mut lo = 0usize;
-        if duration <= 12.0 {
-            // Fast path: try the highest-quality tier first (1 pass for short/simple clips).
+        if duration <= 12.0 || payload_budget > ANIMATED_PAYLOAD_BUDGET {
+            // Fast path: try the highest-quality tier first.
             let first = run_tier(0, 3, &mut hwaccel_ok)?;
-            if first.len() <= ANIMATED_PAYLOAD_BUDGET {
+            if first.len() <= payload_budget {
                 return Ok(first);
             }
             smallest = first;
@@ -1023,7 +1042,7 @@ fn make_video_sticker(
         while lo <= hi {
             let mid = lo + (hi - lo) / 2;
             let bytes = run_tier(mid, 3, &mut hwaccel_ok)?;
-            if bytes.len() <= ANIMATED_PAYLOAD_BUDGET {
+            if bytes.len() <= payload_budget {
                 best_fit = Some(bytes);
                 if mid == lo {
                     break;
@@ -1042,15 +1061,16 @@ fn make_video_sticker(
 
         // Last resort: try the smallest tier with higher libwebp compression.
         let squeezed = run_tier(TIERS.len() - 1, 5, &mut hwaccel_ok)?;
-        if squeezed.len() <= ANIMATED_PAYLOAD_BUDGET {
+        if squeezed.len() <= payload_budget {
             return Ok(squeezed);
         }
         if squeezed.len() < smallest.len() {
             smallest = squeezed;
         }
         return Err(format!(
-            "Sticker is {} KB (WhatsApp's mobile limit is 500 KB). Reduce duration slightly and try again.",
-            smallest.len().div_ceil(1024)
+            "Sticker is {} KB (limit is {} KB). Reduce duration slightly and try again.",
+            (smallest.len() + 1023) / 1024,
+            payload_budget / 1024
         ));
     }
 
@@ -1212,6 +1232,7 @@ mod tests {
             5.0,
             5.0,
             false,
+            false,
             "My Custom Pack",
             &["🔥".to_owned()],
         )
@@ -1268,6 +1289,7 @@ mod tests {
             0.0,
             1.2,
             1.2,
+            false,
             false,
             "",
             &["🎬".to_owned()],
@@ -1329,6 +1351,7 @@ mod tests {
             1.5,
             1.5,
             true,
+            false,
             "Audio Pack",
             &[],
         )
@@ -1351,6 +1374,7 @@ mod tests {
             0.0,
             1.5,
             1.5,
+            false,
             false,
             "",
             &[],

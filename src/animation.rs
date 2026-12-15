@@ -16,8 +16,8 @@ use egui::{ColorImage, TextureHandle, TextureOptions};
 
 /// Maximum frame width uploaded to the GPU.
 const MAX_WIDTH: u32 = 320;
-/// Maximum frames kept per animation (6s at 30 FPS = 180 frames, with headroom).
-const MAX_FRAMES: usize = 200;
+/// Maximum frames kept per animation (up to 60s at 15 FPS = 900 frames for long audio stickers).
+const MAX_FRAMES: usize = 900;
 /// Time an unseen animation remains decoded.
 const IDLE: Duration = Duration::from_secs(20);
 /// A playing animation not drawn within this window has left the viewport.
@@ -30,7 +30,7 @@ const MAX_IMAGE_SIDE: u32 = 4096;
 const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Global texture-frame budget. Least-recently-used animations are removed first.
-const MAX_RESIDENT_FRAMES: usize = 600;
+const MAX_RESIDENT_FRAMES: usize = 1200;
 
 static DECODING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
