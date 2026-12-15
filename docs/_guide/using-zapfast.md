@@ -1016,10 +1016,12 @@ wearing it, channels included. A label is one more chip: picking it lets go of
 the other chips, it does not narrow search or the archive. Click the active
 label chip again, or **All**, to see every chat.
 
-A thin rail runs down the left of the chat list: **Chats** and **Calls**
-(`Ctrl+Shift+1` and `Ctrl+Shift+2`, Command on macOS) at the top;
-**Starred**, **Archived** and **Locked** (while you have archived or locked
-chats), **Settings**, and your own picture (the account switcher) at the
+A thin rail runs down the left of the chat list: **Chats**, **Calls**,
+**Status**, **Files** and **MCP Queue** (`Ctrl+Shift+1` and `Ctrl+Shift+2`,
+Command on macOS, for Chats and Calls) at the top; **Unread in every account**
+(while two or more numbers are linked), **Starred**, **Archived** and
+**Locked** (while you have archived or locked chats), **Settings**, and your
+own picture (the account switcher) at the
 bottom. The one on screen is lit. The chat list's header keeps its title, **New
 chat**, and the button beside it (`Ctrl+B`), which hides the list: the chats'
 avatars then fill the rail between its top and bottom buttons. Unread chats

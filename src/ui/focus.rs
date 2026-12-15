@@ -40,6 +40,7 @@ pub enum Stop {
     Status,
     Files,
     McpQueue,
+    AllUnread,
     Starred,
     Archived,
     Locked,
