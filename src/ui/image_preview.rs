@@ -283,6 +283,12 @@ fn header(
             .get(chat)
             .and_then(|conversation| conversation.message(&message))
             .is_some_and(|row| row.content.is_view_once_media());
+    // A message the viewer does not hold in memory is left to the worker's check.
+    let forwardable = app
+        .conversations
+        .get(chat)
+        .and_then(|conversation| conversation.message(&message))
+        .is_none_or(crate::app::can_forward);
     // A motion photo's clip, when the photo on screen has one.
     let motion = app
         .conversations
@@ -464,15 +470,16 @@ fn header(
                         from_list: false,
                     });
                 }
-                if theme::icon_button(
-                    ui,
-                    Icon::Forward,
-                    18.0,
-                    palette.secondary,
-                    palette.text,
-                    crate::i18n::gettext(app.locale, "Forward").as_ref(),
-                )
-                .clicked()
+                if forwardable
+                    && theme::icon_button(
+                        ui,
+                        Icon::Forward,
+                        18.0,
+                        palette.secondary,
+                        palette.text,
+                        crate::i18n::gettext(app.locale, "Forward").as_ref(),
+                    )
+                    .clicked()
                 {
                     actions.push(Action::CloseImagePreview);
                     actions.push(Action::ShowDialog(Dialog::Forward {

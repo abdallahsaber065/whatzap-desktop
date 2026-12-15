@@ -3540,10 +3540,12 @@ fn paint_bidi_center(
     font: egui::FontId,
     color: Color32,
 ) {
-    let mut job = egui::text::LayoutJob::simple_section(text.to_owned(), font, color);
+    let mut job = egui::text::LayoutJob::simple_format(
+        text.to_owned(),
+        egui::TextFormat::simple(font, color),
+    );
     job.halign = Align::Center;
     job.wrap.max_width = rect.width().max(1.0);
-    job.wrap.break_on_newline = true;
     let galley = crate::bidi::layout_job(ui, job);
     let pos = pos2(
         rect.center().x - galley.size().x / 2.0,
