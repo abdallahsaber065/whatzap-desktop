@@ -912,8 +912,8 @@ fn quarantine_attribute(timestamp_secs: u64) -> String {
 fn mark_downloaded_from_internet(path: &Path) {
     #[cfg(windows)]
     {
-        use std::os::windows::ffi::OsStringExt;
-        let mut stream = path.as_os_str().to_os_string().into_vec();
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let mut stream: Vec<u16> = path.as_os_str().encode_wide().collect();
         stream.extend(":Zone.Identifier".encode_utf16());
         let stream = std::ffi::OsString::from_wide(&stream);
         if let Err(error) = std::fs::write(std::path::PathBuf::from(stream), MARK_OF_THE_WEB) {

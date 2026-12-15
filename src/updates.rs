@@ -4,7 +4,9 @@
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow, ensure};
 pub use fastframe_update::{
