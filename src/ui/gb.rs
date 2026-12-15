@@ -2195,6 +2195,9 @@ fn collect_status_groups(app: &App) -> StatusGroups {
     let mut by_sender: std::collections::HashMap<String, Vec<crate::gb::StatusEntry>> =
         std::collections::HashMap::new();
     for entry in &app.gb.statuses {
+        if app.status_sender_muted(&entry.sender) {
+            continue;
+        }
         if !by_sender.contains_key(&entry.sender) {
             sender_order.push(entry.sender.clone());
         }
@@ -2679,6 +2682,50 @@ pub fn statuses_sidebar(app: &mut App, ui: &mut egui::Ui) {
 
                         draw_section(ui, gettext(locale, "RECENT").as_ref(), &recent);
                         draw_section(ui, gettext(locale, "VIEWED").as_ref(), &viewed);
+                        let hidden = app.status_muted_senders();
+                        if !hidden.is_empty() {
+                            ui.add_space(10.0);
+                            Frame::new()
+                                .inner_margin(Margin::symmetric(8, 4))
+                                .show(ui, |ui| {
+                                    theme::text(
+                                        ui,
+                                        gettext(locale, "HIDDEN STATUS UPDATES"),
+                                        theme::semibold(11.5),
+                                        palette.secondary,
+                                    );
+                                });
+                            for sender in hidden {
+                                let who = app.display_name(&sender);
+                                Frame::new()
+                                    .corner_radius(CornerRadius::same(10))
+                                    .inner_margin(Margin::symmetric(8, 8))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            theme::icon(ui, Icon::EyeOff, 16.0, palette.secondary);
+                                            ui.add_space(4.0);
+                                            theme::text(ui, &who, theme::medium(13.5), palette.text);
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                if theme::soft_button(
+                                                    ui,
+                                                    &palette,
+                                                    None,
+                                                    &gettext(locale, "Show"),
+                                                    false,
+                                                )
+                                                .clicked()
+                                                {
+                                                    app.actions.push(Action::GbSetStatusMute {
+                                                        chat: sender.clone(),
+                                                        muted: false,
+                                                    });
+                                                }
+                                            });
+                                        });
+                                    });
+                                ui.add_space(2.0);
+                            }
+                        }
                     });
             });
     });
@@ -3906,6 +3953,22 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
         {
             app.actions.push(Action::GbSaveStatus(entry.id.clone()));
         }
+        if !is_own
+            && theme::icon_button(
+                ui,
+                Icon::EyeOff,
+                16.0,
+                Color32::from_white_alpha(200),
+                Color32::WHITE,
+                &gettext(locale, "Hide status updates from this contact"),
+            )
+            .clicked()
+        {
+            app.actions.push(Action::GbSetStatusMute {
+                chat: sender.clone(),
+                muted: true,
+            });
+        }
         let bell_tip = if watching {
             gettext(locale, "Stop watching this contact's statuses")
         } else {
@@ -4706,6 +4769,9 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
         {
             continue;
         }
+        if app.status_sender_muted(&entry.sender) {
+            continue;
+        }
         if !by_sender.contains_key(&entry.sender) {
             sender_order.push(entry.sender.clone());
         }
@@ -5406,6 +5472,22 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                             .clicked()
                         {
                             app.actions.push(Action::GbSaveStatus(entry.id.clone()));
+                        }
+                        if !is_own
+                            && theme::icon_button(
+                                ui,
+                                Icon::EyeOff,
+                                16.0,
+                                Color32::from_white_alpha(200),
+                                Color32::WHITE,
+                                &gettext(locale, "Hide status updates from this contact"),
+                            )
+                            .clicked()
+                        {
+                            app.actions.push(Action::GbSetStatusMute {
+                                chat: sender.clone(),
+                                muted: true,
+                            });
                         }
                         let bell_tip = if watching {
                             gettext(locale, "Stop watching this contact's statuses")
@@ -6274,7 +6356,13 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
             palette.dim,
         );
     } else {
-        let statuses = app.gb.statuses.clone();
+        let statuses: Vec<_> = app
+            .gb
+            .statuses
+            .iter()
+            .filter(|entry| !app.status_sender_muted(&entry.sender))
+            .cloned()
+            .collect();
         let compact_our_ids: Vec<String> = app.our_ids().into_iter().map(str::to_owned).collect();
         egui::ScrollArea::vertical()
             .max_height(310.0)
@@ -6339,6 +6427,26 @@ fn show_statuses_dialog(app: &mut App, ui: &mut egui::Ui) {
                                         theme::medium(12.0),
                                         palette.danger,
                                     );
+                                }
+                                if !is_own
+                                    && theme::icon_button(
+                                        ui,
+                                        Icon::EyeOff,
+                                        14.0,
+                                        palette.secondary,
+                                        palette.accent,
+                                        &gettext(locale, "Hide status updates from this contact"),
+                                    )
+                                    .on_hover_text(
+                                        gettext(locale, "Hide status updates from this contact")
+                                            .as_ref(),
+                                    )
+                                    .clicked()
+                                {
+                                    app.actions.push(Action::GbSetStatusMute {
+                                        chat: entry.sender.clone(),
+                                        muted: true,
+                                    });
                                 }
                                 let bell_tip = if watching {
                                     gettext(locale, "Stop watching this contact's statuses")

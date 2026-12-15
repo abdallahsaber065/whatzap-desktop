@@ -6334,81 +6334,86 @@ impl App {
             Event::MessageRevokeBlocked { chat, id } => {
                 self.gb.revoked_preserved.insert((chat, id));
             }
-            Event::StatusUpdate(entry) => {
-                let is_new = self.gb.upsert_status(entry.clone());
-                self.save_gb_statuses();
-                if self.gb.pending_reshare_status_id.as_deref() == Some(entry.id.as_str())
-                    && entry.media_path.as_ref().is_some_and(|p| p.exists())
-                {
-                    self.gb.pending_reshare_status_id = None;
-                    self.actions.push(Action::GbReshareStatus(entry.id.clone()));
-                }
-                let now = crate::util::now();
-                let recent = now.saturating_sub(entry.timestamp) <= 300;
-                let from_us = self.our_ids().contains(&entry.sender.as_str());
-                if is_new
-                    && recent
-                    && !from_us
-                    && !self.settings.gb.dnd_mode
-                    && self.settings.gb.should_notify_status(&entry.sender)
-                    && self.account().settings.notifications
-                    && !self.power.conditions().display_off
-                {
-                    let sender_name =
-                        self.display_name_or(&entry.sender, entry.sender_name.as_deref());
-                    let summary = entry
-                        .text
-                        .as_deref()
-                        .filter(|text| !text.trim().is_empty())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| {
-                            crate::i18n::gettext(self.locale, "Posted a new status").into_owned()
-                        });
-                    if !self.app_lock.is_locked() {
-                        self.toast(format!("{sender_name}: {summary}"));
-                    }
-                    let hide_sender = self.settings.gb.notify_hide_sender
-                        || self.app_lock.is_locked()
-                        || !self.settings.notification_content;
-                    let hide_preview = self.settings.gb.notify_hide_preview
-                        || self.app_lock.is_locked()
-                        || !self.settings.notification_content;
-                    let account_label = self
-                        .has_several_accounts()
-                        .then(|| self.account().display_label(self.locale));
-                    let (title, body) = crate::notify::protected_lines(
-                        self.locale,
-                        &sender_name,
-                        false,
-                        &sender_name,
-                        &summary,
-                        account_label.as_deref(),
-                        hide_sender,
-                        hide_preview,
-                    );
-                    let picture = if hide_sender {
-                        None
-                    } else {
-                        self.avatar(&entry.sender)
-                            .or_else(|| self.cached_avatar(&entry.sender))
-                    };
-                    let waker = self.waker.clone();
-                    self.notifications.show(
-                        title,
-                        body,
-                        picture,
-                        self.settings.message_sound.clone(),
-                        crate::notify::NotificationTarget::status(
-                            self.account().id.clone(),
-                            entry.sender.clone(),
-                            entry.id.clone(),
-                        ),
-                        std::sync::Arc::clone(&self.notification_opens),
-                        move || waker.wake(),
-                        false,
-                    );
-                }
+            Event::StatusMuted { sender, muted } => {
+                self.set_status_muted_local(&sender, muted);
             }
+            Event::StatusUpdate(entry) => {
+                if !self.status_sender_muted(&entry.sender) {
+                    let is_new = self.gb.upsert_status(entry.clone());
+                    self.save_gb_statuses();
+                    if self.gb.pending_reshare_status_id.as_deref() == Some(entry.id.as_str())
+                        && entry.media_path.as_ref().is_some_and(|p| p.exists())
+                    {
+                        self.gb.pending_reshare_status_id = None;
+                        self.actions.push(Action::GbReshareStatus(entry.id.clone()));
+                    }
+                    let now = crate::util::now();
+                    let recent = now.saturating_sub(entry.timestamp) <= 300;
+                    let from_us = self.our_ids().contains(&entry.sender.as_str());
+                    if is_new
+                        && recent
+                        && !from_us
+                        && !self.settings.gb.dnd_mode
+                        && self.settings.gb.should_notify_status(&entry.sender)
+                        && self.account().settings.notifications
+                        && !self.power.conditions().display_off
+                    {
+                        let sender_name =
+                            self.display_name_or(&entry.sender, entry.sender_name.as_deref());
+                        let summary = entry
+                            .text
+                            .as_deref()
+                            .filter(|text| !text.trim().is_empty())
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| {
+                                crate::i18n::gettext(self.locale, "Posted a new status").into_owned()
+                            });
+                        if !self.app_lock.is_locked() {
+                            self.toast(format!("{sender_name}: {summary}"));
+                        }
+                        let hide_sender = self.settings.gb.notify_hide_sender
+                            || self.app_lock.is_locked()
+                            || !self.settings.notification_content;
+                        let hide_preview = self.settings.gb.notify_hide_preview
+                            || self.app_lock.is_locked()
+                            || !self.settings.notification_content;
+                        let account_label = self
+                            .has_several_accounts()
+                            .then(|| self.account().display_label(self.locale));
+                        let (title, body) = crate::notify::protected_lines(
+                            self.locale,
+                            &sender_name,
+                            false,
+                            &sender_name,
+                            &summary,
+                            account_label.as_deref(),
+                            hide_sender,
+                            hide_preview,
+                        );
+                        let picture = if hide_sender {
+                            None
+                        } else {
+                            self.avatar(&entry.sender)
+                                .or_else(|| self.cached_avatar(&entry.sender))
+                        };
+                        let waker = self.waker.clone();
+                        self.notifications.show(
+                            title,
+                            body,
+                            picture,
+                            self.settings.message_sound.clone(),
+                            crate::notify::NotificationTarget::status(
+                                self.account().id.clone(),
+                                entry.sender.clone(),
+                                entry.id.clone(),
+                            ),
+                            std::sync::Arc::clone(&self.notification_opens),
+                            move || waker.wake(),
+                            false,
+                        );
+                    }
+                }                }
+
             Event::StatusRevoked { id } => {
                 let anti = self.settings.gb.anti_delete_status;
                 if self.gb.handle_status_revoke(&id, anti) {
@@ -11902,6 +11907,15 @@ impl App {
                     );
                 }
             }
+            Action::GbSetStatusMute { chat, muted } => {
+                self.set_status_muted_local(&chat, muted);
+                if self.is_connected() {
+                    self.backend.send(Command::SetStatusMute {
+                        sender: chat,
+                        muted,
+                    });
+                }
+            }
             Action::GbPreviewSelectiveCleanup => {
                 self.gb.cleanup_busy = true;
                 self.gb.cleanup_status = None;
@@ -16927,6 +16941,43 @@ impl App {
             mentions: Vec::new(),
             preview: None,
         });
+    }
+
+    /// Whether this account hides status updates from `sender`.
+    pub fn status_sender_muted(&self, sender: &str) -> bool {
+        let key = crate::gb::GbSettings::account_chat_key(&self.account().id, sender);
+        self.gb.status_muted.contains(&key)
+    }
+
+    /// The contacts whose status updates this account hides.
+    pub fn status_muted_senders(&self) -> Vec<ChatId> {
+        let prefix = format!("{}::", self.account().id.as_str());
+        let mut senders: Vec<ChatId> = self
+            .gb
+            .status_muted
+            .iter()
+            .filter_map(|key| key.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+        senders.sort_by_key(|sender| self.display_name(sender));
+        senders
+    }
+
+    fn set_status_muted_local(&mut self, sender: &str, muted: bool) {
+        let key = crate::gb::GbSettings::account_chat_key(&self.account().id, sender);
+        if muted {
+            self.gb.status_muted.insert(key);
+            if let Some(selected) = self.gb.status_selected.as_deref()
+                && self
+                    .gb
+                    .statuses
+                    .iter()
+                    .any(|entry| entry.id == selected && entry.sender == sender)
+            {
+                self.gb.status_selected = None;
+            }
+        } else {
+            self.gb.status_muted.remove(&key);
+        }
     }
 
     /// Queues an asynchronous private write of `statuses.json` off the UI thread.
@@ -35439,4 +35490,50 @@ mod app_lock_tests {
                 .hide_in_chat
         );
     }
+    #[test]
+    fn hidden_status_senders_are_filtered_and_restored() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            crate::settings::Settings::default(),
+        );
+        let sender = "15550001111@s.whatsapp.net";
+        app.apply_backend_event(
+            Event::StatusMuted {
+                sender: sender.into(),
+                muted: true,
+            },
+            true,
+        );
+        assert!(app.status_sender_muted(sender));
+        assert_eq!(app.status_muted_senders(), vec![sender.to_owned()]);
+        let entry = || crate::gb::StatusEntry {
+            id: "st-muted".into(),
+            sender: sender.into(),
+            sender_name: Some("Hidden".into()),
+            timestamp: crate::util::now(),
+            kind: crate::gb::StatusKind::Text,
+            text: Some("Not shown".into()),
+            media_path: None,
+            mime: None,
+            deleted_by_sender: false,
+            viewed: false,
+            viewers: Vec::new(),
+            background_argb: None,
+            font: crate::gb::StatusTextFont::Sans,
+        };
+        app.apply_backend_event(Event::StatusUpdate(entry()), true);
+        assert!(app.gb.statuses.is_empty());
+        app.apply_backend_event(
+            Event::StatusMuted {
+                sender: sender.into(),
+                muted: false,
+            },
+            true,
+        );
+        assert!(!app.status_sender_muted(sender));
+        app.apply_backend_event(Event::StatusUpdate(entry()), true);
+        assert_eq!(app.gb.statuses.len(), 1);
+    }
+
 }

@@ -1476,6 +1476,17 @@ pub enum Command {
         mode: crate::gb::StatusAudienceMode,
         user_jids: Vec<ChatId>,
     },
+    /// Hides or shows a contact's status updates on this and linked devices.
+    SetStatusMute {
+        sender: ChatId,
+        muted: bool,
+    },
+    /// Internal result of `SetStatusMute`.
+    StatusMuteFinished {
+        sender: ChatId,
+        muted: bool,
+        error: Option<String>,
+    },
     /// Downloads an incoming Status attachment on demand (e.g. before resharing).
     DownloadStatusMedia(Box<crate::gb::StatusEntry>),
     /// Sends a direct reply quoting a contact's WhatsApp Status (`status@broadcast`).
@@ -2087,6 +2098,11 @@ pub enum Event {
     },
     /// A captured `status@broadcast` entry (or updated local media path for one).
     StatusUpdate(crate::gb::StatusEntry),
+    /// A contact's status updates were hidden or shown again.
+    StatusMuted {
+        sender: ChatId,
+        muted: bool,
+    },
     /// A sender revoked a previously broadcast status update.
     StatusRevoked {
         id: String,

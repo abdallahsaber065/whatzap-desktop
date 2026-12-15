@@ -4622,6 +4622,11 @@ pub enum Action {
     GbOpenCommunity(Option<ChatId>),
     /// Toggles per-contact new-status notifications (module 32).
     GbToggleWatchStatus(ChatId),
+    /// Hides or shows a contact's status updates.
+    GbSetStatusMute {
+        chat: ChatId,
+        muted: bool,
+    },
     /// Requests a dry-run preview for the current selective cleanup filter (module 25).
     GbPreviewSelectiveCleanup,
     /// Executes selective cleanup for the current filter (module 25).

@@ -1543,6 +1543,8 @@ pub struct GbRuntimeState {
     pub call_blocker_search: String,
     /// Captured status updates (`status@broadcast`) newest first (#6, #7, #21).
     pub statuses: Vec<StatusEntry>,
+    /// Status senders muted/hidden, keyed by account and sender.
+    pub status_muted: HashSet<String>,
     /// Inline translation results keyed by `(chat_id, message_id)` (#16).
     pub translations: HashMap<(ChatId, String), TranslationState>,
     /// Background translation results channel (#16).
@@ -1692,6 +1694,7 @@ impl Default for GbRuntimeState {
             show_invite_qr: false,
             call_blocker_search: String::new(),
             statuses: Vec::new(),
+            status_muted: HashSet::new(),
             translations: HashMap::new(),
             translation_tx: None,
             translation_rx: None,

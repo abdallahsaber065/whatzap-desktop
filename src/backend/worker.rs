@@ -1497,6 +1497,7 @@ pub async fn run(
         handle: None,
         pairing_raw_lease: None,
         status_publish_task: None,
+        status_muted: HashSet::new(),
         call: None,
         phone_only_calls: Vec::new(),
         call_devices: crate::calls::DeviceList::default(),
@@ -1639,6 +1640,9 @@ pub async fn run(
         worker.backfill_interactive();
         worker.adopt_broadcast_lists();
         worker.relocate_media();
+    }
+    for sender in worker.status_muted.iter().cloned().collect::<Vec<_>>() {
+        worker.emit(Event::StatusMuted { sender, muted: true });
     }
     discard_attachment_staging(&worker.dirs.media_cache_dir());
     discard_attachment_staging(&worker.dirs.sticker_cache_dir());
@@ -2412,6 +2416,8 @@ struct Worker {
     pairing_raw_lease: Option<whatsapp_rust::RawNodeLease>,
     /// Active background Status publish task, aborted on `CancelStatusPublish` or `stop_bot`.
     status_publish_task: Option<tokio::task::JoinHandle<()>>,
+    /// Contacts whose status updates are hidden on this account.
+    status_muted: HashSet<ChatId>,
     wa_sender: mpsc::UnboundedSender<RuntimeEvent>,
     me_pn: Option<String>,
     me_lid: Option<String>,
@@ -3627,6 +3633,16 @@ impl Worker {
         if let Ok(lids) = self.archive.lids() {
             self.lid_to_pn = lids.into_iter().collect();
         }
+        self.status_muted = self
+            .archive
+            .meta("status_muted")
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|id| self.canonical_str(&id))
+            .collect();
         self.normalize_gb_keys();
         self.sync_call_intercept_rules();
         if let Ok(contacts) = self.archive.contacts() {
@@ -6319,6 +6335,10 @@ impl Worker {
             E::FavoriteStickerUpdate(update) => self.favorite_sticker_update(update),
             E::FavoritesUpdate(update) => self.favorite_chats_update(update),
             E::StatusPrivacyUpdate(update) => self.emit_status_privacy_action(&update.action),
+            E::UserStatusMuteUpdate(update) => {
+                let sender = self.canonical_sync_chat(&update.jid).await;
+                self.set_status_muted(sender, update.muted);
+            }
             E::StarUpdate(update) => self.star_update(update),
             E::LockChatUpdate(update) => {
                 let chat = self.canonical(&update.jid);
@@ -6614,6 +6634,7 @@ impl Worker {
         self.emit(Event::Chats(Vec::new()));
         self.emit_labels();
         self.emit(Event::Drafts(Vec::new()));
+        self.status_muted.clear();
         self.privacy_ready = false;
         self.privacy_confirmed = false;
         self.privacy_snapshot = false;
@@ -7146,6 +7167,23 @@ impl Worker {
             .join(format!("{safe_id}.pb"))
     }
 
+    fn set_status_muted(&mut self, sender: String, muted: bool) {
+        let sender = self.canonical_str(&sender);
+        if muted {
+            self.status_muted.insert(sender.clone());
+        } else {
+            self.status_muted.remove(&sender);
+        }
+        let mut list: Vec<String> = self.status_muted.iter().cloned().collect();
+        list.sort();
+        if let Ok(raw) = serde_json::to_string(&list)
+            && let Err(error) = self.archive.set_meta("status_muted", &raw)
+        {
+            log::warn!("could not save muted status senders: {error}");
+        }
+        self.emit(Event::StatusMuted { sender, muted });
+    }
+
     /// Captures incoming `status@broadcast` updates (text, photo, video, revoke)
     /// for anonymous viewing, anti-delete retention, and one-click saving.
     fn ingest_status(&mut self, message: &Arc<wa::Message>, info: &MessageInfo) {
@@ -7162,6 +7200,9 @@ impl Worker {
         } else {
             self.canonical(&info.source.sender)
         };
+        if self.status_muted.contains(&sender) {
+            return;
+        }
         let sender_name = self
             .name_for(&sender)
             .or_else(|| (!info.push_name.is_empty()).then(|| info.push_name.to_string()));
@@ -11735,6 +11776,51 @@ impl Worker {
             Command::RefreshStatusPrivacy => self.refresh_status_privacy(),
             Command::SaveStatusPrivacy { mode, user_jids } => {
                 self.save_status_privacy(mode, user_jids);
+            }
+            Command::SetStatusMute { sender, muted } => {
+                if let Some(client) = self.client.clone()
+                    && let Ok(jid) = sender.parse::<Jid>()
+                {
+                    let commands = self.commands.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let error = client
+                            .chat_actions()
+                            .set_user_status_mute(&jid, muted)
+                            .await
+                            .err()
+                            .map(|error| error.to_string());
+                        let _ = commands.send(Command::StatusMuteFinished {
+                            sender,
+                            muted,
+                            error,
+                        });
+                        waker.wake();
+                    });
+                } else {
+                    self.emit(Event::StatusMuted {
+                        sender,
+                        muted: !muted,
+                    });
+                }
+            }
+            Command::StatusMuteFinished {
+                sender,
+                muted,
+                error,
+            } => {
+                if let Some(error) = error {
+                    self.emit(Event::StatusMuted {
+                        sender,
+                        muted: !muted,
+                    });
+                    self.emit(Event::Error(
+                        crate::i18n::gettext(self.locale, "Could not hide status updates: {error}")
+                            .replace("{error}", &error),
+                    ));
+                } else {
+                    self.set_status_muted(sender, muted);
+                }
             }
             Command::DownloadStatusMedia(entry) => self.download_status_media(*entry),
             Command::ReplyStatus {
@@ -28236,6 +28322,7 @@ mod receipt_tests {
             handle: None,
             pairing_raw_lease: None,
             status_publish_task: None,
+        status_muted: HashSet::new(),
             call: None,
             phone_only_calls: Vec::new(),
             call_devices: crate::calls::DeviceList::default(),
