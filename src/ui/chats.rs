@@ -103,9 +103,9 @@ fn search_keyboard(app: &mut App, ui: &egui::Ui) {
         return;
     }
     let chats: Vec<_> = app
-        .visible_chats()
+        .visible_chat_indices()
         .into_iter()
-        .map(|chat| chat.id.clone())
+        .map(|index| app.chats[index].id.clone())
         .collect();
     if chats.is_empty() {
         app.search_selected = None;
@@ -1302,8 +1302,10 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
         community_drilldown_list(app, ui, &parent_id);
         return;
     }
-    let chats: Vec<Chat> = app.visible_chats().into_iter().cloned().collect();
-    if chats.is_empty() {
+    // Positions in the account's chats: only the rows on screen are copied,
+    // since a row's drawing needs the app mutably.
+    let order = app.visible_chat_indices();
+    if order.is_empty() {
         // The favorites title is translated, so it is bound here: the tuple
         // below borrows it for this frame, and every other arm stays a literal.
         let favorites_title;
@@ -1336,9 +1338,9 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
         && !app.show_archived
         && matches!(app.chat_filter, ChatFilter::All | ChatFilter::Groups);
     let items: Vec<ChatListItem> = if group_communities {
-        build_grouped_chat_items(app, chats)
+        build_grouped_chat_items(app, &order)
     } else {
-        chats.into_iter().map(|c| ChatListItem::Chat(Box::new(c))).collect()
+        order.into_iter().map(ChatListItem::Chat).collect()
     };
     // Rows touch: one clickable surface from top to bottom, no gaps or rules.
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -1356,7 +1358,7 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
     }
     let target_row = app.scroll_chat_into_view.as_ref().and_then(|target| {
         items.iter().position(|item| match item {
-            ChatListItem::Chat(chat) => chat.id == *target,
+            ChatListItem::Chat(index) => app.chats[*index].id == *target,
             ChatListItem::Community(group) => {
                 group.parent_id == *target || group.member_ids.iter().any(|id| id == target)
             }
@@ -1407,10 +1409,11 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
         }
         for index in range {
             match &items[index] {
-                ChatListItem::Chat(chat) => {
+                ChatListItem::Chat(chat_index) => {
+                    let chat = app.chats[*chat_index].clone();
                     // Key by chat so an open menu survives list reordering.
                     let response = ui
-                        .push_id(("chat", &chat.id), |ui| row(app, ui, chat))
+                        .push_id(("chat", &chat.id), |ui| row(app, ui, &chat))
                         .inner;
                     // Store the row rect for interaction tests.
                     ui.ctx()
@@ -1445,7 +1448,7 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
 }
 
 enum ChatListItem {
-    Chat(Box<Chat>),
+    Chat(usize),
     Community(CommunityGroupSummary),
 }
 
@@ -1482,13 +1485,14 @@ fn community_title(app: &App, parent_id: &str) -> String {
     crate::i18n::gettext(app.locale, "Community").into_owned()
 }
 
-fn build_grouped_chat_items(app: &App, chats: Vec<Chat>) -> Vec<ChatListItem> {
+fn build_grouped_chat_items(app: &App, order: &[usize]) -> Vec<ChatListItem> {
     use std::collections::HashMap;
-    let mut buckets: HashMap<ChatId, Vec<Chat>> = HashMap::new();
-    let mut order: Vec<(bool, ChatId)> = Vec::new();
-    let mut singles: HashMap<ChatId, Chat> = HashMap::new();
+    let mut buckets: HashMap<ChatId, Vec<usize>> = HashMap::new();
+    let mut bucket_order: Vec<(bool, ChatId)> = Vec::new();
+    let mut singles: HashMap<ChatId, usize> = HashMap::new();
 
-    for chat in chats {
+    for &index in order {
+        let chat = &app.chats[index];
         let key = if let Some(parent) = chat.community_parent.as_deref().filter(|s| !s.is_empty()) {
             Some(parent.to_owned())
         } else if chat.is_community {
@@ -1498,20 +1502,20 @@ fn build_grouped_chat_items(app: &App, chats: Vec<Chat>) -> Vec<ChatListItem> {
         };
         if let Some(parent_id) = key {
             if !buckets.contains_key(&parent_id) {
-                order.push((true, parent_id.clone()));
+                bucket_order.push((true, parent_id.clone()));
             }
-            buckets.entry(parent_id).or_default().push(chat);
+            buckets.entry(parent_id).or_default().push(index);
         } else {
-            order.push((false, chat.id.clone()));
-            singles.insert(chat.id.clone(), chat);
+            bucket_order.push((false, chat.id.clone()));
+            singles.insert(chat.id.clone(), index);
         }
     }
 
-    let mut items = Vec::with_capacity(order.len());
-    for (is_comm, id) in order {
+    let mut items = Vec::with_capacity(bucket_order.len());
+    for (is_comm, id) in bucket_order {
         if !is_comm {
-            if let Some(chat) = singles.remove(&id) {
-                items.push(ChatListItem::Chat(Box::new(chat)));
+            if let Some(index) = singles.remove(&id) {
+                items.push(ChatListItem::Chat(index));
             }
             continue;
         }
@@ -1530,7 +1534,8 @@ fn build_grouped_chat_items(app: &App, chats: Vec<Chat>) -> Vec<ChatListItem> {
         let mut fallback_comm_name: Option<String> = None;
         let mut member_ids = Vec::with_capacity(members.len());
 
-        for m in &members {
+        for &index in &members {
+            let m = &app.chats[index];
             member_ids.push(m.id.clone());
             if m.id == id || m.is_community {
                 parent_chat = Some(m);
@@ -1562,7 +1567,7 @@ fn build_grouped_chat_items(app: &App, chats: Vec<Chat>) -> Vec<ChatListItem> {
             .unwrap_or_else(|| community_title(app, &id));
         let avatar_chat_id = parent_chat
             .map(|c| c.id.clone())
-            .or_else(|| members.first().map(|c| c.id.clone()))
+            .or_else(|| members.first().map(|&index| app.chats[index].id.clone()))
             .unwrap_or_else(|| id.clone());
 
         items.push(ChatListItem::Community(CommunityGroupSummary {
@@ -1582,24 +1587,29 @@ fn build_grouped_chat_items(app: &App, chats: Vec<Chat>) -> Vec<ChatListItem> {
 
     items.sort_by(|a, b| {
         let (a_pin, a_ts) = match a {
-            ChatListItem::Chat(c) => (
-                c.pinned || app.settings.gb.is_locally_pinned(&c.id),
-                c.last_activity,
-            ),
+            ChatListItem::Chat(index) => {
+                let c = &app.chats[*index];
+                (
+                    c.pinned || app.settings.gb.is_locally_pinned(&c.id),
+                    c.last_activity,
+                )
+            }
             ChatListItem::Community(g) => (g.pinned, g.last_activity),
         };
         let (b_pin, b_ts) = match b {
-            ChatListItem::Chat(c) => (
-                c.pinned || app.settings.gb.is_locally_pinned(&c.id),
-                c.last_activity,
-            ),
+            ChatListItem::Chat(index) => {
+                let c = &app.chats[*index];
+                (
+                    c.pinned || app.settings.gb.is_locally_pinned(&c.id),
+                    c.last_activity,
+                )
+            }
             ChatListItem::Community(g) => (g.pinned, g.last_activity),
         };
         b_pin.cmp(&a_pin).then_with(|| b_ts.cmp(&a_ts))
     });
     items
 }
-
 fn community_group_row(app: &mut App, ui: &mut egui::Ui, group: &CommunityGroupSummary) {
     let palette = app.palette;
     let selected = app
@@ -1729,23 +1739,29 @@ fn community_group_row(app: &mut App, ui: &mut egui::Ui, group: &CommunityGroupS
 
 fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
     let palette = app.palette;
-    let mut members: Vec<Chat> = app
+    let mut members: Vec<usize> = app
         .chats
         .iter()
-        .filter(|c| {
+        .enumerate()
+        .filter(|(_, c)| {
             !c.locked
                 && (c.community_parent.as_deref() == Some(parent_id)
                     || (c.id == parent_id && c.is_community_announce))
         })
-        .cloned()
+        .map(|(index, _)| index)
         .collect();
     if members.is_empty()
-        && let Some(parent) = app.chats.iter().find(|c| c.id == parent_id && !c.locked)
+        && let Some(index) = app
+            .chats
+            .iter()
+            .position(|c| c.id == parent_id && !c.locked)
     {
-        members.push(parent.clone());
+        members.push(index);
     }
     // Pin Announcements first, then sort subgroups by latest activity descending.
-    members.sort_by(|a, b| {
+    members.sort_by(|&a, &b| {
+        let a = &app.chats[a];
+        let b = &app.chats[b];
         b.is_community_announce
             .cmp(&a.is_community_announce)
             .then_with(|| b.last_activity.cmp(&a.last_activity))
@@ -1810,9 +1826,9 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
         .auto_shrink([false, false])
         .show_rows(ui, theme::ROW_HEIGHT, members.len(), |ui, range| {
             for index in range {
-                let chat = &members[index];
+                let chat = app.chats[members[index]].clone();
                 let response = ui
-                    .push_id(("comm-chat", &chat.id), |ui| row(app, ui, chat))
+                    .push_id(("comm-chat", &chat.id), |ui| row(app, ui, &chat))
                     .inner;
                 if response.clicked() {
                     app.actions.push(Action::KeepUnread(chat.id.clone()));
@@ -1913,8 +1929,8 @@ fn locked_entry(app: &mut App, ui: &mut egui::Ui) {
 /// The authenticated folder, including archived chats and local title search.
 fn locked_list(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let chats = app.visible_chats();
-    if chats.is_empty() {
+    let order = app.visible_chat_indices();
+    if order.is_empty() {
         widgets::empty_state(
             ui,
             &palette,
@@ -1924,15 +1940,15 @@ fn locked_list(app: &mut App, ui: &mut egui::Ui) {
         );
         return;
     }
-    let chats: Vec<Chat> = chats.into_iter().cloned().collect();
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut scroll_area = egui::ScrollArea::vertical()
         .id_salt("locked-chats")
         .auto_shrink([false, false]);
-    let target_row = app
-        .scroll_chat_into_view
-        .as_ref()
-        .and_then(|target| chats.iter().position(|chat| chat.id == *target));
+    let target_row = app.scroll_chat_into_view.as_ref().and_then(|target| {
+        order
+            .iter()
+            .position(|&index| app.chats[index].id == *target)
+    });
     if let Some(target_row) = target_row {
         let id = ui.make_persistent_id(egui::IdSalt::new("locked-chats"));
         let current = egui::scroll_area::State::load(ui.ctx(), id)
@@ -1949,9 +1965,10 @@ fn locked_list(app: &mut App, ui: &mut egui::Ui) {
         scroll_area = scroll_area.vertical_scroll_offset(offset);
         app.scroll_chat_into_view = None;
     }
-    scroll_area.show_rows(ui, theme::ROW_HEIGHT, chats.len(), |ui, range| {
-        for chat in &chats[range] {
-            ui.push_id(("chat", &chat.id), |ui| row(app, ui, chat));
+    scroll_area.show_rows(ui, theme::ROW_HEIGHT, order.len(), |ui, range| {
+        for &index in &order[range] {
+            let chat = app.chats[index].clone();
+            ui.push_id(("chat", &chat.id), |ui| row(app, ui, &chat));
         }
     });
 }
@@ -2949,7 +2966,7 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
         compact_locked_entry(app, ui);
         return;
     }
-    let chats: Vec<Chat> = app.visible_chats().into_iter().cloned().collect();
+    let order = app.visible_chat_indices();
     // Exactly the height the rail gives it: egui's least scrolled height
     // would reach past the window's bottom in a short one.
     let mut scroll_area = egui::ScrollArea::vertical()
@@ -2975,7 +2992,11 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
         .scroll_chat_into_view
         .as_ref()
         .filter(|_| !copy)
-        .and_then(|target| chats.iter().position(|chat| chat.id == *target));
+        .and_then(|target| {
+            order
+                .iter()
+                .position(|&index| app.chats[index].id == *target)
+        });
     if let Some(target_row) = target_row {
         let current = egui::scroll_area::State::load(ui.ctx(), list_id)
             .unwrap_or_default()
@@ -2998,7 +3019,7 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
         app.scroll_route.take(pane)
     };
     // Only the avatars on screen are laid out, however many chats there are.
-    let output = scroll_area.show_rows(ui, COMPACT_CELL, chats.len(), |ui, range| {
+    let output = scroll_area.show_rows(ui, COMPACT_CELL, order.len(), |ui, range| {
         let mut focused = None;
         if carried != 0.0 {
             ui.scroll_with_delta_animation(
@@ -3006,7 +3027,11 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
                 egui::style::ScrollAnimation::none(),
             );
         }
-        for chat in &chats[range] {
+        let shown: Vec<Chat> = order[range]
+            .iter()
+            .map(|&index| app.chats[index].clone())
+            .collect();
+        for chat in &shown {
             let response = ui
                 .push_id(("chat", &chat.id), |ui| compact_row(app, ui, chat))
                 .inner;

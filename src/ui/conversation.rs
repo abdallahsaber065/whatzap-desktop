@@ -3649,7 +3649,15 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
             unread_divider_message(&conversation.messages, divider.count)
                 .map(|message| (message.id.clone(), divider.count, divider.placed))
         });
+    // Where the divider would scroll the view to, decided once the rows below
+    // it are laid out; whether that scroll was issued; and whether the divider
+    // was left alone because it is far from the end.
     let mut divider_placed = false;
+    let mut divider_target: Option<egui::Rect> = None;
+    // Whether every row below the divider was laid out this pass, so the
+    // distance from it to the end is measured rather than estimated.
+    let mut divider_rows_exact = true;
+    let mut divider_skipped = false;
     let selection: Option<Vec<String>> = app
         .selection
         .as_ref()
@@ -3671,8 +3679,9 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     // below, or the first one when it is above them all.
     let mut swept_to: Option<&str> = None;
     let mut first_row: Option<&str> = None;
-    let scroll_to_bottom =
-        app.scroll_to_bottom && divider.as_ref().is_none_or(|(.., placed)| *placed);
+    // A divider within the view still takes it below, once the rows are
+    // laid out; a long unread backlog leaves the chat at its end instead.
+    let scroll_to_bottom = app.scroll_to_bottom;
     // The message a quote or search result jumped to flashes once in view.
     let jump = app
         .jump_highlight
@@ -4077,6 +4086,11 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                     })
                         });
                         if !lay_out_all && !near && !selected {
+                            if divider_target.is_some() {
+                                // Below the divider: its distance to the end
+                                // would rest on this row's estimate.
+                                divider_rows_exact = false;
+                            }
                             // The body rect of a row that just left the
                             // layout marks where it last was, not where it is.
                             if known
@@ -4176,11 +4190,9 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                         .inner;
                                     if !placed && view.anchor.is_none() {
                                         // Clear of the header that may lie over the top.
-                                        ui.scroll_to_rect(
+                                        divider_target = Some(
                                             response.rect.with_min_y(response.rect.top() - under),
-                                            Some(Align::Min),
                                         );
-                                        divider_placed = true;
                                     }
                                     ui.add_space(4.0);
                                 }
@@ -4747,15 +4759,36 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                         });
                     }
                     ui.add_space(4.0);
+                    // Whether this frame pins the view to the end, the only
+                    // thing that may leave the divider above it.
+                    let pin_takes = scroll_to_bottom
+                        && (scroll_forced || hold_bottom || !keyboard_navigation.get())
+                        && view.reaction.is_none();
+                    // The divider is worth landing on only while what it marks
+                    // fits the view. With more unread than a screen, scrolling
+                    // there would open the chat in the middle of its history,
+                    // away from where the conversation left off (#1070), so
+                    // the chat opens at its end instead. Without the pin to
+                    // take the view there, the divider keeps it as before.
+                    if let Some(target) = divider_target {
+                        let distance = ui.cursor().min.y - target.top();
+                        if !pin_takes
+                            || !divider_rows_exact
+                            || divider_within_view(distance, viewport.height())
+                        {
+                            ui.scroll_to_rect(target, Some(Align::Min));
+                            divider_placed = true;
+                        } else {
+                            divider_skipped = true;
+                        }
+                    }
                     // An explicit jump (Ctrl+End, or the return-to-bottom
                     // button) wins over a message bubble's retained keyboard
                     // focus; other triggers still defer to it, so an
                     // automatic pin does not pull the view away from what a
-                    // keyboard-navigating reader is looking at.
-                    if scroll_to_bottom
-                        && (scroll_forced || hold_bottom || !keyboard_navigation.get())
-                        && view.reaction.is_none()
-                    {
+                    // keyboard-navigating reader is looking at. A divider
+                    // just landed on keeps the view.
+                    if pin_takes && !divider_placed {
                         ui.scroll_to_rect_animation(
                             Rect::from_min_size(ui.cursor().min, Vec2::ZERO),
                             None,
@@ -4960,14 +4993,17 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     {
         app.scroll_to_bottom = false;
     }
-    if divider_placed {
-        if let Some(divider) = app
+    // Either way the divider is settled: landed on, or left above the view
+    // while the chat opened at its end. It is not tried again.
+    if (divider_placed || divider_skipped)
+        && let Some(divider) = app
             .unread_divider
             .as_mut()
             .filter(|divider| divider.chat == chat.id)
-        {
-            divider.placed = true;
-        }
+    {
+        divider.placed = true;
+    }
+    if divider_placed {
         app.scroll_to_bottom = false;
     }
     if let Some(jump) = &mut app.jump_highlight
@@ -5218,8 +5254,10 @@ fn typing_bubble(ui: &mut egui::Ui, view: &View<'_>, typers: &[(String, String, 
             ui.add_space(2.0);
         }
         let backdrop = ui.painter().add(egui::Shape::Noop);
+        // A one-line message's size: its margins around a line of its text.
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&theme::regular(BODY_SIZE)));
         let rect = Frame::new()
-            .inner_margin(Margin::symmetric(12, 9))
+            .inner_margin(text_margin(&palette))
             .show(ui, |ui| {
                 let recording = typers
                     .iter()
@@ -5227,14 +5265,14 @@ fn typing_bubble(ui: &mut egui::Ui, view: &View<'_>, typers: &[(String, String, 
                 let typing = typers
                     .iter()
                     .any(|(_, _, activity)| *activity == ChatActivity::Typing);
-                // Only as tall as the icon or the dots: `ui.horizontal` would
-                // stretch the row to a control's height and the bubble to
-                // twice a message's (#830).
-                let height = if recording { MIC_ICON } else { TYPING_DOTS.y };
+                // As tall as a line of a message's text, with the icon or the
+                // dots in its middle: `ui.horizontal` would stretch the row to
+                // a control's height and the bubble to twice a message's (#830).
                 ui.allocate_ui_with_layout(
-                    vec2(ui.available_width(), height),
+                    vec2(ui.available_width(), line),
                     Layout::left_to_right(Align::Center),
                     |ui| {
+                        ui.set_min_height(line);
                         if recording {
                             theme::icon(ui, Icon::Mic, MIC_ICON, palette.secondary);
                         }
@@ -5555,6 +5593,13 @@ fn unread_divider_message(messages: &[Message], count: u32) -> Option<&Message> 
         .rev()
         .filter(|message| !message.from_me && !crate::model::local_message_id(&message.id))
         .nth(count.saturating_sub(1) as usize)
+}
+
+/// Whether the unread divider is close enough to the end to be worth landing
+/// on: everything from it down fits the view. A longer unread backlog would
+/// open the chat in the middle of its history (#1070).
+fn divider_within_view(distance: f32, viewport: f32) -> bool {
+    distance <= viewport
 }
 
 /// The system row a disappearing-message timer change leaves in the
@@ -6297,15 +6342,35 @@ fn same_run(message: &Message, next: &Message) -> bool {
 fn bubble_margin(palette: &Palette, message: &Message, over_picture: bool) -> Margin {
     if bare_picture(palette, message) {
         Margin::ZERO
-    } else if palette.bubbles == theme::BubbleStyle::Messages {
-        MESSAGES_BUBBLE_MARGIN
-    } else if over_picture {
+    } else if over_picture && palette.bubbles != theme::BubbleStyle::Messages {
         Margin {
             left: 10,
             right: 10,
             top: 6,
             bottom: 6,
         }
+    } else {
+        text_margin(palette)
+    }
+}
+
+/// Whether a bubble's contents begin with a box of their own: a quote, a
+/// link's card, or a file's row.
+fn opens_with_box(message: &Message) -> bool {
+    message.quoted.is_some()
+        || match &message.content {
+            Content::Text { preview, .. } => preview.is_some(),
+            Content::Document { .. } => true,
+            Content::Video { note, .. } => !note && message.thumbnail.is_none(),
+            _ => false,
+        }
+}
+
+/// Room around a text bubble's words: Messages' insets in its style,
+/// WhatsApp's otherwise.
+fn text_margin(palette: &Palette) -> Margin {
+    if palette.bubbles == theme::BubbleStyle::Messages {
+        MESSAGES_BUBBLE_MARGIN
     } else {
         // As much room below the text as above it. WhatsApp's point more on
         // top read as top-heavy: with equal room a capital sits in the middle
@@ -6365,8 +6430,15 @@ fn bubble_frame(
     // the bubble closes under it as evenly as it opens above it.
     let over_picture = album.is_none() && time_over_picture(message);
     let mut tiles: Vec<(Rect, String)> = Vec::new();
+    let mut margin = bubble_margin(&palette, message, over_picture);
+    // A box at the very top (a quote, a link's card, a file) sits as far
+    // from the bubble's top as from its side, so the two read as one even
+    // frame; the bubble's text margin above a line of words would crowd it.
+    if !(show_sender && view.chat.is_group()) && !message.forwarded && opens_with_box(message) {
+        margin.top = margin.left;
+    }
     let inner = Frame::new()
-        .inner_margin(bubble_margin(&palette, message, over_picture))
+        .inner_margin(margin)
         .show(ui, |ui| {
             ui.set_max_width(max_width);
             ui.spacing_mut().item_spacing.y = 4.0;
@@ -6460,6 +6532,23 @@ fn bubble_frame(
                 None
             } else {
                 match settled {
+                    Some(width) if loose_reply(message) => {
+                        if let Some(quoted) = &message.quoted {
+                            reply_card(ui, view, message, quoted, width, actions);
+                        }
+                        let media = ui
+                            .scope(|ui| content(ui, view, message, width, reserve, actions))
+                            .response
+                            .rect;
+                        // The time stays under the loose media, at its outer
+                        // edge, however wide the quote's card above it is.
+                        let (row, _) = ui.allocate_exact_size(
+                            vec2(ui.min_rect().width().max(reserve), FOOTER_HEIGHT),
+                            Sense::hover(),
+                        );
+                        let right = media.right().max(row.left() + reserve).min(row.right());
+                        Some(Rect::from_x_y_ranges(row.left()..=right, row.y_range()))
+                    }
                     Some(width) => {
                         if let Some(quoted) = &message.quoted {
                             quote_block(ui, view, message, quoted, width, actions);
@@ -6955,8 +7044,14 @@ const CAROUSEL_CARD_WIDTH: f32 = 280.0;
 const LOCATION_CARD_WIDTH: f32 = 300.0;
 const CAROUSEL_GAP: f32 = 8.0;
 
-/// Returns the shared card width, bounded by [`CARD_WIDTH`] and `cap`.
+/// Returns the shared card width, bounded by [`CARD_WIDTH`] and `cap`. A
+/// sticker's or round video's reply settles on its quote card's width.
 fn settled_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f32) -> Option<f32> {
+    if let Some(quoted) = &message.quoted
+        && let Some(media) = loose_media_width(message)
+    {
+        return Some(reply_card_width(ui, view, quoted, media, cap));
+    }
     if matches!(message.content, Content::GroupInvitation { .. }) {
         return Some(CARD_WIDTH.min(cap));
     }
@@ -7046,6 +7141,112 @@ fn natural_text_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f3
     } else {
         widest
     })
+}
+
+/// Width of the media a message draws loose, without a bubble around it,
+/// even when it replies: a sticker or a round video.
+fn loose_media_width(message: &Message) -> Option<f32> {
+    match &message.content {
+        Content::Sticker { media, .. } => Some(
+            fit_sticker(
+                media.width.unwrap_or(STICKER_SIDE as u32) as f32,
+                media.height.unwrap_or(STICKER_SIDE as u32) as f32,
+            )
+            .x,
+        ),
+        Content::Video { note: true, .. } => Some(NOTE_SIDE),
+        _ => None,
+    }
+}
+
+/// Whether `message` is a sticker or round video replying to another: as
+/// in WhatsApp, the media stays loose and only its quote sits on a card in
+/// the bubble's colour, above it.
+fn loose_reply(message: &Message) -> bool {
+    message.quoted.is_some() && loose_media_width(message).is_some()
+}
+
+/// Room between a loose reply's card and the quote inside it.
+const REPLY_CARD_PAD: f32 = 4.0;
+
+/// A loose reply's card width: the quote on one line, no narrower than the
+/// media under it, so a short quote lines up with both its edges, and no
+/// wider than the quote of any other reply.
+fn reply_card_width(
+    ui: &egui::Ui,
+    view: &View<'_>,
+    quoted: &crate::model::Quoted,
+    media: f32,
+    cap: f32,
+) -> f32 {
+    let who = quoted_sender_name(view, quoted, &crate::i18n::gettext(view.locale, "You"));
+    let summary = markup::plain(
+        &quoted.summary_in(view.locale),
+        &quote_mentions(view, quoted),
+    );
+    let line = |text: &str, font| {
+        widgets::line(ui, text, font, view.palette.text, cap.max(1.0), 1)
+            .size()
+            .x
+    };
+    let text = line(&who, theme::semibold(12.5)).max(line(&summary, theme::regular(12.5)));
+    let natural = text + QUOTE_BAR + 17.0 + 2.0 * REPLY_CARD_PAD;
+    natural
+        .max(media.min(cap))
+        .min(CARD_WIDTH.min(cap))
+        .max(0.0)
+}
+
+/// Draws a loose reply's quote on a card of its own in the bubble's colour.
+fn reply_card(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    message: &Message,
+    quoted: &crate::model::Quoted,
+    width: f32,
+    actions: &mut Vec<Action>,
+) {
+    let palette = view.palette;
+    let fill = if message.from_me {
+        palette.bubble_out
+    } else {
+        palette.bubble_in
+    };
+    let backdrop = ui.painter().add(egui::Shape::Noop);
+    let rect = Frame::new()
+        .inner_margin(Margin::same(REPLY_CARD_PAD as i8))
+        .show(ui, |ui| {
+            quote_block(
+                ui,
+                view,
+                message,
+                quoted,
+                (width - 2.0 * REPLY_CARD_PAD).max(0.0),
+                actions,
+            );
+        })
+        .response
+        .rect;
+    if ui.is_rect_visible(rect) {
+        ui.painter().set(
+            backdrop,
+            widgets::bubble_shape_with_radius(
+                &palette,
+                rect,
+                fill,
+                None,
+                ui.ctx().pixels_per_point(),
+                ui.clip_rect().y_range(),
+                view.gb_bubble_radius,
+            ),
+        );
+    }
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(
+            bubble_id(&view.chat.id, &message.id).with("reply-card"),
+            rect,
+        );
+    });
 }
 
 /// Width of a quote's accent bar.
@@ -10913,7 +11114,7 @@ fn album_tile(
             .as_ref()
             .filter(|_| matches!(message.content, Content::Image { .. }))
             .map(|path| {
-                let uri = crate::util::image_uri(path);
+                let uri = crate::bounded_image::scaled_uri(path, size, ui.ctx().pixels_per_point());
                 crate::image_cache::touch(ui.ctx(), &uri);
                 uri
             })
@@ -11124,7 +11325,7 @@ fn carousel_picture(
             .path
             .as_ref()
             .map(|path| {
-                let uri = crate::util::image_uri(path);
+                let uri = crate::bounded_image::scaled_uri(path, size, ui.ctx().pixels_per_point());
                 crate::image_cache::touch(ui.ctx(), &uri);
                 uri
             })
@@ -12329,7 +12530,12 @@ fn picture(
         if !ui.is_rect_visible(Rect::from_min_size(position, reserved)) {
             return ui.allocate_exact_size(reserved, Sense::hover()).0;
         }
-        let image = widgets::file_image(ui, path);
+        // A photo decodes at the bubble's largest size, whatever the window's
+        // width, so a resize keeps its texture; a sticker keeps its own.
+        let image = match sticker {
+            Some(_) => widgets::file_image(ui, path),
+            None => widgets::scaled_image(ui, path, vec2(PICTURE_WIDTH, PICTURE_HEIGHT)),
+        };
         return match image.load_for_size(ui.ctx(), vec2(max_width, max_height)) {
             Ok(egui::load::TexturePoll::Ready { texture }) => {
                 if drawn != Some(texture.size) {
