@@ -16200,19 +16200,45 @@ impl Worker {
             }
             crate::gb::StatusAudienceMode::Exclude => {
                 let mut denied: HashSet<String> = HashSet::new();
-                for raw in audience.jids {
+                let mut unknown_lid = false;
+                for raw in &audience.jids {
                     if let Ok(parsed) = raw.parse::<Jid>() {
                         let bare = parsed.to_non_ad();
-                        denied.insert(bare.to_string());
+                        if bare.is_lid() {
+                            match self.lid_to_pn.get(bare.user_base()) {
+                                Some(pn) => {
+                                    denied.insert(format!("{pn}@s.whatsapp.net"));
+                                    denied.insert(bare.to_string());
+                                }
+                                None => {
+                                    unknown_lid = true;
+                                    denied.insert(bare.to_string());
+                                }
+                            }
+                        } else {
+                            denied.insert(bare.to_string());
+                            if let Some(lid) = pn_to_lid.get(bare.user_base()) {
+                                denied.insert(format!("{lid}@lid"));
+                            }
+                        }
                         denied.insert(self.canonical(&bare));
                     } else {
-                        denied.insert(self.canonical_str(&raw));
+                        denied.insert(self.canonical_str(raw));
                     }
                 }
+                let paired = |jid: &Jid| {
+                    if jid.is_lid() {
+                        self.lid_to_pn.contains_key(jid.user_base())
+                    } else {
+                        pn_to_lid.contains_key(jid.user_base())
+                    }
+                };
                 let recipients: Vec<Jid> = all_local
                     .into_iter()
                     .filter(|jid| {
-                        !denied.contains(&jid.to_string()) && !denied.contains(&self.canonical(jid))
+                        !denied.contains(&jid.to_string())
+                            && !denied.contains(&self.canonical(jid))
+                            && (!unknown_lid || paired(jid))
                     })
                     .collect();
                 if recipients.is_empty() {
@@ -16277,19 +16303,45 @@ impl Worker {
             }
             Some(StatusDistributionMode::DENY_LIST) => {
                 let mut denied: HashSet<String> = HashSet::new();
+                let mut unknown_lid = false;
                 for raw in &audience.user_jid {
                     if let Ok(parsed) = raw.parse::<Jid>() {
                         let bare = parsed.to_non_ad();
-                        denied.insert(bare.to_string());
+                        if bare.is_lid() {
+                            match self.lid_to_pn.get(bare.user_base()) {
+                                Some(pn) => {
+                                    denied.insert(format!("{pn}@s.whatsapp.net"));
+                                    denied.insert(bare.to_string());
+                                }
+                                None => {
+                                    unknown_lid = true;
+                                    denied.insert(bare.to_string());
+                                }
+                            }
+                        } else {
+                            denied.insert(bare.to_string());
+                            if let Some(lid) = pn_to_lid.get(bare.user_base()) {
+                                denied.insert(format!("{lid}@lid"));
+                            }
+                        }
                         denied.insert(self.canonical(&bare));
                     } else {
                         denied.insert(self.canonical_str(raw));
                     }
                 }
+                let paired = |jid: &Jid| {
+                    if jid.is_lid() {
+                        self.lid_to_pn.contains_key(jid.user_base())
+                    } else {
+                        pn_to_lid.contains_key(jid.user_base())
+                    }
+                };
                 let recipients: Vec<Jid> = all_local
                     .into_iter()
                     .filter(|jid| {
-                        !denied.contains(&jid.to_string()) && !denied.contains(&self.canonical(jid))
+                        !denied.contains(&jid.to_string())
+                            && !denied.contains(&self.canonical(jid))
+                            && (!unknown_lid || paired(jid))
                     })
                     .collect();
                 if recipients.is_empty() {
