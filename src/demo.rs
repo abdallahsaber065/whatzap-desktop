@@ -3682,16 +3682,50 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 });
                 app.scroll_to_bottom = true;
             }
+            "group-invitation" => {
+                let chat = SAMPLES[0].id;
+                let now = crate::util::now();
+                let messages = [
+                    message(
+                        chat,
+                        "received-invite",
+                        false,
+                        now - 120,
+                        Content::GroupInvitation {
+                            name: Some("Weekend walkers".into()),
+                            caption: Some("Meet us at the north gate on Saturday.".into()),
+                            expires: Some(now + 86400),
+                            missing_join_fields: false,
+                        },
+                    ),
+                    message(
+                        chat,
+                        "sent-invite",
+                        true,
+                        now - 60,
+                        Content::GroupInvitation {
+                            name: Some("Book club".into()),
+                            caption: Some("Here is the invitation for everyone joining the reading group this month.".into()),
+                            expires: Some(now - 10),
+                            missing_join_fields: true,
+                        },
+                    ),
+                ];
+                app.conversations.get_mut(chat).unwrap().messages = messages.into();
+                app.open_chat = Some(chat.into());
+                app.typing.clear();
+                app.scroll_to_bottom = true;
+            }
             "invite" => {
                 app.invite = Some(crate::model::GroupInvite {
-                    code: "DemoInviteCode123".into(),
+                    target: crate::model::InviteTarget::Link("DemoInviteCode123".into()),
                     state: crate::model::InviteState::Ready(crate::model::InviteInfo {
                         id: "120363000000000000@g.us".into(),
                         subject: "Analytical Engine Club 🛠️".into(),
                         description: Some(
                             "Notes, diagrams and bad puns about difference engines.".into(),
                         ),
-                        members: 42,
+                        members: Some(42),
                         approval: true,
                     }),
                 });
