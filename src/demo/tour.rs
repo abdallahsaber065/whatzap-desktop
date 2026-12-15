@@ -376,10 +376,12 @@ fn script() -> Vec<Cue> {
         32.5,
         Key(egui::Key::Comma, command(), "Ctrl + , · Settings"),
     );
-    add(33.0, Move(Label("Dark")));
-    add(33.35, Click(left));
-    add(33.5, Move(Label("Light")));
-    add(33.85, Click(left));
+    add(32.7, Move(Label("Chats")));
+    add(33.05, Click(left));
+    add(33.2, Move(Label("WhatsApp Dark (Classic)")));
+    add(33.55, Click(left));
+    add(33.7, Move(Label("WhatsApp Light")));
+    add(34.05, Click(left));
     add(
         34.5,
         Key(egui::Key::Escape, Modifiers::NONE, "Esc · Back to chats"),
@@ -396,9 +398,9 @@ fn script() -> Vec<Cue> {
         37.5,
         Key(egui::Key::Comma, command(), "Ctrl + , · Settings"),
     );
-    add(38.0, Move(Label("Light")));
+    add(38.0, Move(Label("WhatsApp Light")));
     add(38.35, Click(left));
-    add(38.5, Move(Label("Dark")));
+    add(38.5, Move(Label("WhatsApp Dark (Classic)")));
     add(38.85, Click(left));
     add(
         39.2,
@@ -879,10 +881,11 @@ mod tests {
         output.textures_delta.clear();
     }
     fn click(app: &mut App, tour: &mut Tour, ctx: &egui::Context, label: &str) {
-        let pos = *tour
-            .labels
-            .get(label)
-            .unwrap_or_else(|| panic!("missing {label}"));
+        let pos = *tour.labels.get(label).unwrap_or_else(|| {
+            let mut labels: Vec<_> = tour.labels.keys().cloned().collect();
+            labels.sort();
+            panic!("missing {label}; drawn labels: {labels:?}")
+        });
         for pressed in [true, false] {
             frame(
                 app,
@@ -1164,10 +1167,11 @@ mod tests {
         size: egui::Vec2,
         label: &str,
     ) -> Option<String> {
-        let pos = *tour
-            .labels
-            .get(label)
-            .unwrap_or_else(|| panic!("missing {label}"));
+        let pos = *tour.labels.get(label).unwrap_or_else(|| {
+            let mut labels: Vec<_> = tour.labels.keys().cloned().collect();
+            labels.sort();
+            panic!("missing {label}; drawn labels: {labels:?}")
+        });
         let mut opened = None;
         for pressed in [true, false] {
             opened = opened.or(frame_sized(
@@ -1736,6 +1740,7 @@ mod tests {
     fn receipts_and_typing_sit_in_settings_privacy() {
         let mut app = super::super::tests::app();
         app.page = Page::Settings;
+        app.settings_tab = crate::model::SettingsTab::Privacy;
         // The section headings are translated, so pin the interface language
         // rather than reading whatever this machine is set to.
         app.settings.interface_language = Some(crate::i18n::Locale::English);
@@ -1809,6 +1814,7 @@ mod tests {
         // Keep Follow system unique to the open menu while scrolling its choices.
         app.settings.theme = ThemeChoice::Dark;
         app.page = Page::Settings;
+        app.settings_tab = crate::model::SettingsTab::Chats;
         app.custom_themes =
             crate::theme::Catalog::preview(crate::theme::presets().collect(), false);
         let ctx = egui::Context::default();
@@ -1817,20 +1823,54 @@ mod tests {
         for _ in 0..3 {
             frame(&mut app, &mut tour, &ctx, Vec::new());
         }
-        click(&mut app, &mut tour, &ctx, "Dark");
-        let menu_pos = tour.labels["Nord"];
+        click(&mut app, &mut tour, &ctx, "WhatsApp Dark (Classic)");
+        let menu_pos = *tour
+            .labels
+            .get("WhatsApp Dark (Modern)")
+            .or_else(|| tour.labels.get("Follow system"))
+            .expect("the open menu shows a theme choice");
+        let scroll = |app: &mut App, tour: &mut Tour, delta: f32| {
+            frame(
+                app,
+                tour,
+                &ctx,
+                vec![
+                    Event::PointerMoved(menu_pos),
+                    Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: vec2(0.0, delta),
+                        modifiers: Modifiers::NONE,
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
+                    },
+                ],
+            );
+        };
+        // Let a smoothed scroll settle before aiming a click at a row.
+        let settle = |app: &mut App, tour: &mut Tour| {
+            for _ in 0..12 {
+                frame(app, tour, &ctx, Vec::new());
+            }
+        };
         for name in [
+            "WhatsApp Dark (Modern)",
+            "WhatsApp Light",
             "Follow system",
-            "Light",
-            "Dark",
+            "WhatsApp Dark (Classic)",
+            "AMOLED Crimson",
+            "Messages",
+            "Alucard",
+            "Catppuccin Frappe",
             "Catppuccin Latte",
+            "Catppuccin Macchiato",
             "Catppuccin",
+            "Dracula",
             "Nord",
             "Ristretto",
-            "Tokyo Night",
             "Rose Pine",
             "Rose Pine Moon",
             "Rose Pine Dawn",
+            "Tokyo Night",
         ] {
             // The bundled choices now exceed the popup's visible height.
             // Scroll over the menu, as a user would, to reveal later entries.
@@ -1838,47 +1878,21 @@ mod tests {
                 if tour.labels.contains_key(name) {
                     break;
                 }
-                frame(
-                    &mut app,
-                    &mut tour,
-                    &ctx,
-                    vec![
-                        Event::PointerMoved(menu_pos),
-                        Event::MouseWheel {
-                            unit: egui::MouseWheelUnit::Point,
-                            delta: vec2(0.0, -30.0),
-                            modifiers: Modifiers::NONE,
-                            phase: egui::TouchPhase::Move,
-                            source: egui::MouseWheelSource::Unknown,
-                        },
-                    ],
-                );
+                scroll(&mut app, &mut tour, -30.0);
             }
             assert!(
                 tour.labels.contains_key(name),
                 "missing theme choice {name}"
             );
         }
-        for _ in 0..20 {
-            if tour.labels.contains_key("Follow system") {
+        // Scroll back to Nord and pick it.
+        for _ in 0..40 {
+            if tour.labels.contains_key("Nord") {
                 break;
             }
-            frame(
-                &mut app,
-                &mut tour,
-                &ctx,
-                vec![
-                    Event::PointerMoved(menu_pos),
-                    Event::MouseWheel {
-                        unit: egui::MouseWheelUnit::Point,
-                        delta: vec2(0.0, 30.0),
-                        modifiers: Modifiers::NONE,
-                        phase: egui::TouchPhase::Move,
-                        source: egui::MouseWheelSource::Unknown,
-                    },
-                ],
-            );
+            scroll(&mut app, &mut tour, 30.0);
         }
+        settle(&mut app, &mut tour);
         click(&mut app, &mut tour, &ctx, "Nord");
         assert_eq!(app.settings.custom_theme.as_deref(), Some("Nord.json"));
         assert_eq!(
@@ -1886,8 +1900,25 @@ mod tests {
             egui::Color32::from_rgb(0x2e, 0x34, 0x40)
         );
         click(&mut app, &mut tour, &ctx, "Nord");
+        for _ in 0..40 {
+            if tour.labels.contains_key("Follow system") {
+                break;
+            }
+            scroll(&mut app, &mut tour, 30.0);
+        }
+        settle(&mut app, &mut tour);
         click(&mut app, &mut tour, &ctx, "Follow system");
-        assert!(app.settings.custom_theme.is_none());
+        assert!(
+            app.settings.custom_theme.is_none(),
+            "theme {:?}, custom {:?}, labels {:?}",
+            app.settings.theme,
+            app.settings.custom_theme,
+            {
+                let mut labels: Vec<_> = tour.labels.keys().cloned().collect();
+                labels.sort();
+                labels
+            }
+        );
         assert_eq!(app.settings.theme, ThemeChoice::System);
     }
 
@@ -1997,8 +2028,19 @@ mod tests {
             output.textures_delta.clear();
             assert!(
                 !tour.failed,
-                "missing target at {at:.2}s, cue {}",
-                tour.next
+                "missing target at {at:.2}s, cue {}; picker={:?} anchor={:?} pointer={:?} video={:?} preview={} tools={}; labels: {:?}",
+                tour.next,
+                app.picker,
+                app.picker_anchor,
+                tour.pointer,
+                app.video.message(),
+                app.image_preview.is_some(),
+                app.composer_tools_open,
+                {
+                    let mut labels: Vec<_> = tour.labels.keys().cloned().collect();
+                    labels.sort();
+                    labels
+                }
             );
         }
         let missing: Vec<_> = features

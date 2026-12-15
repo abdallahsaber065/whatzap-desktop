@@ -177,6 +177,11 @@ impl Worker {
             .set_group_rights(&chat, group.info_locked, group.admin);
         let _ = self.archive.set_group_settings(&chat, &group.settings);
         let _ = self.archive.set_group_description(&chat, "");
+        // The metadata we filed came from WhatsApp, including the community
+        // fields a later refresh would ask for, so do not ask for it again.
+        let _ = self
+            .archive
+            .set_meta(&format!("community_checked:{chat}"), "1");
         let _ = self.archive.touch_activity(&chat, group.created_at);
         self.emit_chat(&chat);
         if let Some(path) = picture {

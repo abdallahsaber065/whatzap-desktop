@@ -239,6 +239,9 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                 .inner_margin(Margin::ZERO),
         );
     let response = panel.show(ui, |ui| {
+        // The sidebar reaches the window's left top corner; move under the
+        // drawn caption buttons when they sit there.
+        let caption_room = super::caption_room(ui.ctx(), ui.max_rect(), f32::INFINITY);
         Frame::new()
             .inner_margin(Margin {
                 left: 14,
@@ -247,6 +250,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                 bottom: 12,
             })
             .show(ui, |ui| {
+                ui.add_space(caption_room.top);
                 ui.horizontal(|ui| {
                     if theme::icon_button(
                         ui,
@@ -301,8 +305,15 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 let w = (ui.available_width() - 6.0).max(80.0);
-                                widgets::line(ui, &my_name, theme::semibold(14.0), palette.text, w, 1)
-                                    .paint_in(ui, palette.text);
+                                widgets::line(
+                                    ui,
+                                    &my_name,
+                                    theme::semibold(14.0),
+                                    palette.text,
+                                    w,
+                                    1,
+                                )
+                                .paint_in(ui, palette.text);
                                 widgets::line(
                                     ui,
                                     &my_sub,
@@ -317,7 +328,8 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                     })
                     .response;
                 if profile_resp.clicked() {
-                    app.actions.push(Action::SelectSettingsTab(SettingsTab::Account));
+                    app.actions
+                        .push(Action::SelectSettingsTab(SettingsTab::Account));
                 }
 
                 ui.add_space(10.0);
@@ -335,6 +347,11 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                                 vec2(ui.available_width(), 48.0),
                                 Sense::click(),
                             );
+                            theme::reveal_focus_in(ui, &resp);
+                            #[cfg(any(test, feature = "demo"))]
+                            ui.ctx().data_mut(|data| {
+                                data.insert_temp(settings_tab_row_id(tab), resp.rect);
+                            });
                             if ui.is_rect_visible(rect) {
                                 if selected {
                                     ui.painter().rect_filled(
@@ -577,6 +594,12 @@ const TITLE_MIN_CONTENT: f32 = 220.0;
 /// Where the settings column was laid out, for layout tests.
 pub fn column_id() -> egui::Id {
     egui::Id::unique("settings-column")
+}
+
+/// Where a settings sidebar tab row was drawn, for interaction tests.
+#[cfg(any(test, feature = "demo"))]
+pub fn settings_tab_row_id(tab: crate::model::SettingsTab) -> egui::Id {
+    egui::Id::unique(("settings-tab-row", tab))
 }
 
 /// The search field above the settings. Ctrl+F focuses it.
@@ -920,6 +943,7 @@ fn sections(app: &App) -> Vec<Section> {
                             ))
                             .password(true),
                     );
+                    theme::reveal_focus(&resp);
                     if resp.changed() {
                         err = None;
                     }
@@ -1279,6 +1303,7 @@ fn sections(app: &App) -> Vec<Section> {
                 .text_color(palette.text)
                 .desired_width(220.0),
         );
+        theme::reveal_focus(&response);
         if response.lost_focus() {
             app.actions.push(Action::SetProxy(draft.clone()));
             ui.data_mut(|data| data.remove::<String>(id));
@@ -1306,6 +1331,7 @@ fn sections(app: &App) -> Vec<Section> {
                     .text_color(palette.text)
                     .desired_width(220.0),
             );
+            theme::reveal_focus(&response);
             if response.changed() {
                 app.actions.push(Action::SettingsChanged);
             }
@@ -1690,6 +1716,7 @@ fn app_lock_form(ui: &mut egui::Ui, app: &mut App) {
                         .font(theme::regular(13.0))
                         .desired_width(320.0_f32.min(ui.available_width())),
                 );
+                theme::reveal_focus(&response);
                 if focus_first && !busy {
                     response.request_focus();
                     focused_any = true;
@@ -1793,6 +1820,7 @@ fn app_lock_form(ui: &mut egui::Ui, app: &mut App) {
                             .font(theme::regular(13.0))
                             .desired_width(320.0_f32.min(ui.available_width())),
                     );
+                    theme::reveal_focus(&response);
                     if index == 0 && focus_first && !focused_any && !busy {
                         response.request_focus();
                     }
@@ -2715,6 +2743,7 @@ fn profile_field(
             .char_limit(limit)
             .desired_width(ui.available_width()),
     );
+    theme::reveal_focus(&response);
     response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))
 }
 

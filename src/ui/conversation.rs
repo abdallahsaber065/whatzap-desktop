@@ -396,7 +396,7 @@ fn header_fits(width: f32, buttons: f32, extra: f32, vibrant: bool) -> bool {
 }
 
 /// Space between the header's last button and caption buttons `room` wide.
-fn caption_gap(room: f32) -> f32 {
+pub(crate) fn caption_gap(room: f32) -> f32 {
     if room > 0.0 { 8.0 } else { 0.0 }
 }
 
@@ -773,212 +773,225 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                 ui,
                                 ("chat-header-more", &chat.id),
                                 |ui| {
-                            if folded {
-                                if widgets::menu_item(
-                                    ui,
-                                    &palette,
-                                    Some(Icon::Search),
-                                    search_label.as_ref(),
-                                ) {
-                                    app.actions.push(if app.chat_search_open {
-                                        Action::CloseChatSearch
+                                    if folded {
+                                        if widgets::menu_item(
+                                            ui,
+                                            &palette,
+                                            Some(Icon::Search),
+                                            search_label.as_ref(),
+                                        ) {
+                                            app.actions.push(if app.chat_search_open {
+                                                Action::CloseChatSearch
+                                            } else {
+                                                Action::OpenChatSearch
+                                            });
+                                        }
+                                        if callable(chat, app.me.as_deref()) {
+                                            if widgets::menu_item(
+                                                ui,
+                                                &palette,
+                                                Some(Icon::Phone),
+                                                voice_call_label.as_ref(),
+                                            ) {
+                                                app.actions
+                                                    .push(Action::StartCall(chat.id.clone()));
+                                            }
+                                            if widgets::menu_item(
+                                                ui,
+                                                &palette,
+                                                Some(Icon::Video),
+                                                video_call_label.as_ref(),
+                                            ) {
+                                                app.actions
+                                                    .push(Action::StartVideoCall(chat.id.clone()));
+                                            }
+                                        }
+                                        widgets::menu_separator(ui, &palette);
+                                    }
+                                    if widgets::menu_item(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Info),
+                                        info_label.as_ref(),
+                                    ) {
+                                        app.actions.push(Action::OpenInfo(chat.id.clone()));
+                                    }
+                                    if widgets::menu_item(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Check),
+                                        select_messages_label.as_ref(),
+                                    ) {
+                                        app.actions.push(Action::StartSelection);
+                                    }
+                                    if widgets::menu_item(
+                                        ui,
+                                        &palette,
+                                        Some(if chat.pinned { Icon::PinOff } else { Icon::Pin }),
+                                        pin_label.as_ref(),
+                                    ) {
+                                        app.actions
+                                            .push(Action::SetPinned(chat.id.clone(), !chat.pinned));
+                                    }
+                                    if widgets::menu_item(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Archive),
+                                        archive_label.as_ref(),
+                                    ) {
+                                        app.actions.push(Action::SetArchived(
+                                            chat.id.clone(),
+                                            !chat.archived,
+                                        ));
+                                    }
+                                    if widgets::menu_item_enabled(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Download),
+                                        export_label.as_ref(),
+                                        !chat.locked && app.chat_export.is_none(),
+                                    ) {
+                                        app.actions.push(Action::ShowDialog(Dialog::ExportChat {
+                                            chat: chat.id.clone(),
+                                            include_media: false,
+                                        }));
+                                    }
+                                    super::blocking::menu(app, ui, &chat.id);
+                                    // Clearing reaches the phone, so it waits for a
+                                    // connection, as deleting does in the chat list.
+                                    if widgets::menu_item_enabled(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Eraser),
+                                        clear_label.as_ref(),
+                                        app.is_connected(),
+                                    ) {
+                                        app.actions.push(Action::ShowDialog(
+                                            Dialog::ConfirmClearChat(chat.id.clone()),
+                                        ));
+                                    }
+                                    widgets::menu_separator(ui, &palette);
+                                    if chat.can_leave(&app.our_ids())
+                                        && widgets::menu_item(
+                                            ui,
+                                            &palette,
+                                            Some(Icon::LogOut),
+                                            leave_label.as_ref(),
+                                        )
+                                    {
+                                        app.actions.push(Action::ShowDialog(
+                                            Dialog::ConfirmLeaveGroup(chat.id.clone()),
+                                        ));
+                                    }
+                                    if let Some(phone) = chat.phone()
+                                        && widgets::menu_item(
+                                            ui,
+                                            &palette,
+                                            Some(Icon::Copy),
+                                            copy_number_label.as_ref(),
+                                        )
+                                    {
+                                        app.actions.push(Action::CopyText(format!("+{phone}")));
+                                    }
+                                    widgets::menu_separator(ui, &palette);
+                                    if widgets::menu_item(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Clock),
+                                        crate::i18n::gettext(app.locale, "Schedule message…")
+                                            .as_ref(),
+                                    ) {
+                                        app.actions.push(Action::ShowDialog(
+                                            Dialog::GbScheduleMessage(chat.id.clone()),
+                                        ));
+                                    }
+                                    if !chat.is_group() && !chat.is_channel() {
+                                        let watched = app.settings.gb.is_watching_online(&chat.id);
+                                        let lbl = if watched {
+                                            crate::i18n::gettext(app.locale, "Stop online alert")
+                                        } else {
+                                            crate::i18n::gettext(app.locale, "Notify when online")
+                                        };
+                                        if widgets::menu_item(
+                                            ui,
+                                            &palette,
+                                            Some(Icon::Bell),
+                                            lbl.as_ref(),
+                                        ) {
+                                            app.actions
+                                                .push(Action::GbToggleWatchOnline(chat.id.clone()));
+                                        }
+                                    }
+                                    if widgets::menu_item(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Image),
+                                        crate::i18n::gettext(app.locale, "Chat wallpaper…")
+                                            .as_ref(),
+                                    ) {
+                                        app.actions.push(Action::ShowDialog(
+                                            Dialog::GbChatWallpaper(chat.id.clone()),
+                                        ));
+                                    }
+                                    if widgets::menu_item(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Download),
+                                        &crate::i18n::gettext(app.locale, "Download all media"),
+                                    ) {
+                                        app.actions
+                                            .push(Action::GbDownloadAllChatMedia(chat.id.clone()));
+                                    }
+                                    if widgets::menu_item(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::Shield),
+                                        &crate::i18n::gettext(app.locale, "Chat privacy…"),
+                                    ) {
+                                        app.actions
+                                            .push(Action::GbOpenChatPrivacy(chat.id.clone()));
+                                    }
+                                    let media_hidden = app
+                                        .settings
+                                        .gb
+                                        .media_visibility_for_account(&app.account().id, &chat.id)
+                                        .hide_in_chat;
+                                    let media_vis_label = if media_hidden {
+                                        crate::i18n::gettext(app.locale, "Show media in this chat")
                                     } else {
-                                        Action::OpenChatSearch
-                                    });
-                                }
-                                if callable(chat, app.me.as_deref()) {
+                                        crate::i18n::gettext(app.locale, "Hide media in this chat")
+                                    };
                                     if widgets::menu_item(
                                         ui,
                                         &palette,
-                                        Some(Icon::Phone),
-                                        voice_call_label.as_ref(),
+                                        Some(if media_hidden {
+                                            Icon::Eye
+                                        } else {
+                                            Icon::EyeOff
+                                        }),
+                                        media_vis_label.as_ref(),
                                     ) {
-                                        app.actions.push(Action::StartCall(chat.id.clone()));
+                                        app.actions
+                                            .push(Action::GbToggleChatMediaHidden(chat.id.clone()));
                                     }
                                     if widgets::menu_item(
                                         ui,
                                         &palette,
-                                        Some(Icon::Video),
-                                        video_call_label.as_ref(),
+                                        Some(Icon::Eraser),
+                                        &crate::i18n::gettext(app.locale, "Selective cleanup…"),
                                     ) {
-                                        app.actions.push(Action::StartVideoCall(chat.id.clone()));
+                                        app.actions
+                                            .push(Action::ShowDialog(Dialog::GbSelectiveCleanup));
                                     }
-                                }
-                                widgets::menu_separator(ui, &palette);
-                            }
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(Icon::Info),
-                                info_label.as_ref(),
-                            ) {
-                                app.actions.push(Action::OpenInfo(chat.id.clone()));
-                            }
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(Icon::Check),
-                                select_messages_label.as_ref(),
-                            ) {
-                                app.actions.push(Action::StartSelection);
-                            }
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(if chat.pinned { Icon::PinOff } else { Icon::Pin }),
-                                pin_label.as_ref(),
-                            ) {
-                                app.actions
-                                    .push(Action::SetPinned(chat.id.clone(), !chat.pinned));
-                            }
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(Icon::Archive),
-                                archive_label.as_ref(),
-                            ) {
-                                app.actions
-                                    .push(Action::SetArchived(chat.id.clone(), !chat.archived));
-                            }
-                            if widgets::menu_item_enabled(
-                                ui,
-                                &palette,
-                                Some(Icon::Download),
-                                export_label.as_ref(),
-                                !chat.locked && app.chat_export.is_none(),
-                            ) {
-                                app.actions.push(Action::ShowDialog(Dialog::ExportChat {
-                                    chat: chat.id.clone(),
-                                    include_media: false,
-                                }));
-                            }
-                            super::blocking::menu(app, ui, &chat.id);
-                            // Clearing reaches the phone, so it waits for a
-                            // connection, as deleting does in the chat list.
-                            if widgets::menu_item_enabled(
-                                ui,
-                                &palette,
-                                Some(Icon::Eraser),
-                                clear_label.as_ref(),
-                                app.is_connected(),
-                            ) {
-                                app.actions
-                                    .push(Action::ShowDialog(Dialog::ConfirmClearChat(
-                                        chat.id.clone(),
-                                    )));
-                            }
-                            widgets::menu_separator(ui, &palette);
-                            if chat.can_leave(&app.our_ids())
-                                && widgets::menu_item(
-                                    ui,
-                                    &palette,
-                                    Some(Icon::LogOut),
-                                    leave_label.as_ref(),
-                                )
-                            {
-                                app.actions
-                                    .push(Action::ShowDialog(Dialog::ConfirmLeaveGroup(
-                                        chat.id.clone(),
-                                    )));
-                            }
-                            if let Some(phone) = chat.phone()
-                                && widgets::menu_item(
-                                    ui,
-                                    &palette,
-                                    Some(Icon::Copy),
-                                    copy_number_label.as_ref(),
-                                )
-                            {
-                                app.actions.push(Action::CopyText(format!("+{phone}")));
-                            }
-                            widgets::menu_separator(ui, &palette);
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(Icon::Clock),
-                                crate::i18n::gettext(app.locale, "Schedule message…").as_ref(),
-                            ) {
-                                app.actions
-                                    .push(Action::ShowDialog(Dialog::GbScheduleMessage(
-                                        chat.id.clone(),
-                                    )));
-                            }
-                            if !chat.is_group() && !chat.is_channel() {
-                                let watched = app.settings.gb.is_watching_online(&chat.id);
-                                let lbl = if watched {
-                                    crate::i18n::gettext(app.locale, "Stop online alert")
-                                } else {
-                                    crate::i18n::gettext(app.locale, "Notify when online")
-                                };
-                                if widgets::menu_item(ui, &palette, Some(Icon::Bell), lbl.as_ref()) {
-                                    app.actions
-                                        .push(Action::GbToggleWatchOnline(chat.id.clone()));
-                                }
-                            }
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(Icon::Image),
-                                crate::i18n::gettext(app.locale, "Chat wallpaper…").as_ref(),
-                            ) {
-                                app.actions.push(Action::ShowDialog(Dialog::GbChatWallpaper(
-                                    chat.id.clone(),
-                                )));
-                            }
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(Icon::Download),
-                                &crate::i18n::gettext(app.locale, "Download all media"),
-                            ) {
-                                app.actions
-                                    .push(Action::GbDownloadAllChatMedia(chat.id.clone()));
-                            }
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(Icon::Shield),
-                                &crate::i18n::gettext(app.locale, "Chat privacy…"),
-                            ) {
-                                app.actions.push(Action::GbOpenChatPrivacy(chat.id.clone()));
-                            }
-                            let media_hidden = app
-                                .settings
-                                .gb
-                                .media_visibility_for_account(&app.account().id, &chat.id)
-                                .hide_in_chat;
-                            let media_vis_label = if media_hidden {
-                                crate::i18n::gettext(app.locale, "Show media in this chat")
-                            } else {
-                                crate::i18n::gettext(app.locale, "Hide media in this chat")
-                            };
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(if media_hidden {
-                                    Icon::Eye
-                                } else {
-                                    Icon::EyeOff
-                                }),
-                                media_vis_label.as_ref(),
-                            ) {
-                                app.actions
-                                    .push(Action::GbToggleChatMediaHidden(chat.id.clone()));
-                            }
-                            if widgets::menu_item(
-                                ui,
-                                &palette,
-                                Some(Icon::Eraser),
-                                &crate::i18n::gettext(app.locale, "Selective cleanup…"),
-                            ) {
-                                app.actions
-                                    .push(Action::ShowDialog(Dialog::GbSelectiveCleanup));
-                            }
-                            widgets::menu_separator(ui, &palette);
-                            if widgets::menu_item(ui, &palette, Some(Icon::X), close_label.as_ref())
-                            {
-                                app.actions.push(Action::CloseChat);
-                            }
+                                    widgets::menu_separator(ui, &palette);
+                                    if widgets::menu_item(
+                                        ui,
+                                        &palette,
+                                        Some(Icon::X),
+                                        close_label.as_ref(),
+                                    ) {
+                                        app.actions.push(Action::CloseChat);
+                                    }
                                 },
                             );
                         });
@@ -1193,8 +1206,8 @@ fn subtitle(app: &App, chat: &Chat) -> (String, Color32) {
     if chat.is_group() {
         let names = app.participant_names(chat);
         if let Some(comm) = chat.community_name.as_deref().filter(|s| !s.is_empty()) {
-            let prefix = crate::i18n::gettext(app.locale, "Community: {name}")
-                .replace("{name}", comm);
+            let prefix =
+                crate::i18n::gettext(app.locale, "Community: {name}").replace("{name}", comm);
             return (
                 if names.is_empty() {
                     prefix
@@ -4522,7 +4535,10 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                     let sel_width = widgets::menu_width(
                                         ui,
                                         &[
-                                            &crate::i18n::gettext(view.locale, "Delete for everyone"),
+                                            &crate::i18n::gettext(
+                                                view.locale,
+                                                "Delete for everyone",
+                                            ),
                                             &crate::i18n::gettext(view.locale, "Delete for me"),
                                         ],
                                         true,
@@ -6473,204 +6489,202 @@ fn bubble_frame(
     if !(show_sender && view.chat.is_group()) && !message.forwarded && opens_with_box(message) {
         margin.top = margin.left;
     }
-    let inner = Frame::new()
-        .inner_margin(margin)
-        .show(ui, |ui| {
-            ui.set_max_width(max_width);
-            ui.spacing_mut().item_spacing.y = 4.0;
-            if show_sender && view.chat.is_group() {
-                let name = (view.names_or)(&message.sender, message.sender_name.as_deref());
-                let response = widgets::rich_text(
-                    ui,
-                    &name,
-                    theme::semibold(13.0),
-                    palette.sender(crate::util::hue(&message.sender)),
-                );
-                let response = ui
-                    .interact(
-                        response.rect,
-                        ui.scope_id().with(("sender", &message.id)),
-                        Sense::CLICK,
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                ui.ctx()
-                    .data_mut(|data| data.insert_temp(bubble_id.with("sender"), response.rect));
-                if response.clicked() {
-                    actions.push(sender_info_action(message));
-                }
-            } else {
-                // A name from an earlier frame must not trim the text's
-                // click target below.
-                ui.ctx()
-                    .data_mut(|data| data.remove::<Rect>(bubble_id.with("sender")));
+    let inner = Frame::new().inner_margin(margin).show(ui, |ui| {
+        ui.set_max_width(max_width);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        if show_sender && view.chat.is_group() {
+            let name = (view.names_or)(&message.sender, message.sender_name.as_deref());
+            let response = widgets::rich_text(
+                ui,
+                &name,
+                theme::semibold(13.0),
+                palette.sender(crate::util::hue(&message.sender)),
+            );
+            let response = ui
+                .interact(
+                    response.rect,
+                    ui.scope_id().with(("sender", &message.id)),
+                    Sense::CLICK,
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(bubble_id.with("sender"), response.rect));
+            if response.clicked() {
+                actions.push(sender_info_action(message));
             }
-            // Reserve the label's line now and paint it once the contents
-            // are measured, at their start: an own bubble lays out from the
-            // right, and its width is known only then.
-            let forwarded = message.forwarded.then(|| forwarded_label(ui, &palette));
-            // Cards share the bubble's settled width: at least CARD_WIDTH and
-            // no more than the cap. Text spans that width and stays left-aligned.
-            // Bubbles without cards use the natural text width.
-            let inset = if palette.bubbles == theme::BubbleStyle::Messages
-                && !bare_picture(&palette, message)
-            {
-                MESSAGES_BUBBLE_MARGIN.sum().x
-            } else {
-                20.0
-            };
-            let cap = ((max_width - inset).min(ui.available_width())).max(0.0);
-            let last = album
-                .and_then(|messages| messages.last())
-                .unwrap_or(message);
-            // An album's footer is its last member's, marks included.
-            let starred = view.starred.is_some_and(|ids| ids.contains(&last.id));
-            let pinned = view.pins.is_some_and(|ids| ids.contains(&last.id));
-            let reserve = footer_width(ui, last, starred, pinned);
-            let settled = album
-                .map(|_| CARD_WIDTH.min(cap))
-                .or_else(|| settled_width(ui, view, message, cap));
-            if ui.input(|input| input.pointer.secondary_clicked()) {
-                ui.ctx()
-                    .data_mut(|data| data.remove::<String>(right_clicked_link_id()));
-            }
-            let slot = if let Some(messages) = album {
-                let mut quoted_targets = HashMap::new();
-                let mut quotes: Vec<(&Message, &crate::model::Quoted)> = Vec::new();
-                for member in messages {
-                    if let Some(quoted) = &member.quoted {
-                        // WhatsApp can repeat the same reply on every album
-                        // item. Show each target once, keeping distinct replies.
-                        let target = (
-                            quoted.chat.as_deref().unwrap_or(&view.chat.id),
-                            quoted.id.as_str(),
-                            quoted.sender.as_str(),
-                        );
-                        let index = *quoted_targets.entry(target).or_insert_with(|| {
-                            quotes.push((member, quoted));
-                            quotes.len() - 1
-                        });
-                        // Keep targets in their first-seen order, but let a
-                        // later copy supply text missing from the first one.
-                        if quotes[index].1.summary.trim().is_empty()
-                            && !quoted.summary.trim().is_empty()
-                        {
-                            quotes[index] = (member, quoted);
-                        }
-                    }
-                }
-                for (member, quoted) in quotes {
-                    quote_block(ui, view, member, quoted, settled.unwrap_or(cap), actions);
-                }
-                tiles = album_content(ui, view, messages, settled.unwrap_or(cap), actions);
-                // The row puts each member's reactions on its tile.
-                ui.ctx()
-                    .data_mut(|data| data.insert_temp(album_tiles_id(bubble_id), tiles.clone()));
-                None
-            } else {
-                match settled {
-                    Some(width) if loose_reply(message) => {
-                        if let Some(quoted) = &message.quoted {
-                            reply_card(ui, view, message, quoted, width, actions);
-                        }
-                        let media = ui
-                            .scope(|ui| content(ui, view, message, width, reserve, actions))
-                            .response
-                            .rect;
-                        // The time stays under the loose media, at its outer
-                        // edge, however wide the quote's card above it is.
-                        let (row, _) = ui.allocate_exact_size(
-                            vec2(ui.min_rect().width().max(reserve), FOOTER_HEIGHT),
-                            Sense::hover(),
-                        );
-                        let right = media.right().max(row.left() + reserve).min(row.right());
-                        Some(Rect::from_x_y_ranges(row.left()..=right, row.y_range()))
-                    }
-                    Some(width) => {
-                        if let Some(quoted) = &message.quoted {
-                            quote_block(ui, view, message, quoted, width, actions);
-                        }
-                        content(ui, view, message, width, reserve, actions)
-                    }
-                    None => content(ui, view, message, cap, reserve, actions),
-                }
-            };
-            if over_picture && let Some(picture) = slot {
-                footer_over_picture(ui, view, message, picture, starred, pinned, actions);
-            } else {
-                footer(ui, view, last, slot, starred, pinned, actions);
-            }
-            if matches!(message.content, Content::Poll { .. }) {
-                super::polls::results_button(
-                    ui,
-                    &palette,
-                    view.locale,
-                    message,
-                    settled.unwrap_or(cap),
-                    actions,
-                );
-            }
-            if let Content::Interactive {
-                card: Some(card), ..
-            } = &message.content
-            {
-                interactive_buttons(ui, view, message, card, settled.unwrap_or(cap), actions);
-            }
-            if let Some((reserved, galley)) = forwarded {
-                let at = pos2(ui.min_rect().left(), reserved.top());
-                let painted = paint_forwarded_label(ui, &palette, at, galley);
-                ui.ctx().data_mut(|data| {
-                    data.insert_temp(bubble_id.with("forwarded"), painted);
-                });
-            }
-            if view
-                .gb_revoked_preserved
-                .is_some_and(|set| set.contains(&(view.chat.id.clone(), message.id.clone())))
-            {
-                theme::text(
-                    ui,
-                    crate::i18n::gettext(view.locale, "Deleted by sender (preserved)"),
-                    theme::medium(11.0),
-                    palette.danger,
-                );
-            }
-            if let Some(tr) = view
-                .gb_translations
-                .and_then(|map| map.get(&(view.chat.id.clone(), message.id.clone())))
-            {
-                ui.add_space(2.0);
-                Frame::new()
-                    .fill(palette.surface.gamma_multiply(0.55))
-                    .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::symmetric(8, 5))
-                    .show(ui, |ui| match tr {
-                        crate::gb::TranslationState::Loading => {
-                            theme::text(
-                                ui,
-                                crate::i18n::gettext(view.locale, "Translating…"),
-                                theme::regular(12.0),
-                                palette.secondary,
-                            );
-                        }
-                        crate::gb::TranslationState::Ready(translated) => {
-                            theme::text(
-                                ui,
-                                crate::i18n::gettext(view.locale, "Translation"),
-                                theme::semibold(11.0),
-                                palette.accent,
-                            );
-                            theme::text(
-                                ui,
-                                translated,
-                                theme::regular(BODY_SIZE * view.gb_font_scale),
-                                palette.text,
-                            );
-                        }
-                        crate::gb::TranslationState::Failed(err) => {
-                            theme::text(ui, err, theme::regular(11.5), palette.danger);
-                        }
+        } else {
+            // A name from an earlier frame must not trim the text's
+            // click target below.
+            ui.ctx()
+                .data_mut(|data| data.remove::<Rect>(bubble_id.with("sender")));
+        }
+        // Reserve the label's line now and paint it once the contents
+        // are measured, at their start: an own bubble lays out from the
+        // right, and its width is known only then.
+        let forwarded = message.forwarded.then(|| forwarded_label(ui, &palette));
+        // Cards share the bubble's settled width: at least CARD_WIDTH and
+        // no more than the cap. Text spans that width and stays left-aligned.
+        // Bubbles without cards use the natural text width.
+        let inset = if palette.bubbles == theme::BubbleStyle::Messages
+            && !bare_picture(&palette, message)
+        {
+            MESSAGES_BUBBLE_MARGIN.sum().x
+        } else {
+            20.0
+        };
+        let cap = ((max_width - inset).min(ui.available_width())).max(0.0);
+        let last = album
+            .and_then(|messages| messages.last())
+            .unwrap_or(message);
+        // An album's footer is its last member's, marks included.
+        let starred = view.starred.is_some_and(|ids| ids.contains(&last.id));
+        let pinned = view.pins.is_some_and(|ids| ids.contains(&last.id));
+        let reserve = footer_width(ui, last, starred, pinned);
+        let settled = album
+            .map(|_| CARD_WIDTH.min(cap))
+            .or_else(|| settled_width(ui, view, message, cap));
+        if ui.input(|input| input.pointer.secondary_clicked()) {
+            ui.ctx()
+                .data_mut(|data| data.remove::<String>(right_clicked_link_id()));
+        }
+        let slot = if let Some(messages) = album {
+            let mut quoted_targets = HashMap::new();
+            let mut quotes: Vec<(&Message, &crate::model::Quoted)> = Vec::new();
+            for member in messages {
+                if let Some(quoted) = &member.quoted {
+                    // WhatsApp can repeat the same reply on every album
+                    // item. Show each target once, keeping distinct replies.
+                    let target = (
+                        quoted.chat.as_deref().unwrap_or(&view.chat.id),
+                        quoted.id.as_str(),
+                        quoted.sender.as_str(),
+                    );
+                    let index = *quoted_targets.entry(target).or_insert_with(|| {
+                        quotes.push((member, quoted));
+                        quotes.len() - 1
                     });
+                    // Keep targets in their first-seen order, but let a
+                    // later copy supply text missing from the first one.
+                    if quotes[index].1.summary.trim().is_empty()
+                        && !quoted.summary.trim().is_empty()
+                    {
+                        quotes[index] = (member, quoted);
+                    }
+                }
             }
-        });
+            for (member, quoted) in quotes {
+                quote_block(ui, view, member, quoted, settled.unwrap_or(cap), actions);
+            }
+            tiles = album_content(ui, view, messages, settled.unwrap_or(cap), actions);
+            // The row puts each member's reactions on its tile.
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(album_tiles_id(bubble_id), tiles.clone()));
+            None
+        } else {
+            match settled {
+                Some(width) if loose_reply(message) => {
+                    if let Some(quoted) = &message.quoted {
+                        reply_card(ui, view, message, quoted, width, actions);
+                    }
+                    let media = ui
+                        .scope(|ui| content(ui, view, message, width, reserve, actions))
+                        .response
+                        .rect;
+                    // The time stays under the loose media, at its outer
+                    // edge, however wide the quote's card above it is.
+                    let (row, _) = ui.allocate_exact_size(
+                        vec2(ui.min_rect().width().max(reserve), FOOTER_HEIGHT),
+                        Sense::hover(),
+                    );
+                    let right = media.right().max(row.left() + reserve).min(row.right());
+                    Some(Rect::from_x_y_ranges(row.left()..=right, row.y_range()))
+                }
+                Some(width) => {
+                    if let Some(quoted) = &message.quoted {
+                        quote_block(ui, view, message, quoted, width, actions);
+                    }
+                    content(ui, view, message, width, reserve, actions)
+                }
+                None => content(ui, view, message, cap, reserve, actions),
+            }
+        };
+        if over_picture && let Some(picture) = slot {
+            footer_over_picture(ui, view, message, picture, starred, pinned, actions);
+        } else {
+            footer(ui, view, last, slot, starred, pinned, actions);
+        }
+        if matches!(message.content, Content::Poll { .. }) {
+            super::polls::results_button(
+                ui,
+                &palette,
+                view.locale,
+                message,
+                settled.unwrap_or(cap),
+                actions,
+            );
+        }
+        if let Content::Interactive {
+            card: Some(card), ..
+        } = &message.content
+        {
+            interactive_buttons(ui, view, message, card, settled.unwrap_or(cap), actions);
+        }
+        if let Some((reserved, galley)) = forwarded {
+            let at = pos2(ui.min_rect().left(), reserved.top());
+            let painted = paint_forwarded_label(ui, &palette, at, galley);
+            ui.ctx().data_mut(|data| {
+                data.insert_temp(bubble_id.with("forwarded"), painted);
+            });
+        }
+        if view
+            .gb_revoked_preserved
+            .is_some_and(|set| set.contains(&(view.chat.id.clone(), message.id.clone())))
+        {
+            theme::text(
+                ui,
+                crate::i18n::gettext(view.locale, "Deleted by sender (preserved)"),
+                theme::medium(11.0),
+                palette.danger,
+            );
+        }
+        if let Some(tr) = view
+            .gb_translations
+            .and_then(|map| map.get(&(view.chat.id.clone(), message.id.clone())))
+        {
+            ui.add_space(2.0);
+            Frame::new()
+                .fill(palette.surface.gamma_multiply(0.55))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::symmetric(8, 5))
+                .show(ui, |ui| match tr {
+                    crate::gb::TranslationState::Loading => {
+                        theme::text(
+                            ui,
+                            crate::i18n::gettext(view.locale, "Translating…"),
+                            theme::regular(12.0),
+                            palette.secondary,
+                        );
+                    }
+                    crate::gb::TranslationState::Ready(translated) => {
+                        theme::text(
+                            ui,
+                            crate::i18n::gettext(view.locale, "Translation"),
+                            theme::semibold(11.0),
+                            palette.accent,
+                        );
+                        theme::text(
+                            ui,
+                            translated,
+                            theme::regular(BODY_SIZE * view.gb_font_scale),
+                            palette.text,
+                        );
+                    }
+                    crate::gb::TranslationState::Failed(err) => {
+                        theme::text(ui, err, theme::regular(11.5), palette.danger);
+                    }
+                });
+        }
+    });
     if fill != Color32::TRANSPARENT && ui.is_rect_visible(inner.response.rect) {
         ui.painter().set(
             backdrop,
@@ -6872,15 +6886,6 @@ fn bubble_frame(
     // widget elsewhere (false), or on nothing drawn (None, as between two
     // items while Tab moves on). Read `submenu_layer` dynamically so a
     // submenu opened during `popup.show` counts in the same pass.
-    let focus_in_submenu = |ctx: &egui::Context| {
-        let submenu_layer =
-            ctx.data(|data| data.get_temp::<egui::LayerId>(submenu_layer_key(popup_id)));
-        submenu_layer.is_some_and(|layer| {
-            ctx.memory(|memory| memory.focused())
-                .and_then(|id| ctx.read_response(id))
-                .is_some_and(|response| response.layer_id == layer)
-        })
-    };
     let focus_in_menu = |ctx: &egui::Context| {
         let submenu_layer =
             ctx.data(|data| data.get_temp::<egui::LayerId>(submenu_layer_key(popup_id)));
@@ -6891,26 +6896,22 @@ fn bubble_frame(
                     || submenu_layer.is_some_and(|layer| response.layer_id == layer)
             })
     };
-    if from_keys == Some(false)
-        && was_open
-        && !reacting
-        && focus_in_menu(ui.ctx()) == Some(true)
-        && !focus_in_submenu(ui.ctx())
-    {
+    if from_keys == Some(false) && was_open && !reacting && focus_in_menu(ui.ctx()) == Some(true) {
         // Up and Down walk the items in order and wrap, as Tab does, as in
-        // any desktop menu. egui's own arrow moves go to the nearest widget
-        // on screen, which can be one under the menu.
+        // any desktop menu, staying inside an open submenu. Stepping among
+        // the drawn rows keeps egui from opening a submenu just because the
+        // arrows landed on it.
         let step = ui.ctx().input_mut(|input| {
             if super::keys::take_plain(input, egui::Key::ArrowDown) {
-                Some(egui::FocusDirection::Next)
+                Some(true)
             } else if super::keys::take_plain(input, egui::Key::ArrowUp) {
-                Some(egui::FocusDirection::Previous)
+                Some(false)
             } else {
                 None
             }
         });
-        if let Some(step) = step {
-            ui.memory_mut(|memory| memory.move_focus(step));
+        if let Some(forward) = step {
+            super::widgets::menu_step(ui.ctx(), forward);
         }
     }
     // Opened from the keys, the menu also lists what only a click reaches
@@ -8364,6 +8365,7 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
         gettext(locale, "Save sticker (WebP)"),
         gettext(locale, "Open in system player"),
         gettext(locale, "Open file"),
+        gettext(locale, "More actions"),
         gettext(locale, "Copy image"),
         gettext(locale, "Save as…"),
         gettext(locale, "Show in folder"),
@@ -8726,7 +8728,11 @@ fn context_menu(
         .ctx()
         .data(|data| data.get_temp::<String>(context_link_id(ui.layer_id().id)));
     if let Some(url) = context_link
-        && item(ui, Icon::Copy, &crate::i18n::gettext(view.locale, "Copy link"))
+        && item(
+            ui,
+            Icon::Copy,
+            &crate::i18n::gettext(view.locale, "Copy link"),
+        )
     {
         actions.push(Action::CopyText(url));
     }
@@ -8750,7 +8756,11 @@ fn context_menu(
     }
     if let Content::Image { media, .. } = &message.content
         && let Some(path) = &media.path
-        && item(ui, Icon::Copy, &crate::i18n::gettext(view.locale, "Copy image"))
+        && item(
+            ui,
+            Icon::Copy,
+            &crate::i18n::gettext(view.locale, "Copy image"),
+        )
     {
         actions.push(Action::CopyImage(path.clone()));
     }
@@ -8808,7 +8818,7 @@ fn context_menu(
         ui.close();
     }
     let pinned = view.pins.is_some_and(|ids| ids.contains(&message.id));
-    if !matches!(message.content, Content::Revoked) {
+    if markable {
         if pinned {
             if item(
                 ui,
@@ -9087,8 +9097,12 @@ fn context_menu(
         &more_items,
         |ui| {
             if let Some(plain) = &copy_plain {
-                if widgets::menu_item(ui, &palette, Some(Icon::FileText), copy_excerpt_lbl.as_ref())
-                {
+                if widgets::menu_item(
+                    ui,
+                    &palette,
+                    Some(Icon::FileText),
+                    copy_excerpt_lbl.as_ref(),
+                ) {
                     actions.push(Action::ShowDialog(Dialog::GbSelectText(plain.clone())));
                     ui.close();
                 }
@@ -9188,17 +9202,17 @@ fn context_menu(
             if let Some(media) = message.content.media()
                 && let Some(path) = &media.path
             {
-                if widgets::menu_item(ui, &palette, Some(Icon::ExternalLink), open_ext_lbl.as_ref())
-                {
-                    actions.push(Action::OpenFile(path.clone()));
-                    ui.close();
-                }
                 if widgets::menu_item(
                     ui,
                     &palette,
-                    Some(Icon::FileText),
-                    show_folder_lbl.as_ref(),
+                    Some(Icon::ExternalLink),
+                    open_ext_lbl.as_ref(),
                 ) {
+                    actions.push(Action::OpenFile(path.clone()));
+                    ui.close();
+                }
+                if widgets::menu_item(ui, &palette, Some(Icon::FileText), show_folder_lbl.as_ref())
+                {
                     actions.push(Action::ShowFileInFolder {
                         chat: chat.clone(),
                         message: message.id.clone(),
@@ -11102,9 +11116,8 @@ fn album_tile(
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if is_chat_media_hidden(view, message) {
         let label = crate::i18n::gettext(view.locale, "Hidden media, click to reveal");
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref())
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref()));
         theme::reveal_focus(&response);
         if ui.is_rect_visible(rect) {
             ui.painter()
@@ -12732,11 +12745,9 @@ fn picture(
                     // Clean cached preview: no center download blocker; show a
                     // subtle size badge in the corner and load full quality on click.
                     let label = crate::util::bytes(media.size);
-                    let galley = ui.painter().layout_no_wrap(
-                        label,
-                        theme::medium(11.0),
-                        Color32::WHITE,
-                    );
+                    let galley =
+                        ui.painter()
+                            .layout_no_wrap(label, theme::medium(11.0), Color32::WHITE);
                     let chip = Rect::from_min_size(
                         pos2(rect.left() + 8.0, rect.bottom() - galley.size().y - 12.0),
                         galley.size() + vec2(10.0, 4.0),
@@ -14882,89 +14893,89 @@ fn recording_strip(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
             if !paused {
-            let (pill_rect, pill_resp) =
-                ui.allocate_exact_size(vec2(pill_width, 26.0), Sense::click());
-            let active_effect = effect != crate::voice::VoiceEffect::None;
-            let pill_fill = if active_effect {
-                palette.accent.gamma_multiply(0.18)
-            } else if pill_resp.hovered() {
-                palette.surface_hover
-            } else {
-                palette.surface
-            };
-            let pill_fg = if active_effect {
-                palette.accent
-            } else if pill_resp.hovered() {
-                palette.text
-            } else {
-                palette.secondary
-            };
-            ui.painter()
-                .rect_filled(pill_rect, pill_rect.height() / 2.0, pill_fill);
-            ui.painter().rect_stroke(
-                pill_rect,
-                pill_rect.height() / 2.0,
-                Stroke::new(
-                    1.0,
-                    if active_effect {
-                        palette.accent.gamma_multiply(0.5)
-                    } else {
-                        palette.outline
-                    },
-                ),
-                egui::StrokeKind::Inside,
-            );
-            let icon_rect = Rect::from_center_size(
-                pos2(pill_rect.left() + 13.0, pill_rect.center().y),
-                Vec2::splat(13.0),
-            );
-            theme::paint_icon(ui, Icon::Mic, icon_rect, 13.0, pill_fg);
-            ui.painter().galley(
-                pos2(
-                    icon_rect.right() + 4.0,
-                    pill_rect.center().y - pill_galley.size().y / 2.0,
-                ),
-                pill_galley,
-                pill_fg,
-            );
-            let pill_tip = crate::i18n::gettext(
-                app.locale,
-                "Voice effect: {effect} (click to cycle, right-click to choose)",
-            )
-            .replace("{effect}", effect_label.as_ref());
-            let pill_resp = pill_resp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(pill_tip);
-            if pill_resp.clicked() {
-                let all = crate::voice::VoiceEffect::all();
-                let pos = all.iter().position(|&e| e == effect).unwrap_or(0);
-                let next = all[(pos + 1) % all.len()];
-                app.actions.push(Action::GbSetVoiceEffect(next));
-            }
-            let effect_labels: Vec<_> = crate::voice::VoiceEffect::all()
-                .iter()
-                .map(|preset| crate::i18n::gettext(app.locale, preset.label()))
-                .collect();
-            let effect_refs: Vec<&str> = effect_labels.iter().map(|s| s.as_ref()).collect();
-            let effect_width = widgets::menu_width(ui, &effect_refs, true);
-            egui::Popup::context_menu(&pill_resp)
-                .width(effect_width)
-                .frame(widgets::menu_frame(&palette))
-                .show(|ui| {
-                    for (&preset, label) in
-                        crate::voice::VoiceEffect::all().iter().zip(&effect_labels)
-                    {
-                        if widgets::menu_item(
-                            ui,
-                            &palette,
-                            (preset == effect).then_some(Icon::Check),
-                            label.as_ref(),
-                        ) {
-                            app.actions.push(Action::GbSetVoiceEffect(preset));
-                            ui.close();
+                let (pill_rect, pill_resp) =
+                    ui.allocate_exact_size(vec2(pill_width, 26.0), Sense::click());
+                let active_effect = effect != crate::voice::VoiceEffect::None;
+                let pill_fill = if active_effect {
+                    palette.accent.gamma_multiply(0.18)
+                } else if pill_resp.hovered() {
+                    palette.surface_hover
+                } else {
+                    palette.surface
+                };
+                let pill_fg = if active_effect {
+                    palette.accent
+                } else if pill_resp.hovered() {
+                    palette.text
+                } else {
+                    palette.secondary
+                };
+                ui.painter()
+                    .rect_filled(pill_rect, pill_rect.height() / 2.0, pill_fill);
+                ui.painter().rect_stroke(
+                    pill_rect,
+                    pill_rect.height() / 2.0,
+                    Stroke::new(
+                        1.0,
+                        if active_effect {
+                            palette.accent.gamma_multiply(0.5)
+                        } else {
+                            palette.outline
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                let icon_rect = Rect::from_center_size(
+                    pos2(pill_rect.left() + 13.0, pill_rect.center().y),
+                    Vec2::splat(13.0),
+                );
+                theme::paint_icon(ui, Icon::Mic, icon_rect, 13.0, pill_fg);
+                ui.painter().galley(
+                    pos2(
+                        icon_rect.right() + 4.0,
+                        pill_rect.center().y - pill_galley.size().y / 2.0,
+                    ),
+                    pill_galley,
+                    pill_fg,
+                );
+                let pill_tip = crate::i18n::gettext(
+                    app.locale,
+                    "Voice effect: {effect} (click to cycle, right-click to choose)",
+                )
+                .replace("{effect}", effect_label.as_ref());
+                let pill_resp = pill_resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(pill_tip);
+                if pill_resp.clicked() {
+                    let all = crate::voice::VoiceEffect::all();
+                    let pos = all.iter().position(|&e| e == effect).unwrap_or(0);
+                    let next = all[(pos + 1) % all.len()];
+                    app.actions.push(Action::GbSetVoiceEffect(next));
+                }
+                let effect_labels: Vec<_> = crate::voice::VoiceEffect::all()
+                    .iter()
+                    .map(|preset| crate::i18n::gettext(app.locale, preset.label()))
+                    .collect();
+                let effect_refs: Vec<&str> = effect_labels.iter().map(|s| s.as_ref()).collect();
+                let effect_width = widgets::menu_width(ui, &effect_refs, true);
+                egui::Popup::context_menu(&pill_resp)
+                    .width(effect_width)
+                    .frame(widgets::menu_frame(&palette))
+                    .show(|ui| {
+                        for (&preset, label) in
+                            crate::voice::VoiceEffect::all().iter().zip(&effect_labels)
+                        {
+                            if widgets::menu_item(
+                                ui,
+                                &palette,
+                                (preset == effect).then_some(Icon::Check),
+                                label.as_ref(),
+                            ) {
+                                app.actions.push(Action::GbSetVoiceEffect(preset));
+                                ui.close();
+                            }
                         }
-                    }
-                });
+                    });
             }
             if theme::circle_button(
                 ui,
@@ -17257,7 +17268,8 @@ END:VCARD"
             caption: None,
             pages: None,
         };
-        let rules = crate::gb::DownloadRules::default();
+        let mut rules = crate::gb::DownloadRules::default();
+        rules.auto_documents = true;
         let state = |content: &Content, auto_download: bool| {
             crate::a11y::attachment_state(
                 crate::i18n::Locale::English,
@@ -17789,8 +17801,8 @@ mod reaction_tests {
             "Responder",
             "Copiar texto",
             "Eliminar para mí",
-            "Abrir archivo",
-            "Mostrar en la carpeta",
+            "Abrir en la vista previa",
+            "Guardar como…",
             "Descargar",
         ] {
             assert!(
@@ -17842,6 +17854,19 @@ mod reaction_tests {
                 "Reply privately",
                 "Forward as recorded voice note…",
                 "Copy link",
+                "Copy excerpt…",
+                "Translate message",
+                "Remind in 15 min",
+                "Remind in 1 hour",
+                "Remind tomorrow",
+                "Remove from favorites",
+                "Save sticker (PNG)",
+                "Save sticker (WebP)",
+                "Open in system player",
+                "Open file",
+                "Show in folder",
+                "Reload earlier messages",
+                "Copy message ID",
             ]
         );
         // Hover texts are not in the accessibility tree (React with any

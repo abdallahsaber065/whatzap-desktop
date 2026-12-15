@@ -304,7 +304,8 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
             if !every_accounts_unread(app) {
                 ui.add_space(6.0);
                 search_and_filters(app, ui);
-            }        });
+            }
+        });
 }
 
 /// The header's margin under its row, as the conversation header's.
@@ -446,7 +447,8 @@ fn header_buttons(ctx: &egui::Context, calls: bool, main_list: bool) -> Vec<Head
 /// new-call list or the starred messages, whose Back leads out of them.
 fn list_header_buttons(app: &App, ctx: &egui::Context) -> Vec<HeaderButton> {
     let calls = app.page == Page::Calls;
-    if (calls && app.new_call) || (!calls && (app.show_starred || app.show_all_unread)) {        return Vec::new();
+    if (calls && app.new_call) || (!calls && (app.show_starred || app.show_all_unread)) {
+        return Vec::new();
     }
     header_buttons(ctx, calls, !app.show_archived && !app.locked_folder)
 }
@@ -697,7 +699,8 @@ fn macos_header(app: &mut App, ui: &mut egui::Ui) {
             if !every_accounts_unread(app) {
                 ui.add_space(6.0);
                 search_and_filters(app, ui);
-            }        });
+            }
+        });
 }
 
 /// Stable main-list row id used by interaction tests.
@@ -1816,14 +1819,7 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
             ui.horizontal(|ui| {
                 let (av_rect, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
                 let pic = app.avatar(parent_id);
-                widgets::paint_avatar(
-                    ui,
-                    &palette,
-                    av_rect,
-                    &comm_name,
-                    parent_id,
-                    pic.as_deref(),
-                );
+                widgets::paint_avatar(ui, &palette, av_rect, &comm_name, parent_id, pic.as_deref());
                 paint_community_sub_badge(
                     ui,
                     &palette,
@@ -1869,12 +1865,7 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
                 .filter(|text| !text.trim().is_empty())
             {
                 ui.add_space(6.0);
-                theme::paragraph(
-                    ui,
-                    description,
-                    theme::regular(12.0),
-                    palette.secondary,
-                );
+                theme::paragraph(ui, description, theme::regular(12.0), palette.secondary);
             }
         });
 
@@ -1935,12 +1926,7 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
                     let left = rect.left() + 76.0;
                     let name_font = theme::medium(14.5);
                     let join_width = 64.0;
-                    theme::text(
-                        ui,
-                        subgroup.name.as_str(),
-                        name_font,
-                        palette.text,
-                    );
+                    theme::text(ui, subgroup.name.as_str(), name_font, palette.text);
                     let count = subgroup.participant_count.unwrap_or(0);
                     let sub_label = if count > 0 {
                         crate::i18n::ngettext(
@@ -1989,11 +1975,8 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
                     if joining {
                         theme::paint_spinner(ui, join_rect, 16.0, palette.accent);
                     } else {
-                        ui.painter().rect_filled(
-                            join_rect,
-                            14.0,
-                            Color32::TRANSPARENT,
-                        );
+                        ui.painter()
+                            .rect_filled(join_rect, 14.0, Color32::TRANSPARENT);
                         ui.painter().rect_stroke(
                             join_rect,
                             14.0,
@@ -2622,7 +2605,10 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             let is_comm_member = chat.is_community
                 || chat.is_community_announce
                 || chat.community_parent.is_some()
-                || chat.community_name.as_deref().is_some_and(|s| !s.is_empty());
+                || chat
+                    .community_name
+                    .as_deref()
+                    .is_some_and(|s| !s.is_empty());
             if is_comm_member {
                 let badge_icon = if chat.is_community_announce {
                     Icon::Bell
@@ -3204,6 +3190,43 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
     } else {
         app.scroll_route.take(pane)
     };
+    // While the rail shows only part of this column, egui would reveal a
+    // focused avatar in that part, and the rail then scrolls the column
+    // under it. The rail scrolls first; the avatar is revealed in the whole
+    // column the frame after.
+    let column_shown = ui
+        .clip_rect()
+        .contains_rect(ui.available_rect_before_wrap());
+    let refocus_id = list_id.with("refocus");
+    let refocus = ui
+        .ctx()
+        .data_mut(|data| data.remove_temp::<crate::model::ChatId>(refocus_id))
+        .filter(|_| !copy);
+    let target_row = app
+        .scroll_chat_into_view
+        .as_ref()
+        .or(refocus.as_ref())
+        .filter(|_| !copy)
+        .and_then(|target| {
+            order
+                .iter()
+                .position(|&index| app.chats[index].id == *target)
+        });
+    if let Some(target_row) = target_row {
+        let current = egui::scroll_area::State::load(ui.ctx(), list_id)
+            .unwrap_or_default()
+            .clamped_offset()
+            .y;
+        let offset = row_scroll_offset(
+            current,
+            ui.available_height(),
+            target_row,
+            COMPACT_CELL,
+            ui.spacing().item_spacing.y,
+        );
+        scroll_area = scroll_area.vertical_scroll_offset(offset);
+        app.scroll_chat_into_view = None;
+    }
     // Only the avatars on screen are laid out, however many chats there are.
     let output = scroll_area.show_rows(ui, COMPACT_CELL, order.len(), |ui, range| {
         let mut focused = None;
@@ -3219,13 +3242,15 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
             .collect();
         for chat in &shown {
             let response = ui
-                .push_id(("chat", &chat.id), |ui| compact_row(app, ui, chat))
+                .push_id(("chat", &chat.id), |ui| {
+                    compact_row(app, ui, chat, column_shown)
+                })
                 .inner;
             if response.clicked() && !app.locked_folder_open() && !app.show_archived {
                 app.actions.push(Action::KeepUnread(chat.id.clone()));
             }
             if response.has_focus() {
-                focused = Some(response);
+                focused = Some((response, chat.id.clone()));
             }
         }
         focused
@@ -3233,10 +3258,15 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
     // The rail itself scrolls in a short window. The inner scroll area has
     // consumed the avatar's focus target; reveal its viewport in the outer
     // one as well, so a focused avatar cannot stay clipped by the rail.
-    if let Some(mut focused) = output.inner {
+    if let Some((mut focused, chat)) = output.inner {
+        let revealing = focused.gained_focus() && !column_shown;
         focused.rect = output.inner_rect;
         focused.interact_rect = focused.rect.intersect(ui.clip_rect());
         theme::reveal_focus_in(ui, &focused);
+        if revealing && !copy {
+            ui.ctx().data_mut(|data| data.insert_temp(refocus_id, chat));
+            ui.ctx().request_repaint();
+        }
     }
     if !copy {
         ui.ctx().data_mut(|data| {
@@ -3309,14 +3339,16 @@ fn compact_locked_id() -> egui::Id {
 
 /// One avatar in the collapsed chat list: a click opens the chat, hovering
 /// names it, and unread chats carry the same badge as a full row.
-fn compact_row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
+fn compact_row(app: &mut App, ui: &mut egui::Ui, chat: &Chat, reveal: bool) -> egui::Response {
     let palette = app.palette;
     let title = app.chat_title(chat);
     let selected = app.open_chat.as_deref() == Some(chat.id.as_str());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), COMPACT_CELL), Sense::click());
     // A short window leaves the rail's avatars little more than one row.
-    theme::reveal_focus_in(ui, &response);
+    if reveal {
+        theme::reveal_focus_in(ui, &response);
+    }
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::Role::Button,
@@ -3847,7 +3879,10 @@ mod tests {
             let mut response = None;
             let mut output = ctx.run_ui(
                 egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 700.0))),
+                    // Tall enough for the whole chat menu to be laid out; it
+                    // scrolls in a shorter window, so Clear chat would be off
+                    // screen here.
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 1600.0))),
                     events,
                     ..Default::default()
                 },
@@ -3878,17 +3913,46 @@ mod tests {
         assert!(egui::Popup::is_id_open(&ctx, popup));
         let menu = ctx.read_response(popup).expect("chat context menu").rect;
         // Click the label the reader sees, rather than guessing its row offset.
+        fn find_text<'a>(
+            shape: &'a egui::Shape,
+            label: &str,
+            clip: Rect,
+            menu: Rect,
+            seen: &mut Vec<String>,
+        ) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Text(text) => {
+                    let position = text.visual_bounding_rect().center();
+                    seen.push(text.galley.text().to_owned());
+                    (text.galley.text() == label
+                        && clip.contains(position)
+                        && menu.contains(position))
+                    .then_some(position)
+                }
+                egui::Shape::Vec(shapes) => shapes
+                    .iter()
+                    .find_map(|shape| find_text(shape, label, clip, menu, seen)),
+                _ => None,
+            }
+        }
+        let mut seen = Vec::new();
         let position = shapes
             .iter()
-            .find_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) if text.galley.text() == label.as_ref() => {
-                    let position = text.visual_bounding_rect().center();
-                    (clipped.clip_rect.contains(position) && menu.contains(position))
-                        .then_some(position)
-                }
-                _ => None,
+            .find_map(|clipped| {
+                find_text(
+                    &clipped.shape,
+                    label.as_ref(),
+                    clipped.clip_rect,
+                    menu,
+                    &mut seen,
+                )
             })
-            .expect("the translated Clear chat item is visible in the chat menu");
+            .unwrap_or_else(|| {
+                panic!(
+                    "the translated {:?} item is visible in the chat menu {menu:?}; texts {seen:?}",
+                    label.as_ref()
+                )
+            });
         for pressed in [true, false] {
             frame(vec![
                 egui::Event::PointerMoved(position),

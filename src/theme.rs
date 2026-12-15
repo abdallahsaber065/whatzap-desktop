@@ -2119,7 +2119,7 @@ mod tests {
     #[test]
     fn spotifast_palettes_also_colour_the_conversation() {
         let themes: Vec<_> = presets().collect();
-        assert_eq!(themes.len(), 10);
+        assert_eq!(themes.len(), 12);
         for theme in themes {
             let palette = theme.palette;
             assert_eq!(palette.chat, palette.window);
@@ -2150,7 +2150,7 @@ mod tests {
                 palette.dark,
                 !matches!(
                     theme.filename.as_str(),
-                    "Catppuccin Latte.json" | "Rose Pine Dawn.json"
+                    "Alucard.json" | "Catppuccin Latte.json" | "Rose Pine Dawn.json"
                 )
             );
         }
@@ -2176,7 +2176,10 @@ mod tests {
         assert!(!Palette::dark().amoled_edges());
         assert!(!Palette::light().amoled_edges());
         let hover_ratio = contrast(crimson.on_accent, crimson.accent_hover);
-        assert!(hover_ratio >= 4.5, "hover contrast is only {hover_ratio:.2}:1");
+        assert!(
+            hover_ratio >= 4.5,
+            "hover contrast is only {hover_ratio:.2}:1"
+        );
     }
 
     /// Every colour ZapFast has can be set by name, including the chat

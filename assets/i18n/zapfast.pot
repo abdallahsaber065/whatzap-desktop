@@ -1360,6 +1360,9 @@ msgstr ""
 msgid "Create"
 msgstr ""
 
+msgid "Create audio sticker"
+msgstr ""
+
 msgid "Create 512x512 static (PNG/JPG/WebP), animated (GIF/WebP), or video (MP4/WebM/MOV) stickers and add them straight to WhatsApp."
 msgstr ""
 
@@ -2900,6 +2903,9 @@ msgid "Monospace"
 msgstr ""
 
 #: src/ui/conversation.rs:665
+msgid "More actions"
+msgstr ""
+
 msgid "More"
 msgstr ""
 

@@ -2288,7 +2288,9 @@ impl App {
         {
             return Some(community);
         }
-        chat.is_community.then(|| self.community(&chat.id)).flatten()
+        chat.is_community
+            .then(|| self.community(&chat.id))
+            .flatten()
     }
 
     /// Drops App-owned pointers into the previous account's chats and media.
@@ -2426,10 +2428,8 @@ impl App {
         self.account_before_adding = Some(self.account().id.clone());
         self.park_composer();
         self.clear_account_ui();
-        self.mcp.register_account(
-            account.id.clone(),
-            account.backend.command_sender(),
-        );
+        self.mcp
+            .register_account(account.id.clone(), account.backend.command_sender());
         self.accounts.push(account);
         self.active = self.accounts.len() - 1;
         self.adding_account = true;
@@ -3124,10 +3124,7 @@ impl App {
         // `display_off = true` after sleep/wake: if the window is focused, the
         // display is physically on.
         let display_off = self.power.conditions().display_off && !window_focused;
-        if self.settings.gb.dnd_mode
-            || !self.account().settings.notifications
-            || display_off
-        {
+        if self.settings.gb.dnd_mode || !self.account().settings.notifications || display_off {
             return;
         }
         let Some(chat) = self.chat(chat_id) else {
@@ -3918,14 +3915,20 @@ impl App {
                     self.display_name(id)
                 };
                 let is_me_rank = u8::from(is_me);
-                let is_number_rank = u8::from(!is_me && (name.starts_with('+') || name == "Unknown"));
+                let is_number_rank =
+                    u8::from(!is_me && (name.starts_with('+') || name == "Unknown"));
                 let sort_key = name.trim_start_matches('~').to_lowercase();
-                (role_rank, is_me_rank, is_number_rank, sort_key, id.clone(), name)
+                (
+                    role_rank,
+                    is_me_rank,
+                    is_number_rank,
+                    sort_key,
+                    id.clone(),
+                    name,
+                )
             })
             .collect();
-        entries.sort_by(|a, b| {
-            (a.0, a.1, a.2, &a.3, &a.5).cmp(&(b.0, b.1, b.2, &b.3, &b.5))
-        });
+        entries.sort_by(|a, b| (a.0, a.1, a.2, &a.3, &a.5).cmp(&(b.0, b.1, b.2, &b.3, &b.5)));
         entries
             .into_iter()
             .map(|(_, _, _, _, id, name)| (id, name))
@@ -4904,9 +4907,7 @@ impl App {
                     let relay_candidates: Vec<Message> = messages
                         .iter()
                         .filter(|m| {
-                            m.from_me
-                                && m.quoted.is_some()
-                                && !self.mcp.is_relay_sent_id(&m.id)
+                            m.from_me && m.quoted.is_some() && !self.mcp.is_relay_sent_id(&m.id)
                         })
                         .cloned()
                         .collect();
@@ -5313,9 +5314,8 @@ impl App {
                         && self.settings.gb.is_watching_online(&id)
                     {
                         let name = self.display_name(&id);
-                        let online_msg =
-                            crate::i18n::gettext(self.locale, "{name} is now online")
-                                .replace("{name}", &name);
+                        let online_msg = crate::i18n::gettext(self.locale, "{name} is now online")
+                            .replace("{name}", &name);
                         if !self.app_lock.is_locked() {
                             self.toast(online_msg.clone());
                         }
@@ -5382,8 +5382,8 @@ impl App {
                 // replaces, which egui would otherwise keep showing.
                 self.stale_images
                     .extend(path.iter().map(|path| crate::util::image_uri(path)));
-                let upgrade_preview = full
-                    && self.preview_avatar_id.as_deref() == Some(id.as_str());
+                let upgrade_preview =
+                    full && self.preview_avatar_id.as_deref() == Some(id.as_str());
                 let upgrade_path = upgrade_preview.then(|| path.clone()).flatten();
                 let previous = if full {
                     self.avatar_full_requests.remove(&id);
@@ -6294,15 +6294,11 @@ impl App {
                         }
                     }
                     Err(error) => {
-                        self.update_check =
-                            crate::updates::UpdateCheckState::Failed(error.clone());
+                        self.update_check = crate::updates::UpdateCheckState::Failed(error.clone());
                         if manual {
                             self.toast_error(
-                                crate::i18n::gettext(
-                                    self.locale,
-                                    "Update check failed: {error}",
-                                )
-                                .replace("{error}", &error),
+                                crate::i18n::gettext(self.locale, "Update check failed: {error}")
+                                    .replace("{error}", &error),
                             );
                         }
                     }
@@ -6329,12 +6325,10 @@ impl App {
                         .unwrap_or_default();
                     self.update_download = crate::updates::DownloadState::Ready(prepared);
                     if self.update_auto_install {
-                        self.toast(
-                            crate::i18n::gettext(
-                                self.locale,
-                                "Update verified — installing and restarting…",
-                            ),
-                        );
+                        self.toast(crate::i18n::gettext(
+                            self.locale,
+                            "Update verified — installing and restarting…",
+                        ));
                         self.actions.push(Action::InstallUpdate);
                     } else if !version.is_empty() {
                         self.toast(
@@ -6433,7 +6427,8 @@ impl App {
                             .filter(|text| !text.trim().is_empty())
                             .map(str::to_owned)
                             .unwrap_or_else(|| {
-                                crate::i18n::gettext(self.locale, "Posted a new status").into_owned()
+                                crate::i18n::gettext(self.locale, "Posted a new status")
+                                    .into_owned()
                             });
                         if !self.app_lock.is_locked() {
                             self.toast(format!("{sender_name}: {summary}"));
@@ -6479,7 +6474,8 @@ impl App {
                             false,
                         );
                     }
-                }                }
+                }
+            }
 
             Event::StatusRevoked { id } => {
                 let anti = self.settings.gb.anti_delete_status;
@@ -7905,7 +7901,9 @@ impl App {
                         .conversations
                         .get(chat)
                         .and_then(|conversation| conversation.message(id))
-                        .is_some_and(|row| matches!(row.content, Content::Video { note: true, .. }));
+                        .is_some_and(|row| {
+                            matches!(row.content, Content::Video { note: true, .. })
+                        });
                     if is_note {
                         self.actions.push(Action::PlayVideo {
                             message: id.to_owned(),
@@ -11006,9 +11004,7 @@ impl App {
                 let waker = self.waker.clone();
                 std::thread::spawn(move || {
                     let result = crate::backend::video_edit::render_edited_video(
-                        &original,
-                        spec,
-                        &cache_dir,
+                        &original, spec, &cache_dir,
                     );
                     let _ = tx.send(crate::gb::GbBgEvent::VideoEditReady {
                         target,
@@ -11285,10 +11281,7 @@ impl App {
                         &chat,
                         crate::gb::ChatWallpaper { color, image },
                     );
-                    self.toast(crate::i18n::gettext(
-                        self.locale,
-                        "Chat wallpaper updated",
-                    ));
+                    self.toast(crate::i18n::gettext(self.locale, "Chat wallpaper updated"));
                 }
                 self.mark_settings_dirty();
             }
@@ -11825,9 +11818,7 @@ impl App {
                                 Ok(path)
                             } else {
                                 crate::backend::video_edit::render_edited_video(
-                                    &path,
-                                    spec,
-                                    &cache_dir,
+                                    &path, spec, &cache_dir,
                                 )
                             }
                         }
@@ -11849,12 +11840,7 @@ impl App {
                 self.backend.send(Command::CancelStatusPublish);
             }
             Action::GbReshareStatus(status_id) => {
-                let Some(entry) = self
-                    .gb
-                    .statuses
-                    .iter()
-                    .find(|s| s.id == status_id)
-                    .cloned()
+                let Some(entry) = self.gb.statuses.iter().find(|s| s.id == status_id).cloned()
                 else {
                     return;
                 };
@@ -11886,45 +11872,47 @@ impl App {
                             let tx = self.gb.ensure_bg_channel();
                             let waker = self.waker.clone();
                             std::thread::spawn(move || {
-                                let event = if crate::backend::status_publisher::is_video_path(&path)
-                                    || entry.kind == crate::gb::StatusKind::Video
-                                {
-                                    let dur =
-                                        crate::backend::video_edit::probe_duration_secs(&path)
-                                            .unwrap_or(0.0);
-                                    crate::gb::GbBgEvent::StatusReshareDraftLoaded {
-                                        draft: crate::gb::StatusMediaDraft::Video {
-                                            path,
-                                            spec: crate::backend::video_edit::VideoEditSpec::full(
-                                                dur,
-                                            ),
-                                        },
-                                        caption,
-                                    }
-                                } else {
-                                    match std::fs::read(&path)
-                                        .map_err(|e| e.to_string())
-                                        .and_then(|bytes| {
-                                            crate::backend::picture_edit::inspect(&bytes)
-                                        }) {
-                                        Ok((width, height)) => {
-                                            let edit = crate::model::PictureEdit::new(
-                                                0,
-                                                crate::model::PictureSource::File(path.clone()),
-                                                width,
-                                                height,
-                                            );
-                                            crate::gb::GbBgEvent::StatusReshareDraftLoaded {
-                                                draft: crate::gb::StatusMediaDraft::Photo {
-                                                    path,
-                                                    edit,
-                                                },
-                                                caption,
-                                            }
+                                let event =
+                                    if crate::backend::status_publisher::is_video_path(&path)
+                                        || entry.kind == crate::gb::StatusKind::Video
+                                    {
+                                        let dur =
+                                            crate::backend::video_edit::probe_duration_secs(&path)
+                                                .unwrap_or(0.0);
+                                        crate::gb::GbBgEvent::StatusReshareDraftLoaded {
+                                            draft: crate::gb::StatusMediaDraft::Video {
+                                                path,
+                                                spec:
+                                                    crate::backend::video_edit::VideoEditSpec::full(
+                                                        dur,
+                                                    ),
+                                            },
+                                            caption,
                                         }
-                                        Err(err) => crate::gb::GbBgEvent::ToastErr(err),
-                                    }
-                                };
+                                    } else {
+                                        match std::fs::read(&path)
+                                            .map_err(|e| e.to_string())
+                                            .and_then(|bytes| {
+                                                crate::backend::picture_edit::inspect(&bytes)
+                                            }) {
+                                            Ok((width, height)) => {
+                                                let edit = crate::model::PictureEdit::new(
+                                                    0,
+                                                    crate::model::PictureSource::File(path.clone()),
+                                                    width,
+                                                    height,
+                                                );
+                                                crate::gb::GbBgEvent::StatusReshareDraftLoaded {
+                                                    draft: crate::gb::StatusMediaDraft::Photo {
+                                                        path,
+                                                        edit,
+                                                    },
+                                                    caption,
+                                                }
+                                            }
+                                            Err(err) => crate::gb::GbBgEvent::ToastErr(err),
+                                        }
+                                    };
                                 let _ = tx.send(event);
                                 waker.wake();
                             });
@@ -11998,8 +11986,11 @@ impl App {
                 let name = self.display_name(&chat);
                 if watching {
                     self.toast(
-                        crate::i18n::gettext(self.locale, "Status notifications enabled for {name}")
-                            .replace("{name}", &name),
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Status notifications enabled for {name}",
+                        )
+                        .replace("{name}", &name),
                     );
                 } else {
                     self.toast(
@@ -12392,8 +12383,12 @@ impl App {
                 self.image_wanted = Some((chat, message));
             }
             Action::DownloadPreview { chat, message } => {
-                if self.preview_requested.insert((chat.clone(), message.clone())) {
-                    self.backend.send(Command::DownloadPreview { chat, message });
+                if self
+                    .preview_requested
+                    .insert((chat.clone(), message.clone()))
+                {
+                    self.backend
+                        .send(Command::DownloadPreview { chat, message });
                 }
             }
             Action::SeekVideo { message, fraction } => self.video.seek(&message, fraction),
@@ -13081,10 +13076,7 @@ impl App {
                 if !pinned && locally_pinned {
                     self.settings.gb.toggle_local_pin(&chat);
                     self.mark_settings_dirty();
-                    self.toast(crate::i18n::gettext(
-                        self.locale,
-                        "Chat unpinned locally",
-                    ));
+                    self.toast(crate::i18n::gettext(self.locale, "Chat unpinned locally"));
                     if !self.chat(&chat).is_some_and(|c| c.pinned) {
                         return;
                     }
@@ -13725,7 +13717,10 @@ impl App {
                 self.request_chat_search();
             }
             Action::CheckForUpdates => {
-                if !matches!(self.update_check, crate::updates::UpdateCheckState::Checking) {
+                if !matches!(
+                    self.update_check,
+                    crate::updates::UpdateCheckState::Checking
+                ) {
                     self.update_check = crate::updates::UpdateCheckState::Checking;
                     self.update_manual_check = true;
                     self.backend.send(Command::CheckForUpdates);
@@ -15183,7 +15178,8 @@ impl App {
     /// Shows the playing video's frames, stops it once its chat is left, and
     /// hands a video it cannot decode to the system player.
     fn tick_video(&mut self, ctx: &egui::Context) {
-        let on_status = self.page == Page::Status || matches!(self.dialog, Some(Dialog::GbStatuses));
+        let on_status =
+            self.page == Page::Status || matches!(self.dialog, Some(Dialog::GbStatuses));
         let status_video = on_status
             && self.video.message().is_some_and(|message| {
                 message.starts_with("status-video-") || message == "status-draft-video"
@@ -15479,8 +15475,10 @@ impl App {
             }),
             None => {
                 self.voice_wanted = Some((chat.clone(), next.clone(), Instant::now()));
+                // Carrying on the voice run is a playback the reader asked for,
+                // so it fetches the clip regardless of the auto-download rules.
                 self.actions.push(Action::Download {
-                    manual: false,
+                    manual: true,
                     card: None,
                     chat,
                     message: next,
@@ -17106,7 +17104,8 @@ impl App {
         }
         if let Some(res) = crate::ffmpeg::take_download_status() {
             match res {
-                Ok(_) => self.toast("FFmpeg downloaded and SHA-256 verified. You can retry the action now."),
+                Ok(_) => self
+                    .toast("FFmpeg downloaded and SHA-256 verified. You can retry the action now."),
                 Err(err) => self.toast_error(err),
             }
             ctx.request_repaint();
@@ -17228,8 +17227,7 @@ impl App {
                         } else {
                             self.gb.status_publish_busy = true;
                             self.gb.status_publish_progress = None;
-                            let caption =
-                                Some(caption.trim().to_owned()).filter(|s| !s.is_empty());
+                            let caption = Some(caption.trim().to_owned()).filter(|s| !s.is_empty());
                             self.backend.send(Command::PublishStatusMedia {
                                 path,
                                 caption,
@@ -18791,7 +18789,10 @@ mod tests {
             },
             true,
         );
-        assert_eq!(app.pending[0].preview.as_ref().unwrap().resolution(), [1024, 1]);
+        assert_eq!(
+            app.pending[0].preview.as_ref().unwrap().resolution(),
+            [1024, 1]
+        );
         app.apply_backend_event(
             Event::PictureEdited {
                 target,
@@ -20780,17 +20781,14 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let (mut app, _commands) = two_accounts(directory.path());
         app.app_lock = crate::app_lock::AppLock::new(true);
-        app.notification_opens
-            .lock()
-            .unwrap()
-            .push(
-                crate::notify::NotificationTarget::message(
-                    AccountId::parse("2").unwrap(),
-                    "15550003333@s.whatsapp.net",
-                    "m1",
-                )
-                .into(),
-            );
+        app.notification_opens.lock().unwrap().push(
+            crate::notify::NotificationTarget::message(
+                AccountId::parse("2").unwrap(),
+                "15550003333@s.whatsapp.net",
+                "m1",
+            )
+            .into(),
+        );
         app.handle_notification_opens();
         assert_eq!(
             app.account().id,
@@ -21651,7 +21649,10 @@ mod tests {
         let mut app = app();
         let (backend, events) = Backend::detached();
         app.backend = backend;
-        for message in [crate::backend::PHONE_SILENT, "Could not save the attachment"] {
+        for message in [
+            crate::backend::PHONE_SILENT,
+            "Could not save the attachment",
+        ] {
             events.send(Event::Error(message.into())).unwrap();
         }
         app.handle_events();
@@ -24896,7 +24897,7 @@ mod tests {
         app.system_appearance = Some(crate::appearance::SystemAppearance::fixed(true));
         app.apply_theme(&ctx);
         assert_eq!(ctx.theme(), egui::Theme::Dark);
-        assert_eq!(app.palette, Palette::dark());
+        assert_eq!(app.palette, Palette::modern_dark());
 
         app.settings.theme = ThemeChoice::Light;
         app.apply_theme(&ctx);
@@ -24994,7 +24995,8 @@ mod tests {
         app.apply_backend_event(
             Event::UpdateAvailable {
                 version: "0.23.0".into(),
-                url: "https://github.com/abdallahsaber065/whatzap-desktop/releases/tag/v0.23.0".into(),
+                url: "https://github.com/abdallahsaber065/whatzap-desktop/releases/tag/v0.23.0"
+                    .into(),
             },
             true,
         );
@@ -25006,7 +25008,8 @@ mod tests {
         app.apply_backend_event(
             Event::UpdateAvailable {
                 version: "0.23.0".into(),
-                url: "https://github.com/abdallahsaber065/whatzap-desktop/releases/tag/v0.23.0".into(),
+                url: "https://github.com/abdallahsaber065/whatzap-desktop/releases/tag/v0.23.0"
+                    .into(),
             },
             true,
         );
@@ -25015,7 +25018,8 @@ mod tests {
         app.apply_backend_event(
             Event::UpdateAvailable {
                 version: "0.24.0".into(),
-                url: "https://github.com/abdallahsaber065/whatzap-desktop/releases/tag/v0.24.0".into(),
+                url: "https://github.com/abdallahsaber065/whatzap-desktop/releases/tag/v0.24.0"
+                    .into(),
             },
             true,
         );
@@ -27222,6 +27226,9 @@ mod tests {
             .or_default()
             .merge(vec![attachment], false);
         let ctx = egui::Context::default();
+        app.settings.auto_download = true;
+        app.account_mut().settings.auto_download = true;
+        app.settings.gb.download_rules.auto_photos = true;
         for _ in 0..2 {
             app.apply(
                 Action::Download {
@@ -32486,7 +32493,7 @@ mod tests {
         }
 
         app.apply(Action::SetVoiceSpeed(4.0), &ctx);
-        assert_eq!(app.settings.voice_speed, crate::audio::SPEEDS[4]);
+        assert_eq!(app.settings.voice_speed, crate::audio::SPEEDS[5]);
     }
 
     #[test]
@@ -33028,7 +33035,7 @@ mod tests {
             id: id.into(),
             sender: "5511999990010@s.whatsapp.net".into(),
             sender_name: Some("Ana".into()),
-            timestamp: 100,
+            timestamp: crate::util::now(),
             kind: crate::gb::StatusKind::Text,
             text: Some("Oi".into()),
             media_path: None,
@@ -33131,20 +33138,19 @@ mod tests {
         ));
 
         type FlushTrigger = Box<dyn FnOnce(&mut App, &egui::Context)>;
-        let assert_flushes =
-            |app: &mut App,
-             commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
-             label: &str,
-             trigger: FlushTrigger| {
-                app.gb.pending_read_receipts.insert(chat.into());
-                trigger(app, &ctx);
-                let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
-                assert!(
-                    sent.iter()
-                        .any(|c| matches!(c, Command::FlushDeferredReceipts(c_id) if c_id == chat)),
-                    "{label}: expected Command::FlushDeferredReceipts, got {sent:?}"
-                );
-            };
+        let assert_flushes = |app: &mut App,
+                              commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
+                              label: &str,
+                              trigger: FlushTrigger| {
+            app.gb.pending_read_receipts.insert(chat.into());
+            trigger(app, &ctx);
+            let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+            assert!(
+                sent.iter()
+                    .any(|c| matches!(c, Command::FlushDeferredReceipts(c_id) if c_id == chat)),
+                "{label}: expected Command::FlushDeferredReceipts, got {sent:?}"
+            );
+        };
 
         // Text
         assert_flushes(
@@ -34059,17 +34065,14 @@ mod app_lock_tests {
         assert_eq!(app.page, Page::Chats);
         assert_eq!(app.dialog, None);
 
-        app.notification_opens
-            .lock()
-            .unwrap()
-            .push(
-                crate::notify::NotificationTarget::message(
-                    crate::model::AccountId::first(),
-                    CHAT,
-                    "m1",
-                )
-                .into(),
-            );
+        app.notification_opens.lock().unwrap().push(
+            crate::notify::NotificationTarget::message(
+                crate::model::AccountId::first(),
+                CHAT,
+                "m1",
+            )
+            .into(),
+        );
         app.handle_notification_opens();
         app.apply_actions(&ctx);
         assert_eq!(app.open_chat, None, "not while locked");
@@ -35186,8 +35189,8 @@ mod app_lock_tests {
                 deleted_by_sender: false,
                 viewed: false,
                 viewers: Vec::new(),
-            background_argb: None,
-            font: crate::gb::StatusTextFont::Sans,
+                background_argb: None,
+                font: crate::gb::StatusTextFont::Sans,
             }),
             true,
         );
@@ -35195,17 +35198,14 @@ mod app_lock_tests {
         assert_eq!(app.notifications.shown[0].title, "~Ada");
         assert_eq!(app.notifications.shown[0].body, "Hello status");
 
-        app.notification_opens
-            .lock()
-            .unwrap()
-            .push(
-                crate::notify::NotificationTarget::status(
-                    crate::model::AccountId::first(),
-                    CHAT,
-                    "st-99",
-                )
-                .into(),
-            );
+        app.notification_opens.lock().unwrap().push(
+            crate::notify::NotificationTarget::status(
+                crate::model::AccountId::first(),
+                CHAT,
+                "st-99",
+            )
+            .into(),
+        );
         app.handle_notification_opens();
         assert_eq!(app.dialog, Some(Dialog::GbStatuses));
         assert_eq!(app.gb.status_selected.as_deref(), Some("st-99"));
@@ -35643,5 +35643,4 @@ mod app_lock_tests {
         app.apply_backend_event(Event::StatusUpdate(entry()), true);
         assert_eq!(app.gb.statuses.len(), 1);
     }
-
 }

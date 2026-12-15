@@ -188,6 +188,7 @@ pub(super) fn script() -> Vec<Cue> {
     add(22.0, Click(left));
     add(22.9, Move(Bubble(VIDEO)));
     add(23.3, Click(left));
+    add(25.0, esc("Esc · Close the video"));
     add(26.6, Move(Bubble(NOTE)));
     add(27.0, Click(left));
 
@@ -271,6 +272,8 @@ pub(super) fn script() -> Vec<Cue> {
 
     // Settings on cards: languages, search, and the light theme.
     add(73.2, Key(K::Comma, command(), "Ctrl + , · Settings"));
+    add(73.45, Move(Label("Chats")));
+    add(73.8, Click(left));
     add(74.2, Move(Label("English")));
     add(74.6, Click(left));
     add(75.3, Move(Label("Deutsch")));
@@ -278,9 +281,9 @@ pub(super) fn script() -> Vec<Cue> {
     add(76.8, esc("Esc · Close the list"));
     add(77.2, Key(K::F, command(), "Ctrl + F · Search settings"));
     add(80.4, esc("Esc · Clear the search"));
-    add(81.0, Move(Label("Dark")));
+    add(81.0, Move(Label("WhatsApp Dark (Classic)")));
     add(81.4, Click(left));
-    add(81.9, Move(Label("Light")));
+    add(81.9, Move(Label("WhatsApp Light")));
     add(82.3, Click(left));
     add(83.2, esc("Esc · Back to chats"));
 

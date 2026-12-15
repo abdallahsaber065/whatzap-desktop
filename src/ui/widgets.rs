@@ -484,9 +484,9 @@ fn badge_label(count: u32) -> String {
 
 /// Chat-row unread badge.
 pub fn badge(ui: &Ui, palette: &Palette, at: egui::Pos2, count: u32, muted: bool) -> f32 {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(badge_label(count), theme::semibold(11.0), palette.on_accent);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(badge_label(count), theme::semibold(11.0), palette.on_accent);
     let width = (galley.size().x + 12.0).max(20.0);
     let rect = Rect::from_center_size(at, vec2(width, 20.0));
     let fill = if muted { palette.dim } else { palette.accent };
@@ -640,6 +640,11 @@ pub fn scrollable_menu_body(
     add_contents: impl FnOnce(&mut Ui),
 ) {
     let max_h = (ui.ctx().content_rect().height() - 32.0).max(180.0);
+    // A popup's first (sizing) pass assumes egui's default area height (400
+    // points). Let the scroll area measure up to the window height it is
+    // allowed instead, so a menu with more rows grows to fit them rather
+    // than staying at 400 points and scrolling inside a large window.
+    ui.set_max_height(max_h);
     egui::ScrollArea::vertical()
         .id_salt(id_salt)
         .max_height(max_h)
@@ -985,6 +990,45 @@ pub fn menu_letters(ctx: &egui::Context) {
     }
 }
 
+/// Moves keyboard focus to the next or previous row of the focused menu,
+/// wrapping at the ends and staying within the submenu that holds it, as the
+/// arrow keys walk a desktop menu. Egui's own menu navigation records the
+/// row it moved to and opens a submenu on the way; stepping here requests
+/// the row directly, so only Right or Enter opens a submenu.
+pub fn menu_step(ctx: &egui::Context, forward: bool) -> bool {
+    let Some(focused) = ctx.memory(|memory| memory.focused()) else {
+        return false;
+    };
+    let rows = last_menu_rows(ctx);
+    let Some(layer) = rows
+        .iter()
+        .find(|row| row.id == focused)
+        .map(|row| row.layer)
+    else {
+        return false;
+    };
+    let rows: Vec<&MenuRow> = rows.iter().filter(|row| row.layer == layer).collect();
+    let Some(at) = rows.iter().position(|row| row.id == focused) else {
+        return false;
+    };
+    let next = if forward {
+        rows.get(at + 1).or_else(|| rows.first())
+    } else {
+        at.checked_sub(1)
+            .and_then(|at| rows.get(at))
+            .or_else(|| rows.last())
+    };
+    if let Some(row) = next {
+        ctx.memory_mut(|memory| {
+            memory.move_focus(egui::FocusDirection::None);
+            memory.request_focus(row.id);
+        });
+        ctx.data_mut(|data| data.insert_temp(theme::keyboard_focus_id(), true));
+        ctx.request_repaint();
+    }
+    true
+}
+
 /// Takes this frame's typed text, apart from spaces, and with it the
 /// presses that typed it: those of a key that types a character, with no
 /// Ctrl, Command or Alt held.
@@ -1173,7 +1217,12 @@ pub fn search_field(
     };
     let output = egui::TextEdit::singleline(text)
         .id(id)
-        .hint_text(theme::hint_text(ui, hint, theme::regular(14.0), palette.dim))
+        .hint_text(theme::hint_text(
+            ui,
+            hint,
+            theme::regular(14.0),
+            palette.dim,
+        ))
         .font(theme::regular(14.0))
         .text_color(palette.text)
         .frame(egui::Frame::NONE)
@@ -2119,8 +2168,7 @@ pub fn accent_button(ui: &mut Ui, palette: &Palette, label: &str) -> egui::Respo
         } else {
             palette.accent
         };
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(16), fill);
+        ui.painter().rect_filled(rect, CornerRadius::same(16), fill);
         let pos = pos2(
             rect.center().x - galley.size().x / 2.0,
             rect.center().y - galley.size().y / 2.0,
@@ -2146,8 +2194,10 @@ pub fn dotted_chip(
         palette.secondary
     };
     let text = theme::button_label(ui, label, theme::medium(12.5), color);
-    let number = (count > 0)
-        .then(|| ui.painter().layout_no_wrap(count.to_string(), theme::regular(11.5), color));
+    let number = (count > 0).then(|| {
+        ui.painter()
+            .layout_no_wrap(count.to_string(), theme::regular(11.5), color)
+    });
     let gap = 5.0;
     let dot_width = if dot.is_some() { 8.0 + gap } else { 0.0 };
     let width =
@@ -2567,8 +2617,24 @@ mod tests {
         let long = "a very long notification sound file name ".repeat(12) + ".ogg";
         let items = ["Default", long.as_str()];
         let window = 500.0;
-        let (rect, expected) = shown_submenu(&items, window);
-        assert!(expected > window, "the label is wider than the window");
+        let ctx = egui::Context::default();
+        let mut label_width = 0.0;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1600.0, 800.0))),
+                ..Default::default()
+            },
+            |ui| {
+                label_width = ui
+                    .painter()
+                    .layout_no_wrap(long.clone(), theme::regular(13.5), Color32::WHITE)
+                    .size()
+                    .x;
+            },
+        );
+        output.textures_delta.clear();
+        assert!(label_width > window, "the label is wider than the window");
+        let (rect, _expected) = shown_submenu(&items, window);
         assert!(
             rect.left() >= 0.0 && rect.right() <= window,
             "a submenu at {rect:?} runs off a {window}-point window"

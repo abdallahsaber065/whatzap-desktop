@@ -588,6 +588,9 @@ msgid "Select messages"
 msgstr "Seleccionar mensajes"
 
 #: src/ui/conversation.rs:665
+msgid "More actions"
+msgstr "Más acciones"
+
 msgid "More"
 msgstr ""
 
@@ -697,6 +700,9 @@ msgid "Send location"
 msgstr "Enviar ubicación"
 
 #: src/ui/conversation.rs:2288 src/ui/polls.rs:16
+msgid "Create audio sticker"
+msgstr "Crear sticker de audio"
+
 msgid "Create poll"
 msgstr "Crear encuesta"
 

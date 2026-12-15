@@ -1825,6 +1825,9 @@ msgstr "تعذر استخدام هذه الصورة."
 msgid "Create"
 msgstr "إنشاء"
 
+msgid "Create audio sticker"
+msgstr "إنشاء ملصق صوتي"
+
 msgid "Create 512x512 static (PNG/JPG/WebP), animated (GIF/WebP), or video (MP4/WebM/MOV) stickers and add them straight to WhatsApp."
 msgstr "أنشئ ملصقات ثابتة (PNG/JPG/WebP) أو متحركة (GIF/WebP) أو فيديو (MP4/WebM/MOV) بدقة 512×512 وأضفها مباشرة إلى واتساب."
 

@@ -6,7 +6,9 @@
 //!   preview cards, color-coded type badges, and one-click built-in viewer,
 //!   download, Save As, and Jump-to-chat actions.
 
-use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2, pos2, vec2};
+use egui::{
+    Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2, pos2, vec2,
+};
 
 use crate::app::App;
 use crate::model::{Action, FilesFilter, FilesSort, SharedFileRow};
@@ -24,9 +26,14 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.sidebar_width)
         .size_range(260.0..=520.0)
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.sidebar()).inner_margin(Margin::ZERO));
+        .frame(
+            Frame::new()
+                .fill(palette.sidebar())
+                .inner_margin(Margin::ZERO),
+        );
 
     let response = panel.show(ui, |ui| {
+        let caption_room = super::caption_room(ui.ctx(), ui.max_rect(), f32::INFINITY);
         Frame::new()
             .inner_margin(Margin {
                 left: 14,
@@ -35,6 +42,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                 bottom: 10,
             })
             .show(ui, |ui| {
+                ui.add_space(caption_room.top);
                 // Header row.
                 ui.horizontal(|ui| {
                     theme::text(
@@ -95,15 +103,27 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                             let accent = match filter {
                                 FilesFilter::Pdf => FileCategory::Pdf.badge_color(),
                                 FilesFilter::Documents => FileCategory::Document.badge_color(),
-                                FilesFilter::Spreadsheets => FileCategory::Spreadsheet.badge_color(),
-                                FilesFilter::Presentations => FileCategory::Presentation.badge_color(),
+                                FilesFilter::Spreadsheets => {
+                                    FileCategory::Spreadsheet.badge_color()
+                                }
+                                FilesFilter::Presentations => {
+                                    FileCategory::Presentation.badge_color()
+                                }
                                 FilesFilter::Archives => FileCategory::Archive.badge_color(),
                                 FilesFilter::CodeText => FileCategory::CodeText.badge_color(),
                                 _ => palette.accent,
                             };
                             let label = crate::i18n::gettext(locale, filter.label());
-                            if category_row(ui, &palette, icon, accent, label.as_ref(), count, selected)
-                                .clicked()
+                            if category_row(
+                                ui,
+                                &palette,
+                                icon,
+                                accent,
+                                label.as_ref(),
+                                count,
+                                selected,
+                            )
+                            .clicked()
                             {
                                 app.files_filter = filter;
                             }
@@ -139,12 +159,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                                 .replace("{downloaded}", &downloaded_count.to_string())
                                 .replace("{total}", &app.all_files.len().to_string())
                                 .replace("{size}", &crate::util::bytes(downloaded_bytes));
-                                theme::text(
-                                    ui,
-                                    summary,
-                                    theme::regular(11.5),
-                                    palette.secondary,
-                                );
+                                theme::text(ui, summary, theme::regular(11.5), palette.secondary);
                             });
                     });
             });
@@ -286,8 +301,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     let avail = ui.available_width();
                     let cols = ((avail / 250.0).floor() as usize).clamp(1, 5);
                     let gap = 12.0;
-                    let card_w = ((avail - gap * (cols.saturating_sub(1) as f32)) / cols as f32)
-                        .max(190.0);
+                    let card_w =
+                        ((avail - gap * (cols.saturating_sub(1) as f32)) / cols as f32).max(190.0);
                     for chunk in items.chunks(cols) {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
@@ -353,10 +368,8 @@ fn draw_grid_card(
                         .corner_radius(CornerRadius::same(8))
                         .paint_at(ui, preview_rect);
                     // Subtle corner type pill over thumbnail.
-                    let pill = Rect::from_min_size(
-                        preview_rect.min + vec2(8.0, 8.0),
-                        vec2(38.0, 18.0),
-                    );
+                    let pill =
+                        Rect::from_min_size(preview_rect.min + vec2(8.0, 8.0), vec2(38.0, 18.0));
                     ui.painter()
                         .rect_filled(pill, CornerRadius::same(5), cat.badge_color());
                     ui.painter().text(
@@ -383,8 +396,7 @@ fn draw_grid_card(
                         preview_rect.center() + vec2(0.0, 22.0),
                         vec2(52.0, 22.0),
                     );
-                    ui.painter()
-                        .rect_filled(badge, CornerRadius::same(6), tint);
+                    ui.painter().rect_filled(badge, CornerRadius::same(6), tint);
                     ui.painter().text(
                         badge.center(),
                         egui::Align2::CENTER_CENTER,
@@ -397,8 +409,7 @@ fn draw_grid_card(
                 if !has_thumb && row.path.is_some() {
                     // Subtle downloaded indicator dot in top-right corner.
                     let dot_center = preview_rect.right_top() + vec2(-10.0, 10.0);
-                    ui.painter()
-                        .circle_filled(dot_center, 4.0, palette.accent);
+                    ui.painter().circle_filled(dot_center, 4.0, palette.accent);
                 }
 
                 if preview_resp
@@ -466,8 +477,13 @@ fn draw_grid_card(
                         } else {
                             crate::i18n::gettext(locale, "Download")
                         };
-                        if widgets::chip_button(ui, palette, open_label.as_ref(), row.path.is_some())
-                            .clicked()
+                        if widgets::chip_button(
+                            ui,
+                            palette,
+                            open_label.as_ref(),
+                            row.path.is_some(),
+                        )
+                        .clicked()
                         {
                             push_primary_file_action(row, actions);
                         }
@@ -564,7 +580,12 @@ fn draw_list_row(
                     }
                     meta.push(crate::util::bytes(row.size));
                     meta.push(crate::util::chat_stamp(locale, row.timestamp));
-                    theme::text(ui, meta.join(" · "), theme::regular(12.0), palette.secondary);
+                    theme::text(
+                        ui,
+                        meta.join(" · "),
+                        theme::regular(12.0),
+                        palette.secondary,
+                    );
                 });
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -662,13 +683,18 @@ fn category_row(
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(8), palette.surface_hover);
         }
-        let icon_box = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(20.0));
+        let icon_box =
+            Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(20.0));
         theme::paint_icon(
             ui,
             icon,
             icon_box,
             17.0,
-            if selected { icon_tint } else { palette.secondary },
+            if selected {
+                icon_tint
+            } else {
+                palette.secondary
+            },
         );
         theme::paint_text(
             ui,
@@ -688,7 +714,11 @@ fn category_row(
                 egui::Align2::RIGHT_CENTER,
                 count.to_string(),
                 theme::regular(12.0),
-                if selected { palette.accent } else { palette.dim },
+                if selected {
+                    palette.accent
+                } else {
+                    palette.dim
+                },
             );
         }
     }

@@ -33,9 +33,14 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.sidebar_width)
         .size_range(260.0..=520.0)
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.sidebar()).inner_margin(Margin::ZERO));
+        .frame(
+            Frame::new()
+                .fill(palette.sidebar())
+                .inner_margin(Margin::ZERO),
+        );
 
     let response = panel.show(ui, |ui| {
+        let caption_room = super::caption_room(ui.ctx(), ui.max_rect(), f32::INFINITY);
         Frame::new()
             .inner_margin(Margin {
                 left: 14,
@@ -44,6 +49,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                 bottom: 10,
             })
             .show(ui, |ui| {
+                ui.add_space(caption_room.top);
                 // Header row.
                 ui.horizontal(|ui| {
                     theme::text(
@@ -1086,9 +1092,13 @@ fn category_row(
             .rect_filled(rect, CornerRadius::same(theme::RADIUS), bg);
     }
 
-    let badge_rect = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(26.0, 26.0));
-    ui.painter()
-        .rect_filled(badge_rect, CornerRadius::same(7), accent.gamma_multiply(0.16));
+    let badge_rect =
+        Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(26.0, 26.0));
+    ui.painter().rect_filled(
+        badge_rect,
+        CornerRadius::same(7),
+        accent.gamma_multiply(0.16),
+    );
     theme::paint_icon(ui, icon, badge_rect, 15.0, accent);
 
     let count_text = count.to_string();
@@ -1127,11 +1137,8 @@ fn category_row(
         theme::regular(13.5)
     };
     let label_galley = if label.chars().any(crate::bidi::is_rtl) {
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            label.to_string(),
-            label_font,
-            palette.text,
-        );
+        let mut job =
+            egui::text::LayoutJob::simple_singleline(label.to_string(), label_font, palette.text);
         job.wrap.max_width = label_max;
         crate::bidi::layout_job(ui, job)
     } else {
@@ -1181,7 +1188,8 @@ fn compact_pill_button(
             egui::StrokeKind::Inside,
         );
     }
-    let icon_rect = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(14.0, 14.0));
+    let icon_rect =
+        Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(14.0, 14.0));
     theme::paint_icon(ui, icon, icon_rect, 14.0, fg);
     ui.painter().galley(
         pos2(rect.left() + 28.0, rect.center().y - galley.size().y / 2.0),

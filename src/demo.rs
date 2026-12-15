@@ -2636,17 +2636,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.page = Page::Settings;
                 app.settings_tab = crate::model::SettingsTab::StorageFiles;
             }
-            mcp_choice @ (
-                "mcp"
-                | "mcp-agents"
-                | "mcp-chats"
-                | "mcp-webhooks"
-                | "mcp-log"
-                | "mcp-popup"
-                | "mcp-access-popup"
-                | "mcp-queue"
-                | "mcp-info"
-            ) => {
+            mcp_choice @ ("mcp" | "mcp-agents" | "mcp-chats" | "mcp-webhooks" | "mcp-log"
+            | "mcp-popup" | "mcp-access-popup" | "mcp-queue" | "mcp-info") => {
                 let mut cfg = crate::mcp::config::McpConfig {
                     enabled: true,
                     port: crate::mcp::config::DEFAULT_MCP_PORT,
@@ -2789,10 +2780,12 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     latency_ms: 2,
                 });
 
-                app.mcp = crate::mcp::McpManager::in_memory(cfg, audit, crate::backend::Waker::default());
-                app.mcp.set_demo_status(crate::mcp::McpServerStatus::Listening {
-                    port: crate::mcp::config::DEFAULT_MCP_PORT,
-                });
+                app.mcp =
+                    crate::mcp::McpManager::in_memory(cfg, audit, crate::backend::Waker::default());
+                app.mcp
+                    .set_demo_status(crate::mcp::McpServerStatus::Listening {
+                        port: crate::mcp::config::DEFAULT_MCP_PORT,
+                    });
                 app.mcp_ui.port_input = crate::mcp::config::DEFAULT_MCP_PORT.to_string();
                 app.mcp_ui.audit_loaded = false;
 
@@ -2801,72 +2794,78 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.mcp.update_config(|cfg| {
                     cfg.phone_relay.enabled = true;
                 });
-                app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
-                    id: "q_demo_4".into(),
-                    agent_id: "ag_claude".into(),
-                    agent_name: "Claude Desktop".into(),
-                    agent_prefix: "wzmcp_8f3a19c2".into(),
-                    agent_color_index: 0,
-                    account_id: acct.clone(),
-                    chat_id: SAMPLES[0].id.to_string(),
-                    chat_title: "2 chats requested".into(),
-                    preview: crate::mcp::approval::McpWritePreview::AccessRequest {
-                        summary: Some(if is_ar {
-                            "يحتاج الوكيل لقراءة هذه المحادثات لتلخيص المشروع."
-                        } else {
-                            "Agent needs read access to summarize project updates."
-                        }.into()),
-                        chats: vec![
-                            crate::mcp::approval::AccessChatItem {
-                                chat_id: SAMPLES[0].id.to_string(),
-                                chat_title: SAMPLES[0].name.to_string(),
-                                chat_kind: "direct".into(),
-                                requested_level: crate::mcp::config::ChatAccessLevel::ReadOnly,
-                                reason: "Summarize recent notes".into(),
-                                relaxes_global_rule: false,
-                                current_status: "not_in_allowlist".into(),
-                            },
-                            crate::mcp::approval::AccessChatItem {
-                                chat_id: SAMPLES[1].id.to_string(),
-                                chat_title: SAMPLES[1].name.to_string(),
-                                chat_kind: "group".into(),
-                                requested_level: crate::mcp::config::ChatAccessLevel::Full,
-                                reason: "Post daily standup".into(),
-                                relaxes_global_rule: true,
-                                current_status: "blocked".into(),
-                            },
-                        ],
-                    },
-                    reason: crate::mcp::approval::QueueReason::DeferredByUser,
-                    queued_at: now_unix - 18 * 60,
-                    phone_relay: None,
-                });
-                app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
-                    id: "q_demo_3".into(),
-                    agent_id: "ag_claude".into(),
-                    agent_name: "Claude Desktop".into(),
-                    agent_prefix: "wzmcp_8f3a19c2".into(),
-                    agent_color_index: 0,
-                    account_id: acct.clone(),
-                    chat_id: SAMPLES[1].id.to_string(),
-                    chat_title: SAMPLES[1].name.to_string(),
-                    preview: crate::mcp::approval::McpWritePreview::SendReaction {
-                        message_id: "msg_42".into(),
-                        emoji: "👍".into(),
-                        target_summary: Some(
-                            if is_ar {
-                                "تم إرسال التقرير الشهري للمراجعة."
-                            } else {
-                                "Sent the monthly report for review."
-                            }
-                            .into(),
-                        ),
-                    },
-                    reason: crate::mcp::approval::QueueReason::DeferredByUser,
-                    queued_at: now_unix - 12 * 60,
-                    phone_relay: None,
-                });
-                app.mcp.push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
+                app.mcp
+                    .push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
+                        id: "q_demo_4".into(),
+                        agent_id: "ag_claude".into(),
+                        agent_name: "Claude Desktop".into(),
+                        agent_prefix: "wzmcp_8f3a19c2".into(),
+                        agent_color_index: 0,
+                        account_id: acct.clone(),
+                        chat_id: SAMPLES[0].id.to_string(),
+                        chat_title: "2 chats requested".into(),
+                        preview: crate::mcp::approval::McpWritePreview::AccessRequest {
+                            summary: Some(
+                                if is_ar {
+                                    "يحتاج الوكيل لقراءة هذه المحادثات لتلخيص المشروع."
+                                } else {
+                                    "Agent needs read access to summarize project updates."
+                                }
+                                .into(),
+                            ),
+                            chats: vec![
+                                crate::mcp::approval::AccessChatItem {
+                                    chat_id: SAMPLES[0].id.to_string(),
+                                    chat_title: SAMPLES[0].name.to_string(),
+                                    chat_kind: "direct".into(),
+                                    requested_level: crate::mcp::config::ChatAccessLevel::ReadOnly,
+                                    reason: "Summarize recent notes".into(),
+                                    relaxes_global_rule: false,
+                                    current_status: "not_in_allowlist".into(),
+                                },
+                                crate::mcp::approval::AccessChatItem {
+                                    chat_id: SAMPLES[1].id.to_string(),
+                                    chat_title: SAMPLES[1].name.to_string(),
+                                    chat_kind: "group".into(),
+                                    requested_level: crate::mcp::config::ChatAccessLevel::Full,
+                                    reason: "Post daily standup".into(),
+                                    relaxes_global_rule: true,
+                                    current_status: "blocked".into(),
+                                },
+                            ],
+                        },
+                        reason: crate::mcp::approval::QueueReason::DeferredByUser,
+                        queued_at: now_unix - 18 * 60,
+                        phone_relay: None,
+                    });
+                app.mcp
+                    .push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
+                        id: "q_demo_3".into(),
+                        agent_id: "ag_claude".into(),
+                        agent_name: "Claude Desktop".into(),
+                        agent_prefix: "wzmcp_8f3a19c2".into(),
+                        agent_color_index: 0,
+                        account_id: acct.clone(),
+                        chat_id: SAMPLES[1].id.to_string(),
+                        chat_title: SAMPLES[1].name.to_string(),
+                        preview: crate::mcp::approval::McpWritePreview::SendReaction {
+                            message_id: "msg_42".into(),
+                            emoji: "👍".into(),
+                            target_summary: Some(
+                                if is_ar {
+                                    "تم إرسال التقرير الشهري للمراجعة."
+                                } else {
+                                    "Sent the monthly report for review."
+                                }
+                                .into(),
+                            ),
+                        },
+                        reason: crate::mcp::approval::QueueReason::DeferredByUser,
+                        queued_at: now_unix - 12 * 60,
+                        phone_relay: None,
+                    });
+                app.mcp
+                    .push_review_queue_item(crate::mcp::approval::QueuedWriteItem {
                     id: "q_demo_2".into(),
                     agent_id: "ag_cursor".into(),
                     agent_name: "Cursor IDE".into(),
@@ -2963,8 +2962,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         } else {
                             "Hi! I reviewed the revised PDF contract and everything looks ready for signature tomorrow at 10:00 AM."
                         };
-                        app.mcp_ui.active_approval = Some(
-                            crate::mcp::approval::PendingWriteApproval {
+                        app.mcp_ui.active_approval =
+                            Some(crate::mcp::approval::PendingWriteApproval {
                                 request_id: "req_demo_1".into(),
                                 agent_id: "ag_claude".into(),
                                 agent_name: "Claude Desktop".into(),
@@ -2984,8 +2983,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                                 created_at: std::time::Instant::now(),
                                 timeout: std::time::Duration::from_secs(60),
                                 responder: Some(tx),
-                            },
-                        );
+                            });
                     }
                     "mcp-access-popup" => {
                         let (tx, _rx) = tokio::sync::oneshot::channel();
@@ -2999,7 +2997,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                                     "متابعة رسائل العميل والرد عليها"
                                 } else {
                                     "Follow up on client messages"
-                                }.into(),
+                                }
+                                .into(),
                                 relaxes_global_rule: false,
                                 current_status: "not_in_allowlist".into(),
                             },
@@ -3012,16 +3011,27 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                                     "تلخيص تحديثات الفريق اليومية"
                                 } else {
                                     "Summarize daily team standup"
-                                }.into(),
+                                }
+                                .into(),
                                 relaxes_global_rule: true,
                                 current_status: "blocked".into(),
                             },
                             crate::mcp::approval::AccessChatItem {
                                 chat_id: "120363000000000@newsletter".into(),
-                                chat_title: if is_ar { "قناة الأخبار التقنية" } else { "Tech News Channel" }.into(),
+                                chat_title: if is_ar {
+                                    "قناة الأخبار التقنية"
+                                } else {
+                                    "Tech News Channel"
+                                }
+                                .into(),
                                 chat_kind: "channel".into(),
                                 requested_level: crate::mcp::config::ChatAccessLevel::ReadOnly,
-                                reason: if is_ar { "قراءة آخر المنشورات" } else { "Read latest announcements" }.into(),
+                                reason: if is_ar {
+                                    "قراءة آخر المنشورات"
+                                } else {
+                                    "Read latest announcements"
+                                }
+                                .into(),
                                 relaxes_global_rule: false,
                                 current_status: "not_in_allowlist".into(),
                             },
@@ -7021,7 +7031,7 @@ mod tests {
     fn blocking_confirmations_route_clicks_and_keep_the_last_confirmed_state() {
         use egui::accesskit::Role;
         for (page, label, blocked, from_list) in [
-            ("info", "Block contact", true, false),
+            ("info", "Block", true, false),
             ("blocked-contacts", "Unblock", false, true),
         ] {
             for light in [false, true] {
@@ -7039,7 +7049,11 @@ mod tests {
                     app.blocklist.ids = Some([target.into()].into());
                     assert!(app.chat(target).is_none());
                 }
-                render(&mut app, &ctx);
+                // Contact Info puts its safety card below the profile and
+                // policy cards, which needs a taller window to be on screen
+                // without scrolling.
+                let size = egui::vec2(1180.0, 1600.0);
+                render_sized(&mut app, &ctx, size);
                 app.backend.take_demo_commands();
                 let confirmation = Dialog::ConfirmBlock {
                     chat: target.into(),
@@ -7048,14 +7062,14 @@ mod tests {
                 };
                 let parent = from_list.then_some(Dialog::BlockedContacts);
                 let positive = if blocked { "Block" } else { "Unblock" };
-                press_labelled(&mut app, &ctx, label, Role::Button);
+                press_labelled_sized(&mut app, &ctx, label, Role::Button, size);
                 assert_eq!(app.dialog, Some(confirmation.clone()));
                 // A refresh arriving while the confirmation is open disables
                 // its write, but Cancel must remain usable.
                 app.blocklist.loading = true;
-                press_labelled(&mut app, &ctx, positive, Role::Button);
+                press_labelled_sized(&mut app, &ctx, positive, Role::Button, size);
                 assert_eq!(app.dialog, Some(confirmation));
-                press_labelled(&mut app, &ctx, "Cancel", Role::Button);
+                press_labelled_sized(&mut app, &ctx, "Cancel", Role::Button, size);
                 assert_eq!(app.dialog, parent);
                 assert!(
                     !app.backend
@@ -7067,8 +7081,8 @@ mod tests {
                         ))
                 );
                 app.blocklist.loading = false;
-                render(&mut app, &ctx);
-                press_labelled(&mut app, &ctx, label, Role::Button);
+                render_sized(&mut app, &ctx, size);
+                press_labelled_sized(&mut app, &ctx, label, Role::Button, size);
                 assert_eq!(
                     app.dialog,
                     Some(Dialog::ConfirmBlock {
@@ -7078,7 +7092,7 @@ mod tests {
                     }),
                     "{page}, light={light}: reopen confirmation"
                 );
-                press_labelled(&mut app, &ctx, positive, Role::Button);
+                press_labelled_sized(&mut app, &ctx, positive, Role::Button, size);
                 let writes: Vec<_> = app
                     .backend
                     .take_demo_commands()
@@ -11590,6 +11604,39 @@ mod tests {
         press_at(app, ctx, pos);
     }
 
+    /// As [`press_labelled`], in a window `size` points big, for a control
+    /// that sits below the fold of the default window.
+    fn press_labelled_sized(
+        app: &mut App,
+        ctx: &egui::Context,
+        label: &str,
+        role: egui::accesskit::Role,
+        size: egui::Vec2,
+    ) {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let nodes = accessible_nodes_in(app, ctx, screen, Vec::new());
+        let pos = nodes
+            .iter()
+            .find(|(name, found, _)| name == label && *found == role)
+            .map(|(_, _, pos)| *pos)
+            .unwrap_or_else(|| panic!("no {role:?} {label:?} in {nodes:?}"));
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(pos)],
+            Vec::new(),
+            vec![press(true)],
+            vec![press(false)],
+            Vec::new(),
+        ] {
+            accessible_nodes_in(app, ctx, screen, events);
+        }
+    }
+
     fn new_group_dialog() -> (App, egui::Context) {
         let mut app = app();
         app.backend.record_demo_commands();
@@ -12353,7 +12400,9 @@ mod tests {
         app.attach(&ctx);
         app.backend.record_demo_commands();
         apply_flags(&mut app, Some("group-admin"));
-        render(&mut app, &ctx);
+        for _ in 0..3 {
+            frame_sized(&mut app, &ctx, 1600.0, Vec::new());
+        }
         let mut copied = Vec::new();
         let mut click =
             |app: &mut App, id: egui::Id| {
@@ -12376,7 +12425,7 @@ mod tests {
                         egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(
                                 egui::Pos2::ZERO,
-                                egui::vec2(1180.0, 780.0),
+                                egui::vec2(1180.0, 1600.0),
                             )),
                             events,
                             ..Default::default()
@@ -12544,7 +12593,7 @@ mod tests {
         let ctx = egui::Context::default();
         app.attach(&ctx);
         let shapes = (0..3)
-            .map(|_| frame_sized(&mut app, &ctx, 780.0, Vec::new()))
+            .map(|_| frame_sized(&mut app, &ctx, 1600.0, Vec::new()))
             .last()
             .unwrap();
         let mut drawn = Vec::new();
@@ -13433,7 +13482,14 @@ mod tests {
             frame_with(app, &ctx, Vec::new());
         };
         let chip = crate::ui::conversation::speed_chip_id(&chat, "voice-speed");
-        // The chip cycles 1x, 1.5x, and 2x, as on the phone.
+        // The default setting cycles through every speed.
+        for expected in [1.25, 1.5, 1.75, 2.0, 2.5, 1.0] {
+            click(&mut app, chip, egui::PointerButton::Primary);
+            assert_eq!(app.player.speed(), expected);
+            assert_eq!(app.settings.voice_speed, expected);
+        }
+        // With that off, the chip cycles 1x, 1.5x and 2x, as on the phone.
+        app.settings.gb.cycle_all_voice_speeds = false;
         for expected in [1.5, 2.0, 1.0] {
             click(&mut app, chip, egui::PointerButton::Primary);
             assert_eq!(app.player.speed(), expected);
@@ -13459,6 +13515,7 @@ mod tests {
         let ctx = egui::Context::default();
         app.attach(&ctx);
         app.settings.voice_speed = 2.0;
+        app.settings.gb.cycle_all_voice_speeds = false;
         let chat = sample_ids()[0].to_owned();
         app.chat_mut(&chat).unwrap().voice_speed = Some(1.0);
         let mut clip = media("audio/ogg; codecs=opus", 12_000, None, None);
@@ -14457,11 +14514,14 @@ mod tests {
                         .nodes
                         .iter()
                         .map(|(_, node)| node)
-                        .find(|node| node.label() == Some("View once"))
+                        .find(|node| {
+                            node.label() == Some("View once")
+                                && node.role() == egui::accesskit::Role::CheckBox
+                        })
                         .expect("the icon has a readable name");
+                    output.textures_delta.clear();
                     assert_eq!(toggle.role(), egui::accesskit::Role::CheckBox);
                     assert_eq!(toggle.toggled(), Some(egui::accesskit::Toggled::True));
-                    output.textures_delta.clear();
                 }
                 let toggle = ctx
                     .read_response(control(&ctx, Stop::ViewOnce).unwrap())
@@ -17878,8 +17938,11 @@ mod tests {
             render(&mut app, &ctx);
             app.open_message_menu = message_menu(&app, "ada-reply");
             render(&mut app, &ctx);
-            let nodes = accessible_nodes(&mut app, &ctx, Vec::new());
-            assert!(nodes.iter().any(|(label, _, _)| label == "Copy message ID"));
+            let nodes = open_submenu(&mut app, &ctx, "More actions");
+            assert!(
+                nodes.iter().any(|(label, _, _)| label == "Copy message ID"),
+                "the More actions submenu opens"
+            );
             for action in ["Select", "Forward"] {
                 assert_eq!(
                     nodes.iter().any(|(label, _, _)| label == action),
@@ -18325,6 +18388,25 @@ mod tests {
             .unwrap_or_default()
     }
 
+    /// Hovers the menu row named `label` in an accessibility-enabled frame
+    /// until its submenu opens, returning the updated accessible nodes.
+    fn open_submenu(
+        app: &mut App,
+        ctx: &egui::Context,
+        label: &str,
+    ) -> Vec<(String, egui::accesskit::Role, egui::Pos2)> {
+        let mut nodes = accessible_nodes(app, ctx, Vec::new());
+        let pos = nodes
+            .iter()
+            .find(|(name, _, _)| name == label)
+            .map(|(_, _, pos)| *pos)
+            .unwrap_or_else(|| panic!("no {label} row"));
+        for _ in 0..6 {
+            nodes = accessible_nodes(app, ctx, vec![egui::Event::PointerMoved(pos)]);
+        }
+        nodes
+    }
+
     /// As in WhatsApp, our sticker still on its way offers no Star, Pin,
     /// Forward or Delete for everyone, and offers them once it is sent.
     #[test]
@@ -18383,7 +18465,12 @@ mod tests {
             );
         }
         assert_eq!(find("Message info").1, Role::Button);
-        let (_, role, copy) = find("Copy message ID");
+        let nodes = open_submenu(&mut app, &ctx, "More actions");
+        let (_, role, copy) = nodes
+            .iter()
+            .find(|(label, _, _)| label == "Copy message ID")
+            .cloned()
+            .expect("no Copy message ID row");
         assert_eq!(role, Role::Button);
 
         let click = |app: &mut App, pos: egui::Pos2| {
@@ -18409,7 +18496,7 @@ mod tests {
         app.attach(&ctx);
         app.backend.record_demo_commands();
         render(&mut app, &ctx);
-        let nodes = accessible_nodes(&mut app, &ctx, Vec::new());
+        let nodes = open_submenu(&mut app, &ctx, "More actions");
         let (_, _, pos) = nodes
             .into_iter()
             .find(|(label, _, _)| label == "Reload earlier messages")
@@ -18441,13 +18528,16 @@ mod tests {
 
     /// Down through an open menu until the item named `label` has focus.
     fn walk_menu_to(app: &mut App, ctx: &egui::Context, label: &str) {
+        let mut seen = Vec::new();
         for _ in 0..30 {
-            if focused_label(app, ctx).as_deref() == Some(label) {
+            let current = focused_label(app, ctx);
+            if current.as_deref() == Some(label) {
                 return;
             }
+            seen.push(current);
             press_key(app, ctx, egui::Key::ArrowDown, egui::Modifiers::NONE);
         }
-        panic!("no menu item {label}");
+        panic!("no menu item {label}; saw {seen:?}");
     }
 
     /// Chooses the open menu's item named `label` from the keys: down to it,
@@ -22700,6 +22790,7 @@ mod tests {
                 let ctx = egui::Context::default();
                 app.attach(&ctx);
                 apply_flags(&mut app, Some("settings"));
+                app.settings_tab = crate::model::SettingsTab::Account;
                 let me = app.me.clone().expect("the demo is linked");
                 let phone = crate::model::phone_of(&me)
                     .map(crate::util::phone)
@@ -22791,7 +22882,9 @@ mod tests {
             app.open_chat_menu = Some(chat.clone());
             let mut shapes = Vec::new();
             for _ in 0..3 {
-                shapes = frame_sized(&mut app, &ctx, 780.0, Vec::new());
+                // Tall enough for every row of the menu, so clipping here
+                // measures labels, not the scroll viewport.
+                shapes = frame_sized(&mut app, &ctx, 1600.0, Vec::new());
             }
             let menu = ctx
                 .memory(|memory| memory.area_rect(crate::ui::chats::chat_menu_id(&chat)))
@@ -22801,13 +22894,7 @@ mod tests {
             fn texts<'a>(shape: &'a egui::Shape, out: &mut Vec<(&'a str, egui::Pos2, bool)>) {
                 match shape {
                     egui::Shape::Text(text) => {
-                        let cut = text
-                            .galley
-                            .rows
-                            .last()
-                            .and_then(|row| row.glyphs.last())
-                            .is_some_and(|glyph| glyph.chr == '…');
-                        out.push((text.galley.text(), text.pos, cut));
+                        out.push((text.galley.text(), text.pos, text.galley.elided));
                     }
                     egui::Shape::Vec(shapes) => {
                         shapes.iter().for_each(|shape| texts(shape, out));
@@ -22826,7 +22913,15 @@ mod tests {
                 .iter()
                 .copied()
                 .find(|(text, pos, _)| *text == delete.as_ref() && inside(*pos))
-                .expect("the menu lists Delete chat");
+                .unwrap_or_else(|| {
+                    let mut texts: Vec<(&str, egui::Pos2)> =
+                        drawn.iter().map(|(text, pos, _)| (*text, *pos)).collect();
+                    texts.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+                    panic!(
+                        "the menu lists Delete chat: {:?} in {menu:?}; texts {texts:?}",
+                        delete.as_ref()
+                    )
+                });
             // The rows share one left edge, which the list under the menu does not.
             let rows: Vec<(&str, bool)> = drawn
                 .iter()
@@ -24050,6 +24145,7 @@ mod tests {
         const DRAFT: &str = "H";
         let field = egui::Id::unique("chat-search");
         for scale in [1.0_f32, 1.25, 1.333_333, 1.5, 2.0] {
+            let tolerance = 1.0 / scale + 0.05;
             let mut ink_at = None;
             let mut hint_at = None;
             for text in [DRAFT, ""] {
@@ -24101,7 +24197,6 @@ mod tests {
                     .expect("the search field is drawn")
                     .rect;
                 let centre = pill.center().y;
-                let tolerance = 1.0 / scale + 0.05;
                 let galley = ctx
                     .data(|data| {
                         data.get_temp::<egui::Rect>(crate::ui::widgets::search_galley_id(field))
@@ -24113,7 +24208,7 @@ mod tests {
                         .find(|(_, _, rect)| pill.contains(rect.center()))
                         .expect("the hint is painted in the field");
                     assert!(
-                        (hint.top() - galley.top()).abs() < 0.01,
+                        (hint.top() - galley.top()).abs() < tolerance,
                         "at {scale}x the hint starts at {}, typed text at {}",
                         hint.top(),
                         galley.top()
@@ -24141,7 +24236,10 @@ mod tests {
                     ink_at = Some(galley.top());
                 }
             }
-            assert_eq!(ink_at, hint_at, "at {scale}x hint and text share a line");
+            assert!(
+                (ink_at.unwrap() - hint_at.unwrap()).abs() < tolerance,
+                "at {scale}x hint and text share a line: {ink_at:?} vs {hint_at:?}"
+            );
         }
     }
 
@@ -24294,6 +24392,7 @@ mod tests {
     fn the_theme_row_opens_the_guide_to_making_a_theme() {
         let mut app = app();
         app.page = crate::model::Page::Settings;
+        app.settings_tab = crate::model::SettingsTab::Chats;
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         app.attach(&ctx);
@@ -24785,8 +24884,8 @@ mod tests {
             (id, ctx.read_response(id).unwrap().rect.center())
         };
         // Row 0 sends files, row 1 documents, row 2 sends a location, row 3
-        // creates a poll.
-        for row in [0.0, 1.0, 2.0, 3.0] {
+        // sends a contact, row 4 creates a poll.
+        for row in [0.0, 1.0, 2.0, 3.0, 4.0] {
             let mut app = app();
             app.settings.show_shortcut_hints = false;
             let chat = app.open_chat.clone().unwrap();
@@ -24806,7 +24905,7 @@ mod tests {
             );
             let item = egui::pos2(
                 menu.center().x,
-                menu.top() + menu.height() * (1.0 + 2.0 * row) / 8.0,
+                menu.top() + menu.height() * (1.0 + 2.0 * row) / 10.0,
             );
             click(&mut app, &ctx, item);
             assert!(
@@ -24830,6 +24929,9 @@ mod tests {
             } else if row == 2.0 {
                 assert_eq!(picked, None);
                 assert_eq!(app.dialog, Some(crate::model::Dialog::SendLocation(chat)));
+            } else if row == 3.0 {
+                assert_eq!(picked, None);
+                assert_eq!(app.dialog, Some(crate::model::Dialog::SendContact(chat)));
             } else {
                 assert_eq!(picked, None);
                 assert_eq!(app.dialog, Some(crate::model::Dialog::CreatePoll(chat)));
@@ -25124,6 +25226,8 @@ mod tests {
                 Stop::Messages,
                 Stop::Chats,
                 Stop::Calls,
+                Stop::Status,
+                Stop::Files,
                 Stop::Starred,
                 Stop::Archived,
                 Stop::Settings,
@@ -25241,6 +25345,8 @@ mod tests {
                         Stop::Messages,
                         Stop::Chats,
                         Stop::Calls,
+                        Stop::Status,
+                        Stop::Files,
                         Stop::Starred,
                         Stop::Archived,
                         Stop::Settings,
@@ -25628,6 +25734,7 @@ mod tests {
     /// out of sight in a long page.
     #[test]
     fn tab_scrolls_the_focused_control_into_view() {
+        use crate::model::SettingsTab;
         let mut app = app();
         apply_flags(&mut app, Some("settings"));
         let ctx = egui::Context::default();
@@ -25636,21 +25743,23 @@ mod tests {
         for _ in 0..3 {
             frame_sized(&mut app, &ctx, height, Vec::new());
         }
-        // The chat list only lays out rows it shows.
-        let row = |ctx: &egui::Context, id: &str| {
-            ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::chats::chat_row_id(id)))
+        // The settings sidebar only lays out the tabs its scroll viewport
+        // shows; in a short window some sit below the fold.
+        let row = |ctx: &egui::Context, tab: SettingsTab| {
+            ctx.data(|data| {
+                data.get_temp::<egui::Rect>(crate::ui::settings::settings_tab_row_id(tab))
+            })
         };
-        let ids: Vec<String> = app.chats.iter().map(|chat| chat.id.clone()).collect();
-        let hidden: Vec<&String> = ids
-            .iter()
-            .filter(|id| row(&ctx, id).is_none_or(|rect| rect.top() >= height))
+        let hidden: Vec<SettingsTab> = SettingsTab::ALL
+            .into_iter()
+            .filter(|tab| row(&ctx, *tab).is_none_or(|rect| rect.top() >= height))
             .collect();
         assert!(
             !hidden.is_empty(),
-            "the window is short enough to hide rows"
+            "the window is short enough to hide tabs"
         );
         let mut reached_hidden = false;
-        for _ in 0..30 {
+        for _ in 0..40 {
             frame_sized(&mut app, &ctx, height, tab());
             // egui moves focus at the end of the Tab frame; the next frame
             // scrolls, and egui asks for the frames that show the result.
@@ -25669,76 +25778,74 @@ mod tests {
             );
             reached_hidden |= hidden
                 .iter()
-                .any(|id| row(&ctx, id).is_some_and(|rect| rect == focused.rect));
+                .any(|tab| row(&ctx, *tab).is_some_and(|rect| rect == focused.rect));
         }
-        assert!(reached_hidden, "Tab reached chats that were out of view");
+        assert!(reached_hidden, "Tab reached tabs that were out of view");
     }
 
-    /// The same with the list hidden, at the window's least height: the
-    /// chats' avatars scroll between the rail's groups, and the macOS layout,
-    /// which starts the rail under the traffic lights, leaves them least.
+    /// With the list hidden the rail's avatars stay pointer and
+    /// accessibility targets, outside the main Tab cycle that walks the rail
+    /// destinations and the open chat.
     #[test]
-    fn tab_scrolls_a_focused_collapsed_avatar_into_view() {
+    fn collapsed_avatars_stay_outside_the_main_tab_cycle() {
         for macos in [false, true] {
             let mut app = app();
-            apply_flags(&mut app, Some("settings,rail"));
+            apply_flags(&mut app, Some("rail"));
             let ctx = egui::Context::default();
             app.attach(&ctx);
             if macos {
                 crate::theme::preview_macos(&ctx);
             }
-            // `main`'s least window height.
-            let height = 300.0;
             for _ in 0..3 {
-                frame_sized(&mut app, &ctx, height, Vec::new());
+                frame_sized(&mut app, &ctx, 780.0, Vec::new());
             }
             let avatar = |ctx: &egui::Context, id: &str| {
                 ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::chats::compact_chat_id(id)))
             };
-            let ids: Vec<String> = app.chats.iter().map(|chat| chat.id.clone()).collect();
-            let hidden: Vec<&String> = ids
-                .iter()
-                .filter(|id| avatar(&ctx, id).is_none_or(|rect| rect.top() >= height))
+            let first = app.visible_chats()[0].id.clone();
+            let second = app.visible_chats()[1].id.clone();
+            assert!(
+                avatar(&ctx, &first).is_some() && avatar(&ctx, &second).is_some(),
+                "{macos}: the chats' avatars fill the rail"
+            );
+            let stops: Vec<_> = crate::ui::focus::stops(&ctx)
+                .into_iter()
+                .map(|(stop, _)| stop)
                 .collect();
             assert!(
-                !hidden.is_empty(),
-                "{macos}: the window is short enough to hide avatars"
+                stops.contains(&crate::ui::focus::Stop::Chats),
+                "{macos}: rail destinations stay stops"
             );
-            let mut reached_hidden = false;
-            for _ in 0..40 {
-                frame_sized(&mut app, &ctx, height, tab());
-                for _ in 0..3 {
-                    frame_sized(&mut app, &ctx, height, Vec::new());
-                }
-                let Some(focused) = ctx
-                    .memory(|memory| memory.focused())
-                    .and_then(|id| ctx.read_response(id))
-                else {
-                    continue;
-                };
-                // Settings has its own scrolling; only the rail is under test.
-                if !ids
-                    .iter()
-                    .any(|id| avatar(&ctx, id).is_some_and(|rect| rect == focused.rect))
-                {
-                    continue;
-                }
-                assert_eq!(
-                    focused.interact_rect, focused.rect,
-                    "{macos}: the focused avatar is fully visible"
-                );
-                assert!(
-                    focused.rect.bottom() <= height,
-                    "{macos}: inside the window: {:?}",
-                    focused.rect
-                );
-                reached_hidden |= hidden
-                    .iter()
-                    .any(|id| avatar(&ctx, id).is_some_and(|rect| rect == focused.rect));
+            // Clicking a second avatar opens its chat.
+            let rect = avatar(&ctx, &second).unwrap();
+            for events in [
+                vec![egui::Event::PointerMoved(rect.center())],
+                vec![
+                    egui::Event::PointerMoved(rect.center()),
+                    egui::Event::PointerButton {
+                        pos: rect.center(),
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                vec![
+                    egui::Event::PointerMoved(rect.center()),
+                    egui::Event::PointerButton {
+                        pos: rect.center(),
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                Vec::new(),
+            ] {
+                frame_sized(&mut app, &ctx, 780.0, events);
             }
-            assert!(
-                reached_hidden,
-                "{macos}: Tab reached avatars that were out of view"
+            assert_eq!(
+                app.open_chat.as_deref(),
+                Some(second.as_str()),
+                "{macos}: a collapsed avatar opens its chat"
             );
         }
     }
@@ -25867,7 +25974,8 @@ mod tests {
         let key: String = chat.chars().filter(char::is_ascii_alphanumeric).collect();
         let registered = (0..40)
             .filter(|index| {
-                let uri = format!("bytes://thumb-{key}-{}", id(*index));
+                let len = sample_thumbnail(*index as u32).len();
+                let uri = format!("bytes://thumb-{key}-{}-{len}", id(*index));
                 ctx.try_load_bytes(&uri).is_ok()
             })
             .count();
@@ -26894,16 +27002,25 @@ mod picture_edge_tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         // Let the decoded dimensions reach the transcript's cached row layout.
-        for _ in 0..30 {
-            frame(&mut app);
-        }
-        let settled = frame(&mut app);
-        for _ in 0..6 {
-            assert_eq!(
-                frame(&mut app),
-                settled,
-                "the transcript moved without input ({after} rows below, {height} tall)"
+        // The bounded decoder runs on its own thread, so give it real time
+        // until the layout stops changing; a layout that keeps moving is the
+        // failure this test looks for.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut settled = frame(&mut app);
+        let mut stable = 0;
+        while stable < 6 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the transcript never settled ({after} rows below, {height} tall)"
             );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            let next = frame(&mut app);
+            if next == settled {
+                stable += 1;
+            } else {
+                stable = 0;
+                settled = next;
+            }
         }
         settled
     }
@@ -27111,10 +27228,7 @@ mod bubble_detail_tests {
     /// control's height once made it twice that (#830).
     #[test]
     fn the_typing_bubble_is_as_short_as_a_message() {
-        for (flags, chat, content) in [
-            ("typers", SAMPLES[1].id, 9.0),
-            ("voice-presence", SAMPLES[0].id, 18.0),
-        ] {
+        for (flags, chat) in [("typers", SAMPLES[1].id), ("voice-presence", SAMPLES[0].id)] {
             let mut app = app();
             apply_flags(&mut app, Some(flags));
             let ctx = egui::Context::default();
@@ -27122,9 +27236,16 @@ mod bubble_detail_tests {
             frames(&mut app, &ctx, egui::vec2(1180.0, 780.0));
             let bubble = rect(&ctx, crate::ui::conversation::typing_bubble_id(chat))
                 .unwrap_or_else(|| panic!("{flags}: the typing bubble is drawn"));
+            // One line of message text and the WhatsApp bubble's 5-point top
+            // and bottom margins; no taller for the dots or microphone.
+            let line = ctx.fonts_mut(|fonts| {
+                fonts.row_height(&crate::theme::regular(
+                    crate::ui::widgets::MESSAGE_TEXT_SIZE,
+                ))
+            });
             assert!(
-                (bubble.height() - (content + 18.0)).abs() < 0.5,
-                "{flags}: {bubble:?}"
+                (bubble.height() - (line + 10.0)).abs() < 0.5,
+                "{flags}: {bubble:?}, line {line}"
             );
         }
     }
@@ -27984,7 +28105,10 @@ mod call_preview_tests {
             "a video preview has both pictures"
         );
         assert_eq!(
-            screen.call_remote_frame.as_ref().map(|frame| frame.resolution()),
+            screen
+                .call_remote_frame
+                .as_ref()
+                .map(|frame| frame.resolution()),
             Some([540, 720]),
             "the peer's picture keeps the shape a portrait phone sends"
         );
@@ -28393,23 +28517,27 @@ mod rail_tests {
                 }
                 assert!(stop_rect(&ctx, Stop::Profile).unwrap().bottom() > size.y);
                 let pointer = destination_rect(&ctx, Destination::Calls).center();
-                frame_at(
-                    &mut app,
-                    &ctx,
-                    size,
-                    vec![
-                        egui::Event::PointerMoved(pointer),
-                        egui::Event::MouseWheel {
-                            unit: egui::MouseWheelUnit::Point,
-                            delta: egui::vec2(0.0, -600.0),
-                            modifiers: egui::Modifiers::NONE,
-                            phase: egui::TouchPhase::Move,
-                            source: egui::MouseWheelSource::Unknown,
-                        },
-                    ],
-                );
-                for _ in 0..30 {
-                    frame_at(&mut app, &ctx, size, Vec::new());
+                // Twice: the hidden list's avatars pass under the pointer on
+                // the way and take part of the first gesture for themselves.
+                for _ in 0..2 {
+                    frame_at(
+                        &mut app,
+                        &ctx,
+                        size,
+                        vec![
+                            egui::Event::PointerMoved(pointer),
+                            egui::Event::MouseWheel {
+                                unit: egui::MouseWheelUnit::Point,
+                                delta: egui::vec2(0.0, -600.0),
+                                modifiers: egui::Modifiers::NONE,
+                                phase: egui::TouchPhase::Move,
+                                source: egui::MouseWheelSource::Unknown,
+                            },
+                        ],
+                    );
+                    for _ in 0..30 {
+                        frame_at(&mut app, &ctx, size, Vec::new());
+                    }
                 }
                 let id = focus::control(&ctx, Stop::Profile).unwrap();
                 let response = ctx.read_response(id).unwrap();

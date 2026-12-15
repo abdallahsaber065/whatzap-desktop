@@ -201,6 +201,7 @@ fn header(
                 theme::text(ui, title, theme::semibold(16.0), palette.text);
                 if !super::narrow(ui.ctx()) {
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(room.right + super::conversation::caption_gap(room.right));
                         let (mode_icon, mode_tip) = if app.settings.info_full_view {
                             (
                                 Icon::PanelLeft,
@@ -505,46 +506,47 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
             let mut submit = false;
             ui.horizontal(|ui| {
                 ui.add_space((ui.available_width() - 288.0).max(0.0) / 2.0);
-                let name_field = |ui: &mut egui::Ui, buffer: &mut String, salt: &str, hint: &str| {
-                    let format = egui::TextFormat::simple(theme::semibold(15.0), palette.text);
-                    let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
-                        crate::bidi::layout_field(ui, text.as_str(), &format)
+                let name_field =
+                    |ui: &mut egui::Ui, buffer: &mut String, salt: &str, hint: &str| {
+                        let format = egui::TextFormat::simple(theme::semibold(15.0), palette.text);
+                        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
+                            crate::bidi::layout_field(ui, text.as_str(), &format)
+                        };
+                        let align = if crate::bidi::base_rtl(buffer) {
+                            Align::RIGHT
+                        } else {
+                            Align::LEFT
+                        };
+                        let field = Frame::new()
+                            .fill(palette.surface)
+                            .corner_radius(CornerRadius::same(theme::RADIUS))
+                            .inner_margin(Margin::symmetric(10, 5))
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(buffer)
+                                        .id(egui::Id::unique(salt))
+                                        .hint_text(theme::hint_text(
+                                            ui,
+                                            hint,
+                                            theme::semibold(15.0),
+                                            palette.dim,
+                                        ))
+                                        .font(theme::semibold(15.0))
+                                        .text_color(palette.text)
+                                        .frame(Frame::NONE)
+                                        .desired_width(108.0)
+                                        .align(egui::Align2([align, egui::Align::TOP]))
+                                        .layouter(&mut layouter),
+                                )
+                            });
+                        theme::focus_outline(
+                            ui,
+                            field.inner.id,
+                            field.response.rect,
+                            f32::from(theme::RADIUS),
+                        );
+                        field.inner
                     };
-                    let align = if crate::bidi::base_rtl(buffer) {
-                        Align::RIGHT
-                    } else {
-                        Align::LEFT
-                    };
-                    let field = Frame::new()
-                        .fill(palette.surface)
-                        .corner_radius(CornerRadius::same(theme::RADIUS))
-                        .inner_margin(Margin::symmetric(10, 5))
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(buffer)
-                                    .id(egui::Id::unique(salt))
-                                    .hint_text(theme::hint_text(
-                                        ui,
-                                        hint,
-                                        theme::semibold(15.0),
-                                        palette.dim,
-                                    ))
-                                    .font(theme::semibold(15.0))
-                                    .text_color(palette.text)
-                                    .frame(Frame::NONE)
-                                    .desired_width(108.0)
-                                    .align(egui::Align2([align, egui::Align::TOP]))
-                                    .layouter(&mut layouter),
-                            )
-                        });
-                    theme::focus_outline(
-                        ui,
-                        field.inner.id,
-                        field.response.rect,
-                        f32::from(theme::RADIUS),
-                    );
-                    field.inner
-                };
                 let first_field = name_field(
                     ui,
                     first,
@@ -631,9 +633,10 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
         if let Some(phone) = &shown.phone {
             let formatted = crate::util::phone(phone);
             let copy_tip = crate::i18n::gettext(app.locale, "Copy number");
-            let text_w = theme::button_label(ui, &formatted, theme::regular(13.5), palette.secondary)
-                .size()
-                .x;
+            let text_w =
+                theme::button_label(ui, &formatted, theme::regular(13.5), palette.secondary)
+                    .size()
+                    .x;
             let btn_w = 14.0 + theme::ICON_BUTTON_PAD;
             let spacing = 4.0;
             let available = ui.available_width();
@@ -846,189 +849,6 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
                 );
             }
         }
-        // Always-available MCP & Webhook Policy card, bidirectionally synced
-        // with Settings -> MCP & Webhooks -> Chat Access.
-        if shown.has_chat {
-            let mcp_cfg = app.mcp.config_snapshot();
-            let account_id = app.account().id.clone();
-            let is_locked = app
-                .chats
-                .iter()
-                .find(|c| c.id == id)
-                .is_some_and(|c| c.locked);
-            let current = mcp_cfg.global_chat_level(&account_id, id);
-            let account_agents: Vec<_> = mcp_cfg
-                .agents
-                .iter()
-                .filter(|a| a.account_id == account_id)
-                .cloned()
-                .collect();
-
-            ui.add_space(8.0);
-            Frame::new()
-                .fill(palette.surface)
-                .stroke(Stroke::new(1.0, palette.outline))
-                .corner_radius(CornerRadius::same(theme::RADIUS + 2))
-                .inner_margin(Margin::symmetric(12, 10))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                        ui.horizontal(|ui| {
-                            theme::icon(ui, Icon::Shield, 15.0, palette.accent);
-                            theme::text(
-                                ui,
-                                crate::i18n::gettext(app.locale, "MCP & Webhook Policy"),
-                                theme::semibold(12.5),
-                                palette.text,
-                            );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if !mcp_cfg.enabled && mcp_cfg.webhooks.is_empty() {
-                                        super::mcp_approval::pill_badge(
-                                            ui,
-                                            crate::i18n::gettext(app.locale, "Server off").as_ref(),
-                                            palette.panel,
-                                            palette.dim,
-                                        );
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(6.0);
-                        theme::text(
-                            ui,
-                            crate::i18n::gettext(app.locale, "All agents & webhooks"),
-                            theme::regular(11.0),
-                            palette.secondary,
-                        );
-                        ui.add_space(4.0);
-                        if let Some(level) = super::mcp::access_level_pills(
-                            ui,
-                            &palette,
-                            app.locale,
-                            current,
-                            is_locked,
-                        ) {
-                            app.actions.push(Action::McpSetGlobalChatRule {
-                                account_id: account_id.clone(),
-                                chat_id: id.to_owned(),
-                                level,
-                            });
-                        }
-
-                        if !account_agents.is_empty() && !is_locked {
-                            ui.add_space(10.0);
-                            let (sep, _) = ui.allocate_exact_size(
-                                vec2(ui.available_width(), 1.0),
-                                Sense::hover(),
-                            );
-                            ui.painter().rect_filled(sep, 0.0, palette.outline);
-                            ui.add_space(8.0);
-                            theme::text(
-                                ui,
-                                crate::i18n::gettext(app.locale, "Per-agent overrides"),
-                                theme::regular(11.0),
-                                palette.secondary,
-                            );
-                            ui.add_space(6.0);
-                            for (idx, agent) in account_agents.iter().enumerate() {
-                                let agent_level = agent
-                                    .chat_overrides
-                                    .get(id)
-                                    .copied()
-                                    .unwrap_or(crate::mcp::config::ChatAccessLevel::Full);
-                                let auto_approved = agent.auto_approved_chats.contains(id);
-                                ui.horizontal(|ui| {
-                                    theme::text(
-                                        ui,
-                                        &agent.name,
-                                        theme::semibold(12.0),
-                                        palette.text,
-                                    );
-                                    if auto_approved {
-                                        super::mcp_approval::pill_badge(
-                                            ui,
-                                            crate::i18n::gettext(app.locale, "Auto-send").as_ref(),
-                                            palette.accent.gamma_multiply(0.16),
-                                            palette.accent,
-                                        );
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                let link = ui
-                                                    .add(
-                                                        egui::Button::new(
-                                                            egui::RichText::new(
-                                                                crate::i18n::gettext(
-                                                                    app.locale,
-                                                                    "Revoke",
-                                                                )
-                                                                .as_ref(),
-                                                            )
-                                                            .font(theme::medium(11.0))
-                                                            .color(palette.danger),
-                                                        )
-                                                        .frame(false),
-                                                    )
-                                                    .on_hover_cursor(
-                                                        egui::CursorIcon::PointingHand,
-                                                    );
-                                                if link.clicked() {
-                                                    app.actions.push(
-                                                        Action::McpClearAgentChatAutoApprove {
-                                                            agent_id: agent.id.clone(),
-                                                            chat_id: id.to_owned(),
-                                                        },
-                                                    );
-                                                }
-                                            },
-                                        );
-                                    }
-                                });
-                                ui.add_space(3.0);
-                                if let Some(level) = super::mcp::access_level_pills(
-                                    ui,
-                                    &palette,
-                                    app.locale,
-                                    agent_level,
-                                    false,
-                                ) {
-                                    app.actions.push(Action::McpSetAgentChatRule {
-                                        agent_id: agent.id.clone(),
-                                        chat_id: id.to_owned(),
-                                        level,
-                                    });
-                                }
-                                if idx + 1 < account_agents.len() {
-                                    ui.add_space(8.0);
-                                }
-                            }
-                        }
-
-                        ui.add_space(8.0);
-                        let link = ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new(
-                                        crate::i18n::gettext(
-                                            app.locale,
-                                            "Manage all chats in Settings →",
-                                        )
-                                        .as_ref(),
-                                    )
-                                    .font(theme::medium(11.5))
-                                    .color(palette.accent),
-                                )
-                                .frame(false),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if link.clicked() {
-                            app.actions.push(Action::McpOpenChatAccessSettings);
-                        }
-                    });
-                });
-        }
     });
     if let Some((first, last)) = saved {
         editing = None;
@@ -1101,6 +921,172 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
                 }
             });
     }
+    // Always-available MCP & Webhook Policy card, bidirectionally synced
+    // with Settings -> MCP & Webhooks -> Chat Access.
+    if shown.has_chat {
+        let mcp_cfg = app.mcp.config_snapshot();
+        let account_id = app.account().id.clone();
+        let is_locked = app
+            .chats
+            .iter()
+            .find(|c| c.id == id)
+            .is_some_and(|c| c.locked);
+        let current = mcp_cfg.global_chat_level(&account_id, id);
+        let account_agents: Vec<_> = mcp_cfg
+            .agents
+            .iter()
+            .filter(|a| a.account_id == account_id)
+            .cloned()
+            .collect();
+
+        ui.add_space(8.0);
+        Frame::new()
+            .fill(palette.surface)
+            .stroke(Stroke::new(1.0, palette.outline))
+            .corner_radius(CornerRadius::same(theme::RADIUS + 2))
+            .inner_margin(Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.horizontal(|ui| {
+                        theme::icon(ui, Icon::Shield, 15.0, palette.accent);
+                        theme::text(
+                            ui,
+                            crate::i18n::gettext(app.locale, "MCP & Webhook Policy"),
+                            theme::semibold(12.5),
+                            palette.text,
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if !mcp_cfg.enabled && mcp_cfg.webhooks.is_empty() {
+                                super::mcp_approval::pill_badge(
+                                    ui,
+                                    crate::i18n::gettext(app.locale, "Server off").as_ref(),
+                                    palette.panel,
+                                    palette.dim,
+                                );
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    theme::text(
+                        ui,
+                        crate::i18n::gettext(app.locale, "All agents & webhooks"),
+                        theme::regular(11.0),
+                        palette.secondary,
+                    );
+                    ui.add_space(4.0);
+                    if let Some(level) =
+                        super::mcp::access_level_pills(ui, &palette, app.locale, current, is_locked)
+                    {
+                        app.actions.push(Action::McpSetGlobalChatRule {
+                            account_id: account_id.clone(),
+                            chat_id: id.to_owned(),
+                            level,
+                        });
+                    }
+
+                    if !account_agents.is_empty() && !is_locked {
+                        ui.add_space(10.0);
+                        let (sep, _) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                        ui.painter().rect_filled(sep, 0.0, palette.outline);
+                        ui.add_space(8.0);
+                        theme::text(
+                            ui,
+                            crate::i18n::gettext(app.locale, "Per-agent overrides"),
+                            theme::regular(11.0),
+                            palette.secondary,
+                        );
+                        ui.add_space(6.0);
+                        for (idx, agent) in account_agents.iter().enumerate() {
+                            let agent_level = agent
+                                .chat_overrides
+                                .get(id)
+                                .copied()
+                                .unwrap_or(crate::mcp::config::ChatAccessLevel::Full);
+                            let auto_approved = agent.auto_approved_chats.contains(id);
+                            ui.horizontal(|ui| {
+                                theme::text(ui, &agent.name, theme::semibold(12.0), palette.text);
+                                if auto_approved {
+                                    super::mcp_approval::pill_badge(
+                                        ui,
+                                        crate::i18n::gettext(app.locale, "Auto-send").as_ref(),
+                                        palette.accent.gamma_multiply(0.16),
+                                        palette.accent,
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let link = ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        egui::RichText::new(
+                                                            crate::i18n::gettext(
+                                                                app.locale, "Revoke",
+                                                            )
+                                                            .as_ref(),
+                                                        )
+                                                        .font(theme::medium(11.0))
+                                                        .color(palette.danger),
+                                                    )
+                                                    .frame(false),
+                                                )
+                                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                            if link.clicked() {
+                                                app.actions.push(
+                                                    Action::McpClearAgentChatAutoApprove {
+                                                        agent_id: agent.id.clone(),
+                                                        chat_id: id.to_owned(),
+                                                    },
+                                                );
+                                            }
+                                        },
+                                    );
+                                }
+                            });
+                            ui.add_space(3.0);
+                            if let Some(level) = super::mcp::access_level_pills(
+                                ui,
+                                &palette,
+                                app.locale,
+                                agent_level,
+                                false,
+                            ) {
+                                app.actions.push(Action::McpSetAgentChatRule {
+                                    agent_id: agent.id.clone(),
+                                    chat_id: id.to_owned(),
+                                    level,
+                                });
+                            }
+                            if idx + 1 < account_agents.len() {
+                                ui.add_space(8.0);
+                            }
+                        }
+                    }
+
+                    ui.add_space(8.0);
+                    let link = ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(
+                                    crate::i18n::gettext(
+                                        app.locale,
+                                        "Manage all chats in Settings →",
+                                    )
+                                    .as_ref(),
+                                )
+                                .font(theme::medium(11.5))
+                                .color(palette.accent),
+                            )
+                            .frame(false),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if link.clicked() {
+                        app.actions.push(Action::McpOpenChatAccessSettings);
+                    }
+                });
+            });
+    }
     // A locked chat's media stays in the locked folder: the section is not
     // there, rather than empty.
     if app.info_media_allowed() {
@@ -1137,23 +1123,24 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
             .chats
             .iter()
             .filter(|c| {
-                c.id != shown.id
-                    && (c.id == root || c.community_parent.as_deref() == Some(root))
+                c.id != shown.id && (c.id == root || c.community_parent.as_deref() == Some(root))
             })
             .map(|c| (c.id.clone(), app.chat_title(c)))
             .collect();
         if !siblings.is_empty() {
             ui.add_space(8.0);
             let heading = match shown.community_name.as_deref() {
-                Some(name) => crate::i18n::gettext(app.locale, "Groups in {name}")
-                    .replace("{name}", name),
+                Some(name) => {
+                    crate::i18n::gettext(app.locale, "Groups in {name}").replace("{name}", name)
+                }
                 None => crate::i18n::gettext(app.locale, "Groups in this community").into_owned(),
             };
             theme::text(ui, heading, theme::medium(12.5), palette.secondary);
             ui.add_space(4.0);
             for (gid, gname) in siblings {
                 if widgets::menu_item(ui, &palette, Some(Icon::Users), &gname) {
-                    app.actions.extend([Action::OpenChat(gid), Action::CloseInfo]);
+                    app.actions
+                        .extend([Action::OpenChat(gid), Action::CloseInfo]);
                 }
             }
         }
@@ -1289,8 +1276,7 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool) {
                 } else {
                     palette.surface
                 };
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(10), fill);
+                ui.painter().rect_filled(rect, CornerRadius::same(10), fill);
                 let stroke = if *active || response.hovered() {
                     palette.accent.gamma_multiply(0.45)
                 } else {
@@ -1313,7 +1299,11 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool) {
                     Align2::CENTER_CENTER,
                     label.as_ref(),
                     theme::medium(11.5),
-                    if *active { palette.accent } else { palette.text },
+                    if *active {
+                        palette.accent
+                    } else {
+                        palette.text
+                    },
                 );
             }
             if response
@@ -1501,7 +1491,9 @@ fn gb_chat_controls(app: &mut App, ui: &mut egui::Ui, shown: &Shown) {
                                     theme::regular(13.0),
                                     palette.text,
                                 );
-                                if ui.selectable_label(call_block.is_none(), allow_item).clicked()
+                                if ui
+                                    .selectable_label(call_block.is_none(), allow_item)
+                                    .clicked()
                                     && call_block.is_some()
                                 {
                                     app.actions
@@ -1935,7 +1927,11 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, _photo:
     // Show between 6 and 10 members before requiring inner scrolling; groups
     // with fewer members render inline with no empty trailing space.
     let row_height = 34.0;
-    let factor = if app.settings.info_full_view { 0.72 } else { 0.55 };
+    let factor = if app.settings.info_full_view {
+        0.72
+    } else {
+        0.55
+    };
     let cap_rows = ((window * factor) / row_height).floor().clamp(6.0, 10.0);
     let shown_rows = (filtered.len() as f32).clamp(1.0, cap_rows);
     let list_height = row_height * shown_rows;
@@ -2786,8 +2782,8 @@ fn media_cell(
         .and_then(|media| media.path.as_ref())
         .filter(|path| path.is_file())
         .cloned();
-    let is_downloading = media_ref
-        .is_some_and(|media| matches!(media.state, crate::model::MediaState::Downloading));
+    let is_downloading =
+        media_ref.is_some_and(|media| matches!(media.state, crate::model::MediaState::Downloading));
 
     // When auto-download allows photos, sharpen visible undownloaded photo tiles
     // automatically instead of leaving them as blurry 32px previews.
@@ -3033,10 +3029,7 @@ fn docs_list(app: &mut App, ui: &mut egui::Ui, listing: &ChatMedia, overlay: boo
     }
 
     let filter_id = egui::Id::unique(("info-docs-filter", listing.chat.as_str()));
-    let mut active_filter = ui
-        .ctx()
-        .data(|d| d.get_temp::<u8>(filter_id))
-        .unwrap_or(0);
+    let mut active_filter = ui.ctx().data(|d| d.get_temp::<u8>(filter_id)).unwrap_or(0);
 
     Frame::new()
         .inner_margin(Margin::symmetric(MARGIN as i8, 8))
@@ -3123,8 +3116,8 @@ fn docs_list(app: &mut App, ui: &mut egui::Ui, listing: &ChatMedia, overlay: boo
                 detail.push(crate::util::bytes(media.size));
                 detail.push(crate::util::chat_stamp(app.locale, message.timestamp));
 
-                let (rect, response) = ui
-                    .allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+                let (rect, response) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
                 let jump_rect = Rect::from_center_size(
                     pos2(rect.right() - MARGIN - 14.0, rect.center().y),
                     Vec2::splat(28.0),
@@ -3422,8 +3415,11 @@ fn invite_link(app: &mut App, ui: &mut egui::Ui, id: &str, can_reset: bool) {
                     pos2(title_rect.right() + 14.0, title_rect.center().y),
                     vec2(20.0, 18.0),
                 );
-                let qr_resp =
-                    ui.interact(qr_rect, egui::Id::unique(("invite-qr-btn", id)), Sense::click());
+                let qr_resp = ui.interact(
+                    qr_rect,
+                    egui::Id::unique(("invite-qr-btn", id)),
+                    Sense::click(),
+                );
                 let qr_tint = if app.gb.show_invite_qr {
                     palette.accent
                 } else if qr_resp.hovered() {
