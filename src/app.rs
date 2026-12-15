@@ -3281,7 +3281,11 @@ impl App {
         crate::theme::install(ctx);
         // Zoom stays in the settings, so egui must not change it behind the
         // app's back: the shortcuts below go through `Action::ZoomBy`.
-        ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        ctx.options_mut(|options| {
+            options.zoom_with_keyboard = false;
+            // Only our quit handler distinguishes Ctrl+Q from Ctrl+Alt+Q.
+            options.quit_shortcuts.clear();
+        });
         // A keystroke that wraps the draft is applied in one pass, and the
         // bottom panel holding the composer only takes the new height in
         // the next: three passes keep it from showing a frame out of place.

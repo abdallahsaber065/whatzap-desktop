@@ -56,6 +56,9 @@ fn take_close_window(input: &mut egui::InputState) -> bool {
 pub fn handle(app: &mut App, ctx: &egui::Context) {
     // A focused menu takes what is typed before any shortcut sees it.
     super::widgets::menu_letters(ctx);
+    if ctx.input_mut(take_quit) {
+        app.actions.push(Action::Quit);
+    }
     if app.picture_edit.is_some() {
         editor_keys(app, ctx);
         return;
@@ -100,9 +103,6 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         && (app.call.is_none() || app.call_surface_hidden);
     let mut actions = Vec::new();
     ctx.input_mut(|input| {
-        if take_quit(input) {
-            actions.push(Action::Quit);
-        }
         if take_close_window(input) {
             actions.push(Action::CloseWindow);
         }
