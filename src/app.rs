@@ -5405,6 +5405,7 @@ impl App {
                     trim_start: 0.0,
                     trim_duration: 5.0,
                     audio_duration: 5.0,
+                    use_full_video: false,
                     has_audio: false,
                     include_audio: false,
                     transparent,
@@ -5448,6 +5449,7 @@ impl App {
                         trim_start: 0.0,
                         trim_duration,
                         audio_duration,
+                        use_full_video: false,
                         has_audio: inspected.has_audio,
                         include_audio: inspected.has_audio,
                         transparent: inspected.transparent,
@@ -12009,6 +12011,13 @@ impl App {
             }
             Action::PickStickerSource(kind) => {
                 self.backend.send(Command::PickStickerSource(kind));
+            }
+            Action::CreateStickerFromMedia { path, kind } => {
+                self.image_preview = None;
+                self.video.stop();
+                self.player.stop();
+                self.backend
+                    .send(Command::InspectStickerSource { path, kind });
             }
             Action::CreateSticker => {
                 self.player.stop();
@@ -28216,6 +28225,7 @@ mod tests {
                             trim_start: 0.0,
                             trim_duration: 5.0,
                             audio_duration: 5.0,
+                            use_full_video: false,
                             has_audio: false,
                             include_audio: false,
                             transparent: false,

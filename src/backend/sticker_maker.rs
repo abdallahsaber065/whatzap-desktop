@@ -134,6 +134,10 @@ const ANIMATED_LIMIT: usize = 500 * 1024;
 const ANIMATED_PAYLOAD_BUDGET: usize = 485 * 1024;
 /// Maximum animated sticker duration in milliseconds.
 const MAX_ANIMATED_MS: u64 = 6_000;
+/// Maximum standard video sticker duration in seconds.
+pub const MAX_VIDEO_STICKER_SECS: f32 = 6.0;
+/// Maximum video loop duration in seconds for an audio sticker (1 minute).
+pub const MAX_AUDIO_STICKER_VIDEO_SECS: f32 = 60.0;
 /// Maximum companion audio duration in seconds for an audio sticker (1 minute).
 pub const MAX_STICKER_AUDIO_SECS: f32 = 60.0;
 
@@ -381,11 +385,17 @@ pub fn make_media(
             Ok((attach_metadata(&webp, pack_name, emojis, None), true, None))
         }
         StickerSourceKind::Video => {
+            let max_video_secs = if include_audio {
+                MAX_AUDIO_STICKER_VIDEO_SECS
+            } else {
+                MAX_VIDEO_STICKER_SECS
+            };
             let (webp_res, audio_res) = std::thread::scope(|scope| {
                 let audio_handle = include_audio.then(|| {
                     scope.spawn(|| extract_video_audio(source, trim_start, audio_duration))
                 });
-                let webp_res = make_video_sticker(source, crop, trim_start, trim_duration);
+                let webp_res =
+                    make_video_sticker(source, crop, trim_start, trim_duration, max_video_secs);
                 let audio_res = match audio_handle {
                     Some(handle) => match handle.join() {
                         Ok(res) => res.map(Some),
@@ -529,9 +539,21 @@ pub fn make_video_preview(
     crate::ffmpeg::ensure_available()?;
     std::fs::create_dir_all(cache_dir).map_err(|error| error.to_string())?;
     let (fast, fine) = hybrid_seek_args(trim_start);
-    let duration = trim_duration.clamp(0.5, 6.0);
+    let max_video_secs = if include_audio {
+        MAX_AUDIO_STICKER_VIDEO_SECS
+    } else {
+        MAX_VIDEO_STICKER_SECS
+    };
+    let duration = trim_duration.clamp(0.5, max_video_secs);
+    let preview_fps = if duration > 25.0 {
+        12
+    } else if duration > 12.0 {
+        18
+    } else {
+        30
+    };
     let vf = format!(
-        "setpts=PTS-STARTPTS,crop={}:{}:{}:{},scale=320:320:flags=bilinear,fps=30",
+        "setpts=PTS-STARTPTS,crop={}:{}:{}:{},scale=320:320:flags=bilinear,fps={preview_fps}",
         crop.side.max(1),
         crop.side.max(1),
         crop.x,
@@ -922,9 +944,10 @@ fn make_video_sticker(
     crop: StickerCrop,
     trim_start: f32,
     trim_duration: f32,
+    max_video_secs: f32,
 ) -> Result<Vec<u8>, String> {
     let start = trim_start.max(0.0);
-    let duration = trim_duration.clamp(0.5, 6.0);
+    let duration = trim_duration.clamp(0.5, max_video_secs);
 
     if crate::ffmpeg::ensure_available().is_ok() {
         let (fast, fine) = hybrid_seek_args(start);
@@ -936,8 +959,9 @@ fn make_video_sticker(
             crop.y
         );
         // Sorted from highest quality/bitrate to smallest size so binary search
-        // finds the best tier under WhatsApp's 500 KB limit in at most 4-5 passes
-        // instead of testing all 17 tiers sequentially.
+        // finds the best tier under WhatsApp's 500 KB limit in at most 5 passes.
+        // Low-FPS tiers at the end allow long audio-sticker video loops (up to 60s)
+        // to stay within WhatsApp's 500 KB animated WebP budget.
         const TIERS: &[(u32, u32, bool)] = &[
             (30, 75, false),
             (30, 55, false),
@@ -956,6 +980,11 @@ fn make_video_sticker(
             (10, 8, true),
             (8, 5, true),
             (6, 4, true),
+            (5, 4, true),
+            (4, 3, true),
+            (3, 3, true),
+            (2, 2, true),
+            (1, 2, true),
         ];
 
         let mut hwaccel_ok = true;
@@ -971,27 +1000,31 @@ fn make_video_sticker(
             )
         };
 
-        // Fast path: try the highest-quality tier first (1 pass for short/simple clips).
-        let first = run_tier(0, 3, &mut hwaccel_ok)?;
-        if first.len() <= ANIMATED_PAYLOAD_BUDGET {
-            return Ok(first);
+        let mut smallest = Vec::new();
+        let mut best_fit: Option<Vec<u8>> = None;
+        let mut lo = 0usize;
+        if duration <= 12.0 {
+            // Fast path: try the highest-quality tier first (1 pass for short/simple clips).
+            let first = run_tier(0, 3, &mut hwaccel_ok)?;
+            if first.len() <= ANIMATED_PAYLOAD_BUDGET {
+                return Ok(first);
+            }
+            smallest = first;
+            lo = 1;
         }
 
-        let mut smallest = first;
-        let mut best_fit: Option<Vec<u8>> = None;
-        let mut lo = 1usize;
         let mut hi = TIERS.len() - 1;
         while lo <= hi {
             let mid = lo + (hi - lo) / 2;
             let bytes = run_tier(mid, 3, &mut hwaccel_ok)?;
             if bytes.len() <= ANIMATED_PAYLOAD_BUDGET {
                 best_fit = Some(bytes);
-                if mid == 1 {
+                if mid == lo {
                     break;
                 }
                 hi = mid - 1;
             } else {
-                if bytes.len() < smallest.len() {
+                if smallest.is_empty() || bytes.len() < smallest.len() {
                     smallest = bytes;
                 }
                 lo = mid + 1;

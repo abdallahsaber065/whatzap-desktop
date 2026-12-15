@@ -10923,6 +10923,14 @@ impl Worker {
                     let _ = commands.send(Command::StickerSourcePicked(result));
                 });
             }
+            Command::InspectStickerSource { path, kind } => {
+                let commands = self.commands.clone();
+                let cache_dir = self.dirs.sticker_cache_dir().join("maker-previews");
+                tokio::task::spawn_blocking(move || {
+                    let result = super::sticker_maker::inspect_media(&path, kind, &cache_dir);
+                    let _ = commands.send(Command::StickerSourcePicked(result));
+                });
+            }
             Command::StickerSourcePicked(result) => match result {
                 Ok(inspected) => self.emit(Event::StickerSourcePicked(Ok(inspected))),
                 Err(error) if error.is_empty() => {}

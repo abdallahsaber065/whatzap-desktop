@@ -2141,59 +2141,8 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
 
     if draft.kind == StickerSourceKind::Video {
         let total = draft.duration_secs.unwrap_or(6.0).max(1.0);
-        let max_dur = total.min(6.0);
-        draft.trim_duration = draft.trim_duration.clamp(1.0_f32.min(max_dur), max_dur);
-        let max_start = (total - draft.trim_duration).max(0.0);
-        draft.trim_start = draft.trim_start.clamp(0.0, max_start);
-        let max_audio_dur = (total - draft.trim_start).clamp(1.0_f32.min(total), 60.0);
-        draft.audio_duration = draft
-            .audio_duration
-            .clamp(1.0_f32.min(max_audio_dur), max_audio_dur);
         let mut refresh_preview = false;
-        if max_start > 0.1 {
-            ui.horizontal(|ui| {
-                theme::text(
-                    ui,
-                    gettext(locale, "Start ({s}s)")
-                        .replace("{s}", &format!("{:.1}", draft.trim_start)),
-                    theme::regular(12.5),
-                    palette.secondary,
-                );
-                ui.spacing_mut().slider_width = ui.available_width() - 8.0;
-                let resp = ui.add(
-                    egui::Slider::new(&mut draft.trim_start, 0.0..=max_start).show_value(false),
-                );
-                let current_tenths = (draft.trim_start * 10.0).round() as i32;
-                if !draft.live_preview_active
-                    && !draft.seeking_frame
-                    && current_tenths != draft.preview_start_tenths
-                {
-                    app.actions
-                        .push(Action::SeekStickerPreviewFrame(draft.trim_start));
-                }
-                if resp.drag_stopped() && draft.live_preview_active {
-                    refresh_preview = true;
-                }
-            });
-        }
-        if max_dur > 1.0 {
-            ui.horizontal(|ui| {
-                let dur_label = if draft.has_audio && draft.include_audio {
-                    gettext(locale, "Video loop ({s}s)")
-                } else {
-                    gettext(locale, "Duration ({s}s)")
-                }
-                .replace("{s}", &format!("{:.1}", draft.trim_duration));
-                theme::text(ui, dur_label, theme::regular(12.5), palette.secondary);
-                ui.spacing_mut().slider_width = ui.available_width() - 8.0;
-                let resp = ui.add(
-                    egui::Slider::new(&mut draft.trim_duration, 1.0..=max_dur).show_value(false),
-                );
-                if resp.drag_stopped() && draft.live_preview_active {
-                    refresh_preview = true;
-                }
-            });
-        }
+
         if draft.has_audio {
             ui.horizontal(|ui| {
                 let prev = draft.include_audio;
@@ -2208,7 +2157,123 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                     refresh_preview = true;
                 }
             });
-            if draft.include_audio && max_audio_dur > 1.0 {
+        } else {
+            draft.include_audio = false;
+            theme::text(
+                ui,
+                gettext(locale, "This video has no audio track."),
+                theme::regular(12.0),
+                palette.dim,
+            );
+        }
+
+        let is_audio_sticker = draft.has_audio && draft.include_audio;
+        let max_loop_cap = if is_audio_sticker {
+            crate::backend::sticker_maker::MAX_AUDIO_STICKER_VIDEO_SECS
+        } else {
+            crate::backend::sticker_maker::MAX_VIDEO_STICKER_SECS
+        };
+        let max_dur = total.min(max_loop_cap);
+
+        ui.horizontal(|ui| {
+            let prev = draft.use_full_video;
+            super::widgets::switch(ui, &palette, &mut draft.use_full_video);
+            theme::text(
+                ui,
+                gettext(locale, "Use full video"),
+                theme::regular(13.0),
+                palette.text,
+            );
+            if draft.use_full_video != prev {
+                if draft.use_full_video {
+                    draft.trim_start = 0.0;
+                    draft.trim_duration = max_dur;
+                    draft.audio_duration =
+                        total.min(crate::backend::sticker_maker::MAX_STICKER_AUDIO_SECS);
+                    if !draft.live_preview_active
+                        && !draft.seeking_frame
+                        && draft.preview_start_tenths != 0
+                    {
+                        app.actions.push(Action::SeekStickerPreviewFrame(0.0));
+                    }
+                }
+                if draft.live_preview_active {
+                    refresh_preview = true;
+                }
+            }
+        });
+
+        if draft.use_full_video {
+            draft.trim_start = 0.0;
+            draft.trim_duration = max_dur;
+            draft.audio_duration = total.min(crate::backend::sticker_maker::MAX_STICKER_AUDIO_SECS);
+            let summary = if total > max_loop_cap + 0.05 {
+                gettext(locale, "Using full video: 0.0s – {s}s (max {max}s)")
+                    .replace("{s}", &format!("{:.1}", draft.trim_duration))
+                    .replace("{max}", &format!("{:.0}", max_loop_cap))
+            } else {
+                gettext(locale, "Using full video: 0.0s – {s}s")
+                    .replace("{s}", &format!("{:.1}", draft.trim_duration))
+            };
+            theme::text(ui, summary, theme::regular(12.0), palette.secondary);
+        } else {
+            draft.trim_duration = draft.trim_duration.clamp(1.0_f32.min(max_dur), max_dur);
+            let max_start = (total - draft.trim_duration).max(0.0);
+            draft.trim_start = draft.trim_start.clamp(0.0, max_start);
+            let max_audio_dur = (total - draft.trim_start).clamp(
+                1.0_f32.min(total),
+                crate::backend::sticker_maker::MAX_STICKER_AUDIO_SECS,
+            );
+            draft.audio_duration = draft
+                .audio_duration
+                .clamp(1.0_f32.min(max_audio_dur), max_audio_dur);
+
+            if max_start > 0.1 {
+                ui.horizontal(|ui| {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Start ({s}s)")
+                            .replace("{s}", &format!("{:.1}", draft.trim_start)),
+                        theme::regular(12.5),
+                        palette.secondary,
+                    );
+                    ui.spacing_mut().slider_width = ui.available_width() - 8.0;
+                    let resp = ui.add(
+                        egui::Slider::new(&mut draft.trim_start, 0.0..=max_start).show_value(false),
+                    );
+                    let current_tenths = (draft.trim_start * 10.0).round() as i32;
+                    if !draft.live_preview_active
+                        && !draft.seeking_frame
+                        && current_tenths != draft.preview_start_tenths
+                    {
+                        app.actions
+                            .push(Action::SeekStickerPreviewFrame(draft.trim_start));
+                    }
+                    if resp.drag_stopped() && draft.live_preview_active {
+                        refresh_preview = true;
+                    }
+                });
+            }
+            if max_dur > 1.0 {
+                ui.horizontal(|ui| {
+                    let dur_label = if is_audio_sticker {
+                        gettext(locale, "Video loop ({s}s · up to 60s)")
+                    } else {
+                        gettext(locale, "Duration ({s}s)")
+                    }
+                    .replace("{s}", &format!("{:.1}", draft.trim_duration));
+                    theme::text(ui, dur_label, theme::regular(12.5), palette.secondary);
+                    ui.spacing_mut().slider_width = ui.available_width() - 8.0;
+                    let resp = ui.add(
+                        egui::Slider::new(&mut draft.trim_duration, 1.0..=max_dur)
+                            .show_value(false),
+                    );
+                    if resp.drag_stopped() && draft.live_preview_active {
+                        refresh_preview = true;
+                    }
+                });
+            }
+            if is_audio_sticker && max_audio_dur > 1.0 {
                 ui.horizontal(|ui| {
                     theme::text(
                         ui,
@@ -2227,14 +2292,6 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             }
-        } else {
-            draft.include_audio = false;
-            theme::text(
-                ui,
-                gettext(locale, "This video has no audio track."),
-                theme::regular(12.0),
-                palette.dim,
-            );
         }
         ui.horizontal(|ui| {
             if draft.live_preview_loading {

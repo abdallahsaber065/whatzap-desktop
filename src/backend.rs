@@ -1302,6 +1302,11 @@ pub enum Command {
     },
     /// Opens a file dialog filtered for static, animated, or video stickers.
     PickStickerSource(crate::model::StickerSourceKind),
+    /// Inspects an existing local image or video file and opens the Sticker Maker with it.
+    InspectStickerSource {
+        path: PathBuf,
+        kind: crate::model::StickerSourceKind,
+    },
     /// Internal result of picking/inspecting a sticker source file.
     StickerSourcePicked(Result<crate::model::StickerSourceInspection, String>),
     /// Converts the drafted static/animated/video media into a 512x512 WebP.
