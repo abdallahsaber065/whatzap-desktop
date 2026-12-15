@@ -1,5 +1,5 @@
 title: WhatZap Desktop
-zapfast_version: "0.34.0"
+zapfast_version: "0.34.1"
 release_asset_prefix: zapfast
 release_app_name: WhatZap Desktop
 description: A fast, lightweight WhatsApp app for Linux, macOS, and Windows.
