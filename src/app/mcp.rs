@@ -279,6 +279,7 @@ impl App {
                     let waker = self.waker.clone();
                     let sound = self.settings.mention_sound.clone();
                     self.notifications.show(
+                        self.locale,
                         title,
                         body,
                         None,

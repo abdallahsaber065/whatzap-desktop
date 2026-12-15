@@ -608,6 +608,7 @@ fn search(app: &mut App, ui: &mut egui::Ui) {
     let mut text = app.settings_search.clone();
     let response = widgets::search_field(
         ui,
+        app.locale,
         &palette,
         egui::Id::unique(SEARCH_ID),
         &mut text,
@@ -624,6 +625,41 @@ fn search(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// What the theme setting says under it while the catalogue loads or when
+/// something went wrong. Each message is asked for by itself, so every
+/// language can say it its own way, and through `translated`, so that the
+/// search keeps its English words.
+fn theme_status(locale: Locale, status: fastframe_theme::Status) -> Text {
+    use fastframe_theme::{Problem, Status};
+    match status {
+        Status::Loading => translated(locale, "Loading local themes…"),
+        Status::SelectedUnavailable => translated(
+            locale,
+            "The selected theme is unavailable. Keeping the last usable appearance. See the log for details.",
+        ),
+        Status::Problem(Problem::Unreadable) => translated(
+            locale,
+            "The themes folder could not be read. See the log for details.",
+        ),
+        Status::Problem(Problem::TooManyEntries) => translated(
+            locale,
+            "The themes folder has more than 512 entries. Keep fewer files there to list the custom palettes.",
+        ),
+        Status::Problem(Problem::TooManyThemes) => translated(
+            locale,
+            "Only 128 custom palettes can be listed. Keep fewer JSON files in the themes folder to see the rest.",
+        ),
+        Status::Problem(Problem::OmarchyUnreadable) => translated(
+            locale,
+            "The Omarchy palette could not be loaded. Keeping the last usable appearance. See the log for details.",
+        ),
+        Status::Problem(Problem::LoaderFailed | _) => translated(
+            locale,
+            "Custom themes could not be loaded. Run zapfast reload-themes to try again.",
+        ),
+    }
+}
+
 /// Every settings section, in page order, with the rows this setup offers.
 fn sections(app: &App) -> Vec<Section> {
     let locale = app.locale;
@@ -637,7 +673,7 @@ fn sections(app: &App) -> Vec<Section> {
         .custom_themes
         .status(app.settings.custom_theme.as_deref());
     let detail = if let Some(status) = status {
-        theme::theme_status(status).to_owned().into()
+        theme_status(locale, status)
     } else if app.custom_themes.follows_omarchy() {
         translated(locale, "Follow system uses your Omarchy colours.")
     } else {
@@ -712,7 +748,7 @@ fn sections(app: &App) -> Vec<Section> {
             translated(locale, "Custom title bar"),
             translated(
                 locale,
-                "Draw ZapFast's own title bar and window buttons instead of the desktop's.",
+                "Draw WhatZap Desktop's own title bar and window buttons instead of the desktop's.",
             ),
             custom_titlebar_switch,
         );
@@ -1151,7 +1187,7 @@ fn sections(app: &App) -> Vec<Section> {
     let note = if app.account_privacy.fetch_failed {
         Some(crate::i18n::gettext(
             locale,
-            "Could not load your account privacy. Trying again when ZapFast reconnects.",
+            "Could not load your account privacy. Trying again when WhatZap Desktop reconnects.",
         ))
     } else if !app.is_connected() {
         Some(crate::i18n::gettext(
@@ -1215,7 +1251,7 @@ fn sections(app: &App) -> Vec<Section> {
             translated(locale, "Show in the menu bar"),
             keyed(translated(
                 locale,
-                "Closing the window keeps ZapFast in the Dock. Quit with Ctrl+Q.",
+                "Closing the window keeps WhatZap Desktop in the Dock. Quit with Ctrl+Q.",
             )),
             |settings| &mut settings.keep_running_in_background,
         );
@@ -1255,7 +1291,7 @@ fn sections(app: &App) -> Vec<Section> {
         translated(locale, "Check for updates"),
         translated(
             locale,
-            "Asks GitHub once a day, sending only the ZapFast version.",
+            "Asks GitHub once a day, sending only the WhatZap Desktop version.",
         ),
         |settings| &mut settings.check_for_updates,
     );
@@ -1263,7 +1299,7 @@ fn sections(app: &App) -> Vec<Section> {
         translated(locale, "Download updates automatically"),
         translated(
             locale,
-            "You still choose when to restart. Package managers and Flatpak update ZapFast themselves.",
+            "You still choose when to restart. Package managers and Flatpak update WhatZap Desktop themselves.",
         ),
         |settings| &mut settings.download_updates_automatically,
     );
@@ -1467,10 +1503,8 @@ fn sections(app: &App) -> Vec<Section> {
     );
     about_section.block(
         vec![
-            "ZapFast".into(),
             "WhatZap Desktop".into(),
             "Abdallah Saber".into(),
-            "Carmine Paolino".into(),
             translated(locale, "Keyboard shortcuts"),
             translated(locale, "Source code"),
         ],
@@ -1636,7 +1670,7 @@ fn app_lock_rows(app: &App, privacy: &mut Section) {
             translated(locale, "Lock after"),
             keyed(translated(
                 locale,
-                "Time without using ZapFast, also counted while it is in the tray. Ctrl+Shift+L locks it at once.",
+                "Time without using WhatZap Desktop, also counted while it is in the tray. Ctrl+Shift+L locks it at once.",
             )),
             move |ui, app| {
                 let selected = app.settings.app_lock_after;
@@ -1978,8 +2012,8 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
             .settings
             .custom_theme
             .as_deref()
-            .map(fastframe_theme::display_name)
-            .unwrap_or_else(|| app.settings.theme.label());
+            .map(|name| fastframe_theme::display_name(name).to_owned())
+            .unwrap_or_else(|| app.settings.theme.said(app.locale).into_owned());
         let response = egui::ComboBox::from_id_salt("appearance_theme")
             .selected_text(" ")
             .width(200.0_f32.min(ui.available_width()))
@@ -1989,7 +2023,7 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
                     if theme_option(
                         ui,
                         &palette,
-                        choice.label(),
+                        &choice.said(app.locale),
                         app.settings.custom_theme.is_none() && app.settings.theme == choice,
                     ) {
                         app.actions.push(Action::SetTheme(choice));
@@ -2014,7 +2048,7 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
         let rect = response.response.rect;
         let text = widgets::line(
             ui,
-            selected,
+            &selected,
             theme::regular(14.0),
             palette.text,
             rect.width() - 36.0,
@@ -2069,7 +2103,7 @@ fn font_picker(ui: &mut egui::Ui, app: &mut App) {
     let selected = app.settings.font;
     // "Inter" is a name; "System" is a word.
     let label = |choice: FontChoice| match choice {
-        FontChoice::System => crate::i18n::gettext(app.locale, choice.label()).into_owned(),
+        FontChoice::System => crate::i18n::gettext(app.locale, "System").into_owned(),
         FontChoice::Inter => choice.label().to_owned(),
     };
     let response = egui::ComboBox::from_id_salt("interface_font")
@@ -2154,7 +2188,7 @@ pub fn wallpaper_show(app: &mut App, ui: &mut egui::Ui) {
                                 20.0,
                                 palette.secondary,
                                 palette.text,
-                                "Back to settings",
+                                crate::i18n::gettext(app.locale, "Back to settings").as_ref(),
                             )
                             .clicked()
                             {
@@ -3050,18 +3084,6 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
                 env!("CARGO_PKG_REPOSITORY").to_owned(),
             ));
         }
-        if theme::soft_button(
-            ui,
-            &palette,
-            Some(Icon::ExternalLink),
-            &crate::i18n::gettext(app.locale, "Upstream ZapFast"),
-            false,
-        )
-        .clicked()
-        {
-            app.actions
-                .push(Action::OpenUrlExternal(widgets::UPSTREAM_URL.to_owned()));
-        }
     });
     ui.add_space(14.0);
     if let Some(url) = widgets::credit(ui, &palette, app.locale) {
@@ -3167,7 +3189,7 @@ fn sound_control(ui: &mut egui::Ui, app: &mut App, mention: bool) {
     ];
     let selected = match &current {
         NotificationSound::Custom(path) => path.file_name().map_or_else(
-            || "Custom".to_owned(),
+            || crate::i18n::gettext(locale, "Custom").into_owned(),
             |name| name.to_string_lossy().into_owned(),
         ),
         sound => choices
@@ -3359,6 +3381,31 @@ mod tests {
         let german = |query| titles(window(Locale::German), &Filter::new(query));
         assert_eq!(german("Nachrichtenton"), ["Nachrichtenton"]);
         assert_eq!(german("message sound"), ["Nachrichtenton"]);
+    }
+
+    /// What the theme setting says of a status is found in English too. It is
+    /// asked for through `translated`, as the rows are: text asked for
+    /// through `gettext` keeps no English words for the search.
+    #[test]
+    fn a_theme_status_is_found_in_english_too() {
+        const SOURCE: &str = include_str!("settings.rs");
+        // A checkout may hold the file's lines ended with CRLF.
+        let source = SOURCE.replace("\r\n", "\n");
+        let said = source
+            .split("fn theme_status(")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("the function that says them");
+        assert!(
+            !said.contains("gettext("),
+            "asked for through gettext, a status loses its English words: {said}"
+        );
+        let text = theme_status(Locale::German, fastframe_theme::Status::Loading);
+        assert_eq!(text.source, "Loading local themes…");
+        assert_eq!(
+            text.shown,
+            crate::i18n::gettext(Locale::German, "Loading local themes…")
+        );
     }
 
     #[test]

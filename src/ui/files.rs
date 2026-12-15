@@ -72,6 +72,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                 let width = ui.available_width();
                 widgets::search_field(
                     ui,
+                    locale,
                     &palette,
                     egui::Id::unique("files-overview-search"),
                     &mut app.files_search,

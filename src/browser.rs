@@ -23,7 +23,7 @@ pub const MAX_INLINE_IMAGES: usize = 12;
 /// Maximum pixel edge length kept when decoding an image into a GPU texture.
 const MAX_TEXTURE_SIDE: u32 = 2048;
 
-const USER_AGENT: &str = "Mozilla/5.0 (compatible; ZapFastPlus/1.0)";
+const USER_AGENT: &str = "Mozilla/5.0 (compatible; WhatZapDesktop/1.0)";
 
 /// Styled inline run inside a paragraph or list item.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1937,7 +1937,7 @@ mod tests {
         let html = r#"<!DOCTYPE html>
 <html>
 <head>
-  <title>ZapFast &amp; Reader</title>
+  <title>WhatZap Desktop &amp; Reader</title>
   <meta property="og:title" content="OG Title">
   <meta property="og:description" content="A clean &mdash; fast reader">
   <meta property="og:image" content="/assets/hero.png">
@@ -1965,7 +1965,7 @@ mod tests {
 </html>"#;
 
         let page = parse_html("https://example.com/docs/index.html", html);
-        assert_eq!(page.title, "ZapFast & Reader");
+        assert_eq!(page.title, "WhatZap Desktop & Reader");
         assert_eq!(page.og_title.as_deref(), Some("OG Title"));
         assert_eq!(page.description.as_deref(), Some("A clean — fast reader"));
         assert_eq!(

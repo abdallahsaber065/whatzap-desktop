@@ -1853,8 +1853,13 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, _photo:
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                    let count_text = crate::i18n::gettext(locale, "{count} selected")
-                        .replace("{count}", &selected_count.to_string());
+                    let count_text = crate::i18n::ngettext(
+                        locale,
+                        "{count} selected",
+                        "{count} selected",
+                        selected_count as u32,
+                    )
+                    .replace("{count}", &selected_count.to_string());
                     theme::text(ui, count_text, theme::medium(12.0), palette.accent);
                     if !to_promote.is_empty()
                         && theme::soft_button(

@@ -323,8 +323,13 @@ impl Account {
             AccountSettings::default()
         };
         resolve_wallpaper_path(&dirs, &mut settings);
-        let backend =
-            Backend::spawn_with_gb(dirs.clone(), waker.clone(), legacy.gb.worker_config());
+        let locale = crate::i18n::resolve(legacy.interface_language);
+        let backend = Backend::spawn_with_gb(
+            dirs.clone(),
+            locale,
+            waker.clone(),
+            legacy.gb.worker_config(),
+        );
         Ok(Self::new(id, dirs, settings, backend))
     }
 

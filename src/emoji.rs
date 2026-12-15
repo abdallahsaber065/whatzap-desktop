@@ -619,7 +619,7 @@ fn fetch_cdn_picture(config: &StyleConfig, cluster: &str, height: u32) -> Option
     for url in urls {
         let call = agent
             .get(&url)
-            .header("User-Agent", "Mozilla/5.0 (compatible; ZapFastPlus/1.0)")
+            .header("User-Agent", "Mozilla/5.0 (compatible; WhatZapDesktop/1.0)")
             .config()
             .timeout_global(Some(CDN_TIMEOUT))
             .build()

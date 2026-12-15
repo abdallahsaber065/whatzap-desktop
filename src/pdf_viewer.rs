@@ -1844,7 +1844,7 @@ mod tests {
             b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
             b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
             b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-            b"5 0 obj\n<< /Length 48 >>\nstream\nBT /F1 18 Tf 24 340 Td (Hello ZapFast PDF) Tj ET\nendstream\nendobj\n",
+            b"5 0 obj\n<< /Length 48 >>\nstream\nBT /F1 18 Tf 24 340 Td (Hello WhatZap Desktop PDF) Tj ET\nendstream\nendobj\n",
         ];
         for obj in objs {
             offsets.push(pdf.len());
@@ -1903,7 +1903,7 @@ mod tests {
         assert!(!spans.is_empty(), "expected extracted spans");
         let joined: String = spans.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
         assert!(
-            joined.contains("Hello") && joined.contains("ZapFast"),
+            joined.contains("Hello") && joined.contains("WhatZap Desktop"),
             "unexpected extracted text: {joined:?}"
         );
         // Verify 1000-em glyph boxes produce real visible height & width (not sub-pixel).
@@ -1914,8 +1914,8 @@ mod tests {
         assert!(w > 0.05, "span width too small: {w}");
         assert!(h > 0.01, "span height too small: {h}");
         // Verify exact word match box is strictly narrower than the whole line.
-        let z_start = span.text.find("ZapFast").expect("ZapFast in span");
-        let z_end = z_start + "ZapFast".len() - 1;
+        let z_start = span.text.find("WhatZap Desktop").expect("WhatZap Desktop in span");
+        let z_end = z_start + "WhatZap Desktop".len() - 1;
         let word_rect = union_char_rects(&span.char_rects, z_start, z_end).unwrap();
         assert!(word_rect[2] - word_rect[0] < w);
         assert!(word_rect[0] > span.rect_norm[0]);

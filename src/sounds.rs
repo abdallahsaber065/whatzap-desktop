@@ -44,7 +44,7 @@ pub fn import(source: &Path, root: &Path) -> Result<PathBuf, String> {
         return Err(format!("larger than {} MB", MAX_BYTES / (1024 * 1024)));
     }
     if !playable(bytes.clone()) {
-        return Err("not an audio file ZapFast can play".to_owned());
+        return Err("not an audio file WhatZap Desktop can play".to_owned());
     }
     let target = root.join(content_folder(&bytes)).join(name);
     // The same contents under the same name are already there: a copy
@@ -288,7 +288,7 @@ mod tests {
         std::fs::write(&second, wav(400)).unwrap();
         let other = import(&second, &sounds).unwrap();
         assert_ne!(other.parent(), copy.parent());
-        assert!(copy.exists(), "nothing is deleted while ZapFast runs");
+        assert!(copy.exists(), "nothing is deleted while WhatZap Desktop runs");
     }
 
     #[test]

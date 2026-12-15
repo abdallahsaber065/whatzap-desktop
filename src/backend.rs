@@ -106,7 +106,11 @@ mod tests {
     fn backend_waits_for_window_acknowledgement_before_touching_storage() {
         let directory = tempfile::tempdir().unwrap();
         let dirs = crate::paths::AppDirs::under(directory.path());
-        let mut backend = super::Backend::spawn(dirs.as_account(), super::Waker::default());
+        let mut backend = super::Backend::spawn(
+            dirs.as_account(),
+            crate::i18n::Locale::default(),
+            super::Waker::default(),
+        );
         assert!(!dirs.session_db().exists());
         assert!(!dirs.archive_db().exists());
         // Closing before a first frame must cancel startup without connecting
@@ -1134,7 +1138,8 @@ pub enum Command {
     Relink,
     /// Use this proxy setting and reconnect. Empty follows the environment.
     SetProxy(String),
-    /// The language of the worker's own words to the person.
+    /// The language of the worker's own words to the person: file dialog
+    /// titles and failure texts. A worker starts in it; this follows a change.
     SetLocale(crate::i18n::Locale),
     /// Sets aside an unreadable archive and the linked session, then starts
     /// over with a new archive and a new link.
@@ -2351,12 +2356,16 @@ pub struct Backend {
 }
 
 impl Backend {
-    pub fn spawn(dirs: AccountDirs, waker: Waker) -> Self {
-        Self::spawn_with_gb(dirs, waker, crate::gb::GbWorkerConfig::default())
+    /// `locale` is the interface's language from the first moment: the worker
+    /// opens the archive and links before it reads its first command, and it
+    /// may have to say why that failed.
+    pub fn spawn(dirs: AccountDirs, locale: crate::i18n::Locale, waker: Waker) -> Self {
+        Self::spawn_with_gb(dirs, locale, waker, crate::gb::GbWorkerConfig::default())
     }
 
     pub fn spawn_with_gb(
         dirs: AccountDirs,
+        locale: crate::i18n::Locale,
         waker: Waker,
         initial_gb: crate::gb::GbWorkerConfig,
     ) -> Self {
@@ -2377,6 +2386,7 @@ impl Backend {
                     if started.await.is_ok() {
                         worker::run(
                             dirs,
+                            locale,
                             event_tx,
                             worker_commands,
                             command_rx,
@@ -2577,7 +2587,7 @@ impl Backend {
         };
         while !thread.is_finished() {
             if Instant::now() >= deadline {
-                log::warn!("the backend was still busy when ZapFast quit");
+                log::warn!("the backend was still busy when WhatZap Desktop quit");
                 return false;
             }
             std::thread::sleep(Duration::from_millis(10));

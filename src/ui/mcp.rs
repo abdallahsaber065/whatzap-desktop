@@ -2255,8 +2255,12 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
         .max_height(430.0)
         .show(ui, |ui| {
             theme::text(ui, gettext(locale, "Webhook name"), theme::medium(12.0), palette.secondary);
-            let wh_name_hint =
-                theme::hint_text(ui, "e.g. Wake Local Agent", theme::regular(13.0), palette.dim);
+            let wh_name_hint = theme::hint_text(
+                ui,
+                gettext(locale, "e.g. Wake Local Agent").as_ref(),
+                theme::regular(13.0),
+                palette.dim,
+            );
             ui.add(
                 TextEdit::singleline(&mut app.mcp_ui.webhook_draft.name)
                     .desired_width(ui.available_width())

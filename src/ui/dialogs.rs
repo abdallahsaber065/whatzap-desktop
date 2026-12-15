@@ -419,21 +419,21 @@ fn unlock_locked_chats(app: &mut App, ui: &mut egui::Ui) {
     let desc_text = if setup {
         gettext(
             locale,
-            "Choose a local lock method to open the Locked tab. It is separate from your phone's code. This hides chats in ZapFast, it does not add another encryption layer.",
+            "Choose a local lock method to open the Locked tab. It is separate from your phone's code. This hides chats in WhatZap Desktop, it does not add another encryption layer.",
         )
     } else {
         match method {
             LockMethod::Password => gettext(
                 locale,
-                "Enter your local ZapFast code. Leaving the Locked tab or closing the window locks it again.",
+                "Enter your local WhatZap Desktop code. Leaving the Locked tab or closing the window locks it again.",
             ),
             LockMethod::Pin => gettext(
                 locale,
-                "Enter your local ZapFast PIN. Leaving the Locked tab or closing the window locks it again.",
+                "Enter your local WhatZap Desktop PIN. Leaving the Locked tab or closing the window locks it again.",
             ),
             LockMethod::Pattern => gettext(
                 locale,
-                "Draw your local ZapFast pattern. Leaving the Locked tab or closing the window locks it again.",
+                "Draw your local WhatZap Desktop pattern. Leaving the Locked tab or closing the window locks it again.",
             ),
         }
     };
@@ -688,7 +688,7 @@ fn confirm_lock_chat(app: &mut App, ui: &mut egui::Ui, id: &str) {
         ui,
         crate::i18n::gettext(
             app.locale,
-            "This moves the chat to the Locked tab, hiding it from the normal chat list, search, unread badges, and notifications. The lock status also syncs to your phone. Open Locked with a separate local ZapFast code to read it.",
+            "This moves the chat to the Locked tab, hiding it from the normal chat list, search, unread badges, and notifications. The lock status also syncs to your phone. Open Locked with a separate local WhatZap Desktop code to read it.",
         ),
         theme::regular(13.0),
         palette.secondary,
@@ -741,6 +741,7 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
         && ui.input_mut(|input| super::keys::take_plain(input, egui::Key::Enter));
     let search = super::widgets::search_field(
         ui,
+        app.locale,
         &palette,
         field,
         &mut app.new_chat_search,
@@ -870,6 +871,7 @@ fn send_contact(app: &mut App, ui: &mut egui::Ui, chat: &str) {
     let field = egui::Id::unique("send-contact-search");
     let search = super::widgets::search_field(
         ui,
+        app.locale,
         &palette,
         field,
         &mut app.send_contact_search,
@@ -1102,10 +1104,11 @@ fn forward(app: &mut App, ui: &mut egui::Ui, chat: &str, messages: &[String]) {
     let width = ui.available_width();
     let search = super::widgets::search_field(
         ui,
+        app.locale,
         &palette,
         egui::Id::unique("forward-search"),
         &mut app.forward_search,
-        "Search chats",
+        crate::i18n::gettext(app.locale, "Search chats").as_ref(),
         width,
     );
     if ui.memory(|memory| memory.focused().is_none()) {
@@ -1238,7 +1241,7 @@ fn forward(app: &mut App, ui: &mut egui::Ui, chat: &str, messages: &[String]) {
             } else if chats.is_empty() {
                 theme::text(
                     ui,
-                    "No writable chats found",
+                    crate::i18n::gettext(app.locale, "No writable chats found"),
                     theme::regular(13.5),
                     palette.secondary,
                 );
@@ -1478,6 +1481,7 @@ fn shortcut_row(
 
 fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
+    let locale = app.locale;
     title(
         ui,
         app,
@@ -1520,7 +1524,13 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
                             ui.set_width(column);
                             ui.spacing_mut().item_spacing = vec2(18.0, 8.0);
                             for (keys, what) in rows {
-                                shortcut_row(ui, &palette, keys_width, keys, what);
+                                shortcut_row(
+                                    ui,
+                                    &palette,
+                                    keys_width,
+                                    keys,
+                                    &super::keys::does(locale, what),
+                                );
                             }
                         },
                     );
@@ -1585,19 +1595,6 @@ fn about(app: &mut App, ui: &mut egui::Ui) {
         {
             app.actions.push(Action::OpenUrlExternal(
                 env!("CARGO_PKG_REPOSITORY").to_owned(),
-            ));
-        }
-        theme::text(ui, "·", theme::regular(13.0), palette.dim);
-        if theme::link(
-            ui,
-            crate::i18n::gettext(app.locale, "Upstream ZapFast"),
-            theme::medium(13.0),
-            palette.link,
-        )
-        .clicked()
-        {
-            app.actions.push(Action::OpenUrlExternal(
-                super::widgets::UPSTREAM_URL.to_owned(),
             ));
         }
         theme::text(ui, "·", theme::regular(13.0), palette.dim);
@@ -2026,7 +2023,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
             let saved_msg = if created.audio_path.is_some() {
                 gettext(
                     locale,
-                    "Saved to ZapFast Favorites with audio (not synced silently to phone).",
+                    "Saved to WhatZap Desktop Favorites with audio (not synced silently to phone).",
                 )
             } else {
                 gettext(locale, "Saved to your Favorites and synced with WhatsApp.")
@@ -2100,9 +2097,9 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let add_label = if created.audio_path.is_some() {
                     if created.added_to_whatsapp {
-                        gettext(locale, "Saved to ZapFast")
+                        gettext(locale, "Saved to WhatZap Desktop")
                     } else {
-                        gettext(locale, "Save to ZapFast")
+                        gettext(locale, "Save to WhatZap Desktop")
                     }
                 } else if created.added_to_whatsapp {
                     gettext(locale, "Added to WhatsApp")
@@ -2750,7 +2747,7 @@ fn confirm_start_over(app: &mut App, ui: &mut egui::Ui) {
         &[
             &crate::i18n::gettext(
                 locale,
-                "ZapFast keeps your unreadable archive as a separate file, creates a new one, and asks you to link again. Linking again brings back recent history from your phone. Afterwards, remove the old ZapFast entry under Linked devices on your phone.",
+                "WhatZap Desktop keeps your unreadable archive as a separate file, creates a new one, and asks you to link again. Linking again brings back recent history from your phone. Afterwards, remove the old WhatZap Desktop entry under Linked devices on your phone.",
             ),
             &crate::i18n::gettext(
                 locale,

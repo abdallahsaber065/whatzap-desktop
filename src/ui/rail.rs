@@ -372,7 +372,10 @@ fn show_list_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
                 18.0,
                 palette.secondary,
                 palette.text,
-                &super::keys::label("Show the chat list (Ctrl+B)"),
+                &super::keys::label(&crate::i18n::gettext(
+                    app.locale,
+                    "Show the chat list (Ctrl+B)",
+                )),
             )
             .tab_stop(Stop::Sidebar)
             .clicked()
@@ -608,31 +611,42 @@ fn destination_button(
         // Same as before the rail: the label says what the click does now,
         // plus live update progress when checking/downloading/ready.
         Destination::Settings => {
+            let locale = app.locale;
             let tip = match &app.update_download {
                 crate::updates::DownloadState::Downloading { received, total } if *total > 0 => {
                     let pct = ((*received as f64 / *total as f64) * 100.0).clamp(0.0, 100.0);
-                    format!("Downloading update… {pct:.0}%")
+                    crate::i18n::gettext(locale, "Downloading update… {pct}%")
+                        .replace("{pct}", &format!("{pct:.0}"))
                 }
                 crate::updates::DownloadState::Downloading { .. } => {
-                    "Downloading update…".to_owned()
+                    crate::i18n::gettext(locale, "Downloading update…").into_owned()
                 }
-                crate::updates::DownloadState::Installing => "Installing update…".to_owned(),
-                crate::updates::DownloadState::Ready(_) => {
-                    "Update ready — click to restart & install".to_owned()
+                crate::updates::DownloadState::Installing => {
+                    crate::i18n::gettext(locale, "Installing update…").into_owned()
                 }
+                crate::updates::DownloadState::Ready(_) => crate::i18n::gettext(
+                    locale,
+                    "Update ready — click to restart & install",
+                )
+                .into_owned(),
                 _ if matches!(
                     app.update_check,
                     crate::updates::UpdateCheckState::Checking
                 ) =>
                 {
-                    "Checking for updates…".to_owned()
+                    crate::i18n::gettext(locale, "Checking for updates…").into_owned()
                 }
-                _ if app.update.is_some() => "Settings · Update available".to_owned(),
-                _ => super::keys::label(if lit {
-                    "Close settings (Ctrl+,)"
-                } else {
-                    "Settings (Ctrl+,)"
-                }),
+                _ if app.update.is_some() => {
+                    crate::i18n::gettext(locale, "Settings · Update available").into_owned()
+                }
+                _ => {
+                    let text = if lit {
+                        crate::i18n::gettext(locale, "Close settings (Ctrl+,)")
+                    } else {
+                        crate::i18n::gettext(locale, "Settings (Ctrl+,)")
+                    };
+                    super::keys::label(&text)
+                }
             };
             (Icon::Settings, Stop::Settings, tip)
         }

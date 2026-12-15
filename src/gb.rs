@@ -2253,7 +2253,7 @@ pub fn export_chat_media(
         .take(32)
         .collect();
     let folder = dest_root.join(format!(
-        "ZapFast-Media-{}",
+        "WhatZap Desktop-Media-{}",
         if safe_name.is_empty() { "chat" } else { &safe_name }
     ));
     std::fs::create_dir_all(&folder).map_err(|e| format!("Could not create folder: {e}"))?;

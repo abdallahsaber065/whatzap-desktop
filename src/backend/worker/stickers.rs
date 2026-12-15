@@ -83,6 +83,7 @@ const PACK_LIMIT: usize = 60;
 
 /// Zips, uploads, and builds a sticker pack message from a pack's files.
 async fn prepare_sticker_pack(
+    locale: crate::i18n::Locale,
     client: &Client,
     name: String,
     publisher: String,
@@ -101,14 +102,16 @@ async fn prepare_sticker_pack(
     }
     let first = stickers
         .first()
-        .ok_or("This pack has no stickers")?
+        .ok_or_else(|| crate::i18n::gettext(locale, "This pack has no stickers").into_owned())?
         .0
         .clone();
     let (cover, thumbnail) =
         tokio::task::spawn_blocking(move || super::super::sticker_import::pack_art(&first))
             .await
             .map_err(|error| error.to_string())?
-            .ok_or("Could not draw the pack's cover")?;
+            .ok_or_else(|| {
+                crate::i18n::gettext(locale, "Could not draw the pack's cover").into_owned()
+            })?;
     let pack_id: String = rand::random::<[u8; 16]>()
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -142,7 +145,9 @@ async fn prepare_sticker_pack(
         .sticker_pack_message
         .as_option()
         .map(sticker_pack_content)
-        .ok_or("Could not build the pack message")?;
+        .ok_or_else(|| {
+            crate::i18n::gettext(locale, "Could not build the pack message").into_owned()
+        })?;
     Ok(Prepared {
         message,
         content,
@@ -517,7 +522,10 @@ impl Worker {
         let hash = match super::super::sticker_store::save(&dir, path) {
             Ok(hash) => hash,
             Err(error) => {
-                self.emit(Event::Error(format!("Could not add to favorites: {error}")));
+                self.emit(Event::Error(
+                    crate::i18n::gettext(self.locale, "Could not add to favorites: {error}")
+                        .replace("{error}", &error.to_string()),
+                ));
                 return None;
             }
         };
@@ -1052,7 +1060,8 @@ impl Worker {
         let Some(client) = self.client.clone() else {
             if manual {
                 self.emit(Event::Error(
-                    "Connect to WhatsApp to sync your stickers.".to_owned(),
+                    crate::i18n::gettext(self.locale, "Connect to WhatsApp to sync your stickers.")
+                        .into_owned(),
                 ));
             }
             return;
@@ -1060,7 +1069,11 @@ impl Worker {
         if !matches!(self.status, LinkStatus::Connected) {
             if manual {
                 self.emit(Event::Error(
-                    "Wait for WhatsApp to connect before syncing stickers.".to_owned(),
+                    crate::i18n::gettext(
+                        self.locale,
+                        "Wait for WhatsApp to connect before syncing stickers.",
+                    )
+                    .into_owned(),
                 ));
             }
             return;
@@ -1122,17 +1135,29 @@ impl Worker {
                 self.favorite_fetches.len() + usize::from(!self.sticker_pace.is_empty());
             if complete {
                 if pending_favs > 0 || self.picker_downloads() > 0 {
-                    self.emit(Event::Info(format!(
-                        "Sync started: downloading stickers from your phone ({fav_count} local favorites)."
-                    )));
+                    self.emit(Event::Info(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Sync started: downloading stickers from your phone ({fav_count} local favorites).",
+                        )
+                        .replace("{fav_count}", &fav_count.to_string()),
+                    ));
                 } else {
-                    self.emit(Event::Info(format!(
-                        "Stickers synced ({fav_count} favorites)."
-                    )));
+                    self.emit(Event::Info(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Stickers synced ({fav_count} favorites).",
+                        )
+                        .replace("{fav_count}", &fav_count.to_string()),
+                    ));
                 }
             } else {
                 self.emit(Event::Error(
-                    "Could not sync all stickers right now. Try again shortly.".to_owned(),
+                    crate::i18n::gettext(
+                        self.locale,
+                        "Could not sync all stickers right now. Try again shortly.",
+                    )
+                    .into_owned(),
                 ));
             }
         }
@@ -1227,9 +1252,11 @@ impl Worker {
                     .cloned()
             });
         let Some(pack) = pack else {
-            self.emit(Event::StickerPackPreview(Err(
-                "This sticker pack is no longer available".to_owned(),
-            )));
+            self.emit(Event::StickerPackPreview(Err(crate::i18n::gettext(
+                self.locale,
+                "This sticker pack is no longer available",
+            )
+            .into_owned())));
             return;
         };
         let name = pack.name.clone().unwrap_or_default();
@@ -1256,24 +1283,31 @@ impl Worker {
             return;
         }
         let Some(client) = self.client.clone() else {
-            self.emit(Event::StickerPackPreview(Err(
-                "Connect to WhatsApp to open this sticker pack".to_owned(),
-            )));
+            self.emit(Event::StickerPackPreview(Err(crate::i18n::gettext(
+                self.locale,
+                "Connect to WhatsApp to open this sticker pack",
+            )
+            .into_owned())));
             return;
         };
         if attachment_is_too_large(pack.file_length) {
-            self.emit(Event::StickerPackPreview(Err(
-                ATTACHMENT_LIMIT_ERROR.to_owned()
-            )));
+            self.emit(Event::StickerPackPreview(Err(attachment_limit_text(
+                self.locale,
+            ))));
             return;
         }
         let commands = self.commands.clone();
+        let locale = self.locale;
+
         tokio::spawn(async move {
             let result = async {
                 let zip = client
                     .download(&pack, Default::default())
                     .await
-                    .map_err(|error| format!("Could not download the sticker pack: {error}"))?;
+                    .map_err(|error| {
+                        crate::i18n::gettext(locale, "Could not download the sticker pack: {error}")
+                            .replace("{error}", &error.to_string())
+                    })?;
                 let stickers: Vec<(String, Vec<String>)> = pack
                     .stickers
                     .iter()
@@ -1319,16 +1353,24 @@ impl Worker {
         match super::super::sticker_import::copy_pack(dir, &self.packs_dir(), name) {
             Ok(name) => {
                 self.emit_stickers();
-                self.emit(Event::Info(format!("Added sticker pack \"{name}\"")));
+                self.emit(Event::Info(
+                    crate::i18n::gettext(self.locale, "Added sticker pack \"{name}\"")
+                        .replace("{name}", &name.to_string()),
+                ));
             }
-            Err(error) => self.emit(Event::Error(format!("Could not add sticker pack: {error}"))),
+            Err(error) => self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "Could not add sticker pack: {error}")
+                    .replace("{error}", &sticker_failure(self.locale, &error)),
+            )),
         }
     }
 
     /// Sends one of our packs to a chat as a WhatsApp sticker pack.
     pub(super) fn send_sticker_pack(&mut self, chat: ChatId, dir: PathBuf) {
         let Some(client) = self.client.clone() else {
-            self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
+            self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
+            ));
             return;
         };
         let Some(pack) = self
@@ -1342,10 +1384,13 @@ impl Worker {
         let commands = self.commands.clone();
         let media = self.dirs.media_cache_dir();
         let me = self.me();
+        let locale = self.locale;
+
         tokio::spawn(async move {
             let outcome = async {
                 let prepared =
-                    prepare_sticker_pack(&client, pack.name, publisher, pack.stickers).await?;
+                    prepare_sticker_pack(locale, &client, pack.name, publisher, pack.stickers)
+                        .await?;
                 file_outbound(&client, &chat, &me, &media, prepared, None, Vec::new()).await
             }
             .await;
@@ -1362,7 +1407,13 @@ impl Worker {
                     let _ = commands.send(Command::Sent {
                         chat,
                         id: String::new(),
-                        error: Some(format!("Could not send the sticker pack: {error}")),
+                        error: Some(
+                            crate::i18n::gettext(
+                                locale,
+                                "Could not send the sticker pack: {error}",
+                            )
+                            .replace("{error}", &error.to_string()),
+                        ),
                     });
                 }
             }

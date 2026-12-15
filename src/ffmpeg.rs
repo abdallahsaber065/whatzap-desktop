@@ -289,7 +289,7 @@ fn provision_managed_ffmpeg() -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create FFmpeg dir: {e}"))?;
 
     let mut builder = reqwest::blocking::Client::builder()
-        .user_agent(format!("ZapFastPlus/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("WhatZapDesktop/{}", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(15))
         .timeout(std::time::Duration::from_secs(120));
     if let Some(proxy) = crate::proxy::reqwest_proxy()? {

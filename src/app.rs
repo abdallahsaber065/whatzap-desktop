@@ -25,9 +25,9 @@ use crate::theme::{self, Palette};
 
 /// The notice a failed attachment download shows, in the chat bubble and in
 /// the viewer alike: an expired file has a name of its own.
-fn download_notice(error: String) -> String {
+fn download_notice(locale: crate::i18n::Locale, error: String) -> String {
     if error.contains("403") || error.contains("404") {
-        "No longer available on WhatsApp's servers".to_owned()
+        crate::i18n::gettext(locale, "No longer available on WhatsApp's servers").into_owned()
     } else {
         error
     }
@@ -1045,6 +1045,9 @@ pub struct App {
     /// Whether the tray menu offers "Lock ZapFast": whether an app lock
     /// password was set when it last changed.
     tray_lockable: bool,
+    /// The language the tray menu was last said in. When the interface's
+    /// language moves away from it, `App::sync_tray` says the menu again.
+    tray_locale: crate::i18n::Locale,
     /// Whether the app is running without a window.
     pub window_hidden: bool,
     /// Whether window close should keep the process running.
@@ -1521,12 +1524,14 @@ fn tray_action(event: fastframe_tray::Event, window_hidden: bool) -> Option<Acti
 /// the menu never name a chat, so they are safe while locked.
 ///
 /// "Lock ZapFast" is always in the menu, hidden without a password;
-/// `App::sync_tray` shows or hides it as the password is set or removed.
-fn tray_config(lockable: bool) -> fastframe_tray::Config {
+/// `App::sync_tray` shows or hides it as the password is set or removed, and
+/// says the menu in the interface's language.
+fn tray_config(lockable: bool, locale: crate::i18n::Locale) -> fastframe_tray::Config {
+    use crate::i18n::gettext;
     use fastframe_tray::MenuItem;
     fastframe_tray::Config {
         id: "zapfast",
-        title: "ZapFast".into(),
+        title: "WhatZap Desktop".into(),
         icon: crate::util::app_icon_rgba,
         // Keep the full-colour AMOLED black and red logo in the taskbar/tray.
         template_icon: None,
@@ -1534,10 +1539,10 @@ fn tray_config(lockable: bool) -> fastframe_tray::Config {
         // installed icon's name would draw instead.
         themed_icon: false,
         menu: vec![
-            MenuItem::action(TRAY_SHOW, "Show or hide ZapFast"),
-            MenuItem::action(TRAY_LOCK, "Lock ZapFast").visible(lockable),
+            MenuItem::action(TRAY_SHOW, gettext(locale, "Show or hide WhatZap Desktop")),
+            MenuItem::action(TRAY_LOCK, gettext(locale, "Lock WhatZap Desktop")).visible(lockable),
             MenuItem::Separator,
-            MenuItem::action(TRAY_QUIT, "Quit"),
+            MenuItem::action(TRAY_QUIT, gettext(locale, "Quit")),
         ],
     }
 }
@@ -2045,6 +2050,7 @@ impl App {
             #[cfg(test)]
             test_raised: false,
             tray_lockable,
+            tray_locale: locale,
             window_hidden: false,
             hide_intent: false,
             wants_show: false,
@@ -2405,7 +2411,10 @@ impl App {
             match Account::detached(&self.dirs, id, crate::settings::AccountSettings::default()) {
                 Ok((account, _)) => account,
                 Err(error) => {
-                    self.toast_error(format!("Could not add an account: {error}"));
+                    self.toast_error(
+                        crate::i18n::gettext(self.locale, "Could not add an account: {error}")
+                            .replace("{error}", &error.to_string()),
+                    );
                     return;
                 }
             }
@@ -2413,7 +2422,10 @@ impl App {
             match Account::spawn(&self.dirs, id, &self.settings, &self.waker) {
                 Ok(account) => account,
                 Err(error) => {
-                    self.toast_error(format!("Could not add an account: {error}"));
+                    self.toast_error(
+                        crate::i18n::gettext(self.locale, "Could not add an account: {error}")
+                            .replace("{error}", &error.to_string()),
+                    );
                     return;
                 }
             }
@@ -2749,7 +2761,10 @@ impl App {
         }
         let waker = self.waker.clone();
         self.tray =
-            fastframe_tray::Tray::spawn(tray_config(self.tray_lockable), move || waker.wake());
+            fastframe_tray::Tray::spawn(tray_config(self.tray_lockable, self.locale), move || {
+                waker.wake()
+            });
+        self.tray_locale = self.locale;
         // No session bus, say: asked again only if the setting is turned
         // back on, not on every frame.
         self.tray_failed = self.tray.is_none();
@@ -2758,8 +2773,9 @@ impl App {
     }
 
     /// Offers "Lock ZapFast" in the tray exactly while an app lock password
-    /// is set, so setting or removing one changes the menu at once, and
-    /// makes the item when the setting that wants it is turned on.
+    /// is set, so setting or removing one changes the menu at once, says the
+    /// menu again when the interface's language changes, and makes the item
+    /// when the setting that wants it is turned on.
     fn sync_tray(&mut self) {
         if self.tray.is_none() {
             self.spawn_tray_if_wanted();
@@ -2777,6 +2793,18 @@ impl App {
                 tray.set_visible(TRAY_LOCK, lockable);
             }
         }
+        let locale = self.locale;
+        if self.tray_locale != locale
+            && let Some(tray) = &mut self.tray
+        {
+            tray.set_label(
+                TRAY_SHOW,
+                crate::i18n::gettext(locale, "Show or hide WhatZap Desktop"),
+            );
+            tray.set_label(TRAY_LOCK, crate::i18n::gettext(locale, "Lock WhatZap Desktop"));
+            tray.set_label(TRAY_QUIT, crate::i18n::gettext(locale, "Quit"));
+        }
+        self.tray_locale = locale;
         self.sync_tray_colour(Instant::now());
         // The same count as the taskbar's; a new icon only when it shows.
         let count = self.unread_chat_count_everywhere();
@@ -3214,6 +3242,7 @@ impl App {
         let waker = self.waker.clone();
         let sound = notification_sound(&self.settings, effective_chat_sound, is_group, for_us);
         self.notifications.show(
+            self.locale,
             title,
             body,
             picture,
@@ -3249,6 +3278,7 @@ impl App {
         let sound = notification_sound(&self.settings, None, is_group, false);
         let waker = self.waker.clone();
         self.notifications.show(
+            self.locale,
             title,
             body,
             None,
@@ -3385,7 +3415,7 @@ impl App {
         // the tray installs one when it makes its item on the first window.
         // Ours hands the tray its own events (#215).
         #[cfg(target_os = "macos")]
-        crate::macos::attach(ctx);
+        crate::macos::attach(ctx, self.locale);
         // The Dock first: on the first window the tray's item takes the
         // Dock's clicks over, and both are read.
         if let Some(dock) = &mut self.dock {
@@ -3677,7 +3707,7 @@ impl App {
 
     pub fn display_name_or(&self, id: &str, hint: Option<&str>) -> String {
         if self.me.as_deref() == Some(id) {
-            return "You".to_owned();
+            return crate::i18n::gettext(self.locale, "You").into_owned();
         }
         self.person_name(id, hint)
     }
@@ -3692,7 +3722,7 @@ impl App {
                 .me_name
                 .clone()
                 .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| "You".to_owned());
+                .unwrap_or_else(|| crate::i18n::gettext(self.locale, "You").into_owned());
         }
         self.person_name(id, None)
     }
@@ -3704,7 +3734,7 @@ impl App {
         {
             let participants = self.participant_names(chat);
             return if participants.is_empty() {
-                "Group".to_owned()
+                crate::i18n::gettext(self.locale, "Group").into_owned()
             } else {
                 participants
             };
@@ -3806,7 +3836,7 @@ impl App {
             None if crate::model::is_bot(id) => {
                 crate::i18n::gettext(self.locale, "AI assistant").into_owned()
             }
-            None => "Unknown".to_owned(),
+            None => crate::i18n::gettext(self.locale, "Unknown").into_owned(),
         }
     }
 
@@ -3897,6 +3927,9 @@ impl App {
     /// our own entry last in its tier.
     pub fn participant_list(&self, chat: &Chat) -> Vec<(String, String)> {
         let me = self.me.as_deref();
+        let locale = self.locale;
+        let you_label = crate::i18n::gettext(locale, "You").into_owned();
+        let unknown = crate::i18n::gettext(locale, "Unknown");
         let mut entries: Vec<(u8, u8, u8, String, String, String)> = chat
             .participants
             .iter()
@@ -3910,13 +3943,13 @@ impl App {
                     2
                 };
                 let name = if is_me {
-                    "You".to_owned()
+                    you_label.clone()
                 } else {
                     self.display_name(id)
                 };
                 let is_me_rank = u8::from(is_me);
                 let is_number_rank =
-                    u8::from(!is_me && (name.starts_with('+') || name == "Unknown"));
+                    u8::from(!is_me && (name.starts_with('+') || name == unknown.as_ref()));
                 let sort_key = name.trim_start_matches('~').to_lowercase();
                 (
                     role_rank,
@@ -3932,8 +3965,7 @@ impl App {
         entries
             .into_iter()
             .map(|(_, _, _, _, id, name)| (id, name))
-            .collect()
-    }
+            .collect()    }
 
     /// Group members matching the active composer mention query.
     ///
@@ -3980,6 +4012,8 @@ impl App {
 
     pub fn participant_names(&self, chat: &Chat) -> String {
         let me = self.me.as_deref();
+        // A number without a name is told by the name this language gives it.
+        let unknown = crate::i18n::gettext(self.locale, "Unknown");
         let mut names = Vec::new();
         let mut numbers = Vec::new();
         let mut seen = HashSet::new();
@@ -3989,7 +4023,7 @@ impl App {
             .filter(|id| Some(id.as_str()) != me && seen.insert(id.as_str()))
         {
             let name = self.display_name(id);
-            if name.starts_with('+') || name == "Unknown" {
+            if name.starts_with('+') || name == unknown {
                 numbers.push(name);
             } else {
                 names.push(self.short_name(id, name.trim_start_matches('~')).to_owned());
@@ -4016,7 +4050,7 @@ impl App {
         numbers.sort();
         counted.extend(numbers);
         if chat.participants.iter().any(|id| Some(id.as_str()) == me) {
-            counted.push("You".to_owned());
+            counted.push(crate::i18n::gettext(self.locale, "You").into_owned());
         }
         counted.join(", ")
     }
@@ -5113,7 +5147,12 @@ impl App {
             Event::PollCreated { chat, error } => {
                 self.poll_creating = false;
                 if let Some(error) = error {
-                    self.toast_error(crate::blocking::localize_error(self.locale, error));
+                    // The worker sends a draft's refusal back as its text.
+                    let error = match crate::model::PollRefusal::of_text(self.locale, &error) {
+                        Some(said) => said.into_owned(),
+                        None => crate::blocking::localize_error(self.locale, error),
+                    };
+                    self.toast_error(error);
                 } else if live && self.dialog == Some(Dialog::CreatePoll(chat)) {
                     self.dialog = None;
                     self.poll_draft = Default::default();
@@ -5350,6 +5389,7 @@ impl App {
                             };
                             let waker = self.waker.clone();
                             self.notifications.show(
+                                self.locale,
                                 title,
                                 body,
                                 picture,
@@ -5667,6 +5707,7 @@ impl App {
                     .as_ref()
                     .is_some_and(|(c, m)| *c == chat && *m == message);
                 let open = !self.events_hidden && self.open_chat.as_deref() == Some(chat.as_str());
+                let locale = self.locale;
                 if let Some(audio) = self.sticker_audio_mut(&chat, &message) {
                     match result {
                         Ok(path) => {
@@ -5681,7 +5722,7 @@ impl App {
                             }
                         }
                         Err(error) => {
-                            audio.state = MediaState::Failed(download_notice(error));
+                            audio.state = MediaState::Failed(download_notice(locale, error));
                             if wanted {
                                 self.sticker_audio_wanted = None;
                             }
@@ -5693,7 +5734,7 @@ impl App {
             }
             Event::Syncing(syncing) => {
                 if self.syncing && !syncing {
-                    self.toast("History loaded");
+                    self.toast(crate::i18n::gettext(self.locale, "History loaded"));
                 }
                 if live && !self.syncing && syncing {
                     self.announcer.say(
@@ -6460,6 +6501,7 @@ impl App {
                         };
                         let waker = self.waker.clone();
                         self.notifications.show(
+                            self.locale,
                             title,
                             body,
                             picture,
@@ -6720,13 +6762,19 @@ impl App {
             } => {
                 self.gb.group_member_selected.clear();
                 if failed.is_empty() {
-                    self.toast(format!("Updated {} member(s)", succeeded.len()));
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "Updated {count} member(s)")
+                            .replace("{count}", &succeeded.len().to_string()),
+                    );
                 } else {
-                    self.toast_error(format!(
-                        "Updated {} member(s), {} failed",
-                        succeeded.len(),
-                        failed.len()
-                    ));
+                    self.toast_error(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Updated {succeeded} member(s), {failed} failed",
+                        )
+                        .replace("{succeeded}", &succeeded.len().to_string())
+                        .replace("{failed}", &failed.len().to_string()),
+                    );
                 }
             }
             Event::ErrorResolved(message) => {
@@ -6777,7 +6825,7 @@ impl App {
                     .into_owned(),
                     crate::calls::CALL_LINKS_OFF => crate::i18n::gettext(
                         self.locale,
-                        "ZapFast can't join group calls yet: open the link on your phone.",
+                        "WhatZap Desktop can't join group calls yet: open the link on your phone.",
                     )
                     .into_owned(),
                     "Connect to WhatsApp to change disappearing messages." => {
@@ -6850,7 +6898,7 @@ impl App {
                     ),
                     ArchiveFailure::Write => crate::i18n::gettext(
                         self.locale,
-                        "WhatsApp updated this chat, but ZapFast could not save the change",
+                        "WhatsApp updated this chat, but WhatZap Desktop could not save the change",
                     ),
                 };
                 self.toast_error(message);
@@ -6963,7 +7011,7 @@ impl App {
                 if (live && self.announced_offline)
                     || matches!(self.link, LinkStatus::Disconnected { .. })
                 {
-                    self.toast("Back online");
+                    self.toast(crate::i18n::gettext(self.locale, "Back online"));
                 }
                 if live {
                     self.announced_offline = false;
@@ -7046,7 +7094,10 @@ impl App {
                 if !self.any_linked() {
                     self.forget_app_lock();
                 }
-                self.toast_error("This device was unlinked from your phone");
+                self.toast_error(crate::i18n::gettext(
+                    self.locale,
+                    "This device was unlinked from your phone",
+                ));
                 return;
             }
             LinkStatus::Failed(message) => self.toast_error(message.clone()),
@@ -7645,7 +7696,7 @@ impl App {
             }
             Refusal::Offline => crate::i18n::gettext(
                 self.locale,
-                "Not sent: ZapFast is not connected to WhatsApp.",
+                "Not sent: WhatZap Desktop is not connected to WhatsApp.",
             ),
             Refusal::QuoteUnavailable => crate::i18n::gettext(
                 self.locale,
@@ -7779,6 +7830,8 @@ impl App {
         card: Option<usize>,
         result: Result<PathBuf, String>,
     ) {
+        // Taken before the message's media is borrowed for the rest.
+        let locale = self.locale;
         if card.is_none()
             && let Some(progress) = self.download_progress.get_mut(chat)
         {
@@ -7807,7 +7860,7 @@ impl App {
                     media.state = MediaState::Idle;
                 }
                 Err(error) => {
-                    media.state = MediaState::Failed(download_notice(error.clone()));
+                    media.state = MediaState::Failed(download_notice(self.locale, error.clone()));
                 }
             }
         }
@@ -7841,7 +7894,7 @@ impl App {
                 Err(error) => {
                     self.viewer_media_state.insert(
                         id.to_owned(),
-                        MediaState::Failed(download_notice(error.clone())),
+                        MediaState::Failed(download_notice(self.locale, error.clone())),
                     );
                 }
             }
@@ -7881,7 +7934,7 @@ impl App {
                 }
                 Err(error) => {
                     log::warn!("attachment download failed; details are shown in the bubble");
-                    media.state = MediaState::Failed(download_notice(error));
+                    media.state = MediaState::Failed(download_notice(locale, error));
                     Err(())
                 }
             }
@@ -8821,7 +8874,7 @@ impl App {
 
     fn stage_all(&mut self, items: impl IntoIterator<Item = Pending>) {
         if self.open_chat.is_none() {
-            self.toast_error("Open a chat first");
+            self.toast_error(crate::i18n::gettext(self.locale, "Open a chat first"));
             return;
         }
         let limit = self
@@ -8838,9 +8891,14 @@ impl App {
             self.stage(item);
         }
         if truncated > 0 {
-            self.toast(format!(
-                "Batch limit of {limit} attachment(s) reached ({truncated} skipped)"
-            ));
+            self.toast(
+                crate::i18n::gettext(
+                    self.locale,
+                    "Batch limit of {limit} attachment(s) reached ({truncated} skipped)",
+                )
+                .replace("{limit}", &limit.to_string())
+                .replace("{truncated}", &truncated.to_string()),
+            );
         }
         self.focus_composer = true;
     }
@@ -9050,19 +9108,23 @@ impl App {
     #[allow(dead_code)]
     fn send_files(&mut self, paths: Vec<PathBuf>) {
         let Some(chat) = self.open_chat.clone() else {
-            self.toast_error("Open a chat first");
+            self.toast_error(crate::i18n::gettext(self.locale, "Open a chat first"));
             return;
         };
         if paths.is_empty() {
             return;
         }
         self.flush_deferred_receipts(&chat);
-        self.toast(format!(
-            "Sending {} file{}…",
-            paths.len(),
-            if paths.len() == 1 { "" } else { "s" }
-        ));
-        self.backend.send(Command::SendFiles {
+        // The count takes this language's own plural form.
+        self.toast(
+            crate::i18n::ngettext(
+                self.locale,
+                "Sending {} file…",
+                "Sending {} files…",
+                paths.len() as u32,
+            )
+            .replace("{}", &paths.len().to_string()),
+        );        self.backend.send(Command::SendFiles {
             chat,
             paths,
             documents: false,
@@ -9752,7 +9814,7 @@ impl App {
                         self.apply(
                             Action::StartChat {
                                 id,
-                                name: "You".to_owned(),
+                                name: crate::i18n::gettext(self.locale, "You").into_owned(),
                                 dismiss_dialog: true,
                             },
                             ctx,
@@ -9908,7 +9970,7 @@ impl App {
                             self.backend.send(Command::CreatePoll { chat, draft });
                             self.follow_sent_chat();
                         }
-                        Err(error) => self.toast_error(error),
+                        Err(error) => self.toast_error(error.said(self.locale)),
                     }
                 }
             }
@@ -9958,7 +10020,10 @@ impl App {
                     return;
                 };
                 if conversation.fetching_phone {
-                    self.toast("History is already being requested for this chat");
+                    self.toast(crate::i18n::gettext(
+                        self.locale,
+                        "History is already being requested for this chat",
+                    ));
                     return;
                 }
                 if conversation.message(&message).is_none() {
@@ -9967,7 +10032,10 @@ impl App {
                 conversation.fetching_phone = true;
                 conversation.phone_explicit = true;
                 self.backend.send(Command::ReloadHistory { chat, message });
-                self.toast("Requesting earlier messages from your phone");
+                self.toast(crate::i18n::gettext(
+                    self.locale,
+                    "Requesting earlier messages from your phone",
+                ));
             }
             Action::ToggleMotion { chat, message } => {
                 let playing = (chat, message);
@@ -10033,6 +10101,8 @@ impl App {
                 chat,
                 message,
             } => {
+                // Taken before the message's media is borrowed below.
+                let locale = self.locale;
                 // The viewer browses the album the archive holds, which reaches
                 // older messages than the loaded transcript: the message may be
                 // absent from `conversations` and still be in the archive, where
@@ -10055,9 +10125,11 @@ impl App {
                         {
                             if media.size > download_rules.max_auto_bytes() {
                                 let max_mb = download_rules.max_auto_mb.max(1);
-                                let notice = format!(
-                                    "This attachment is larger than the {max_mb} MiB automatic download limit"
-                                );
+                                let notice = crate::i18n::gettext(
+                                    locale,
+                                    "This attachment is larger than the {max_mb} MiB automatic download limit",
+                                )
+                                .replace("{max_mb}", &max_mb.to_string());
                                 media.state = MediaState::Failed(notice.clone());
                                 self.viewer_media_state
                                     .insert(message.clone(), MediaState::Failed(notice));
@@ -10069,8 +10141,7 @@ impl App {
                                 .insert(message.clone(), MediaState::Downloading);
                             return;
                         }
-                        media.state = MediaState::Downloading;
-                    }
+                        media.state = MediaState::Downloading;                    }
                 }
                 if let Some(listing) = self
                     .info_media
@@ -10103,6 +10174,8 @@ impl App {
                 // decoded afresh rather than answered with this failure.
                 crate::animation::forget(ctx, &path);
                 crate::image_cache::forget(ctx, &crate::util::image_uri(&path));
+                // Taken before the message's media is borrowed below.
+                let locale = self.locale;
                 let Some(media) = self
                     .conversations
                     .get_mut(&chat)
@@ -10118,7 +10191,10 @@ impl App {
                     // own, or one that never decodes would download forever:
                     // the bubble offers the retry, as a failed download does.
                     log::warn!("a downloaded attachment could not be displayed");
-                    media.state = MediaState::Failed("ZapFast could not display this file".into());
+                    media.state = MediaState::Failed(
+                        crate::i18n::gettext(locale, "WhatZap Desktop could not display this file")
+                            .into_owned(),
+                    );
                 } else if !matches!(media.state, MediaState::Downloading) {
                     // Gone from the disk: it downloads again like any
                     // attachment that was never downloaded.
@@ -10380,12 +10456,21 @@ impl App {
             }
             Action::PrintFile(path) => {
                 if !path.is_file() {
-                    self.toast("File is no longer available on disk.");
+                    self.toast(crate::i18n::gettext(
+                        self.locale,
+                        "File is no longer available on disk.",
+                    ));
                 } else {
                     let result = print_local_file(&path);
                     match result {
-                        Ok(()) => self.toast("Sent document to printer."),
-                        Err(err) => self.toast(format!("Could not print document: {err}")),
+                        Ok(()) => self.toast(crate::i18n::gettext(
+                            self.locale,
+                            "Sent document to printer.",
+                        )),
+                        Err(err) => self.toast(
+                            crate::i18n::gettext(self.locale, "Could not print document: {error}")
+                                .replace("{error}", &err),
+                        ),
                     }
                 }
             }
@@ -10457,10 +10542,19 @@ impl App {
             Action::OpenFolder(path) => {
                 if path.is_dir() {
                     if let Err(error) = open::that_detached(&path) {
-                        self.toast_error(format!("Could not open the folder: {error}"));
+                        self.toast_error(
+                            crate::i18n::gettext(
+                                self.locale,
+                                "Could not open the folder: {error}",
+                            )
+                            .replace("{error}", &error.to_string()),
+                        );
                     }
                 } else {
-                    self.toast_error("The folder is unavailable");
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "The folder is unavailable",
+                    ));
                 }
             }
             Action::OpenUrl(url) => {
@@ -10475,7 +10569,7 @@ impl App {
                     } else {
                         self.toast(crate::i18n::gettext(
                             self.locale,
-                            "ZapFast can't join group calls yet: open the link on your phone.",
+                            "WhatZap Desktop can't join group calls yet: open the link on your phone.",
                         ));
                     }
                 } else if let Some(code) = crate::safety::group_invite_code(&url) {
@@ -10491,14 +10585,20 @@ impl App {
                         ctx.open_url(egui::OpenUrl::new_tab(url));
                     }
                 } else {
-                    self.toast_error("This link type cannot be opened from ZapFast");
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "This link type cannot be opened from WhatZap Desktop",
+                    ));
                 }
             }
             Action::OpenUrlExternal(url) => {
                 if let Some(url) = crate::safety::external_url(&url) {
                     ctx.open_url(egui::OpenUrl::new_tab(url));
                 } else {
-                    self.toast_error("This link type cannot be opened from ZapFast");
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "This link type cannot be opened from WhatZap Desktop",
+                    ));
                 }
             }
             Action::JoinCallLink {
@@ -10528,7 +10628,7 @@ impl App {
             }
             Action::CopyText(text) => {
                 ctx.copy_text(text);
-                self.toast("Copied");
+                self.toast(crate::i18n::gettext(self.locale, "Copied"));
             }
             Action::CopyImage(path) => {
                 self.backend.send(Command::PrepareClipboardImage(path));
@@ -11288,9 +11388,13 @@ impl App {
             Action::GbPickChatWallpaperImage(chat) => {
                 let tx = self.gb.ensure_bg_channel();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 std::thread::spawn(move || {
                     if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                        .add_filter(
+                            crate::i18n::gettext(locale, "Images"),
+                            &["png", "jpg", "jpeg", "webp"],
+                        )
                         .pick_file()
                     {
                         let _ = tx.send(crate::gb::GbBgEvent::ChatWallpaperPicked { chat, path });
@@ -11543,7 +11647,10 @@ impl App {
                     self.backend
                         .send(Command::PreviewVoiceEffect { samples, effect });
                 } else {
-                    self.toast_error("Record a voice message first to preview the effect");
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "Record a voice message first to preview the effect",
+                    ));
                 }
             }
             Action::GbForwardAudioAsVoice { chat, message } => {
@@ -12028,10 +12135,14 @@ impl App {
             Action::GbExportBackup => {
                 let tx = self.gb.ensure_bg_channel();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 std::thread::spawn(move || {
                     if let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("zapfast-backup.zfbackup")
-                        .add_filter("ZapFast Backup", &["zfbackup"])
+                        .set_file_name("whatzap-backup.zfbackup")
+                        .add_filter(
+                            crate::i18n::gettext(locale, "WhatZap Desktop Backup"),
+                            &["zfbackup"],
+                        )
                         .save_file()
                     {
                         let _ = tx.send(crate::gb::GbBgEvent::BackupExportTarget(path));
@@ -12042,9 +12153,13 @@ impl App {
             Action::GbImportBackup => {
                 let tx = self.gb.ensure_bg_channel();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 std::thread::spawn(move || {
                     if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("ZapFast Backup", &["zfbackup"])
+                        .add_filter(
+                            crate::i18n::gettext(locale, "WhatZap Desktop Backup"),
+                            &["zfbackup"],
+                        )
                         .pick_file()
                     {
                         let _ = tx.send(crate::gb::GbBgEvent::BackupImportSource(path));
@@ -12056,19 +12171,27 @@ impl App {
                 if self.gb.transfer_passphrase.chars().count()
                     < crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS
                 {
-                    let msg = format!(
-                        "Transfer passphrase must be at least {} characters",
-                        crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS
+                    let msg = crate::i18n::gettext(
+                        self.locale,
+                        "Transfer passphrase must be at least {count} characters",
+                    )
+                    .replace(
+                        "{count}",
+                        &crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS.to_string(),
                     );
                     self.gb.transfer_status = Some(msg.clone());
                     self.toast_error(msg);
                 } else {
                     let tx = self.gb.ensure_bg_channel();
                     let waker = self.waker.clone();
+                    let locale = self.locale;
                     std::thread::spawn(move || {
                         if let Some(path) = rfd::FileDialog::new()
-                            .set_file_name("zapfast-history.zftransfer")
-                            .add_filter("ZapFast Transfer", &["zftransfer"])
+                            .set_file_name("whatzap-history.zftransfer")
+                            .add_filter(
+                                crate::i18n::gettext(locale, "WhatZap Desktop Transfer"),
+                                &["zftransfer"],
+                            )
                             .save_file()
                         {
                             let _ = tx.send(crate::gb::GbBgEvent::TransferExportTarget(path));
@@ -12081,18 +12204,26 @@ impl App {
                 if self.gb.transfer_passphrase.chars().count()
                     < crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS
                 {
-                    let msg = format!(
-                        "Transfer passphrase must be at least {} characters",
-                        crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS
+                    let msg = crate::i18n::gettext(
+                        self.locale,
+                        "Transfer passphrase must be at least {count} characters",
+                    )
+                    .replace(
+                        "{count}",
+                        &crate::archive::transfer::MIN_TRANSFER_PASSPHRASE_CHARS.to_string(),
                     );
                     self.gb.transfer_status = Some(msg.clone());
                     self.toast_error(msg);
                 } else {
                     let tx = self.gb.ensure_bg_channel();
                     let waker = self.waker.clone();
+                    let locale = self.locale;
                     std::thread::spawn(move || {
                         if let Some(path) = rfd::FileDialog::new()
-                            .add_filter("ZapFast Transfer", &["zftransfer"])
+                            .add_filter(
+                                crate::i18n::gettext(locale, "WhatZap Desktop Transfer"),
+                                &["zftransfer"],
+                            )
                             .pick_file()
                         {
                             let _ = tx.send(crate::gb::GbBgEvent::TransferImportSource(path));
@@ -12205,20 +12336,22 @@ impl App {
                     );
                     let tx = self.gb.ensure_bg_channel();
                     let waker = self.waker.clone();
+                    let locale = self.locale;
                     std::thread::spawn(move || {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_file_name(&default_name)
-                            .add_filter("CSV", &["csv"])
+                            .add_filter(crate::i18n::gettext(locale, "CSV"), &["csv"])
                             .save_file()
                         {
                             let event = match std::fs::write(&path, csv.as_bytes()) {
-                                Ok(()) => crate::gb::GbBgEvent::ToastOk(format!(
-                                    "Group members exported to {}",
-                                    path.display()
-                                )),
-                                Err(err) => crate::gb::GbBgEvent::ToastErr(format!(
-                                    "Could not export CSV: {err}"
-                                )),
+                                Ok(()) => crate::gb::GbBgEvent::ToastOk(
+                                    crate::i18n::gettext(locale, "Group members exported to {path}")
+                                        .replace("{path}", &path.display().to_string()),
+                                ),
+                                Err(err) => crate::gb::GbBgEvent::ToastErr(
+                                    crate::i18n::gettext(locale, "Could not export CSV: {error}")
+                                        .replace("{error}", &err.to_string()),
+                                ),
                             };
                             let _ = tx.send(event);
                             waker.wake();
@@ -12293,7 +12426,10 @@ impl App {
                         }
                         self.focus_composer = true;
                     } else {
-                        self.toast("No other admins found in this group");
+                        self.toast(crate::i18n::gettext(
+                            self.locale,
+                            "No other admins found in this group",
+                        ));
                     }
                 }
             }
@@ -12980,8 +13116,7 @@ impl App {
             Action::SendGif(gif) => {
                 if let Some(chat) = self.open_chat.clone() {
                     self.flush_deferred_receipts(&chat);
-                    self.toast("Sending GIF…");
-                    let quoting = self.reply_to.take();
+                    self.toast(crate::i18n::gettext(self.locale, "Sending GIF…"));                    let quoting = self.reply_to.take();
                     self.backend.send(Command::SendGif { chat, gif, quoting });
                     self.picker = None;
                     self.follow_outgoing();
@@ -13091,7 +13226,10 @@ impl App {
                         ));
                         return;
                     }
-                    self.toast(format!("You can only pin {} chats", self.pin_limit));
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "You can only pin {limit} chats")
+                            .replace("{limit}", &self.pin_limit.to_string()),
+                    );
                     return;
                 }
                 if let Some(known) = self.chat_mut(&chat) {
@@ -13444,7 +13582,7 @@ impl App {
                     self.toast_error(
                         crate::i18n::gettext(
                             self.locale,
-                            "You have {limit} labels, the most ZapFast keeps.",
+                            "You have {limit} labels, the most WhatZap Desktop keeps.",
                         )
                         .replace("{limit}", &crate::archive::LABEL_LIMIT.to_string()),
                     );
@@ -13812,7 +13950,13 @@ impl App {
                 for account in &self.accounts {
                     account.backend.send(Command::SetLocale(self.locale));
                 }
-                self.mark_settings_dirty();
+                // So do the names a group's member list was built with.
+                self.info_members = None;                // The worker's own words follow the interface's language.
+                for account in &self.accounts {
+                    account.backend.send(Command::SetLocale(self.locale));
+                }
+                // So do the names a group's member list was built with.
+                self.info_members = None;                self.mark_settings_dirty();
             }
             Action::SetCustomTheme(filename) => {
                 if let Some(theme) = self.custom_themes.find(&filename) {
@@ -14144,9 +14288,10 @@ impl App {
             Action::PairWithPhone(phone) => {
                 let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
                 if digits.len() < 7 {
-                    self.toast_error(
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
                         "Enter the phone number with its country code, using digits only",
-                    );
+                    ));
                 } else {
                     self.backend.send(Command::PairWithPhone(digits));
                 }
@@ -14609,12 +14754,18 @@ impl App {
             self.attachment_missing(path);
         } else if allowed && path.is_file() {
             if let Err(error) = open(&path) {
-                self.toast_error(format!("Could not open the attachment: {error}"));
+                self.toast_error(
+                    crate::i18n::gettext(self.locale, "Could not open the attachment: {error}")
+                        .replace("{error}", &error.to_string()),
+                );
             } else {
                 self.video.hand_over(&path);
             }
         } else {
-            self.toast("For safety, open this file yourself from its folder");
+            self.toast(crate::i18n::gettext(
+                self.locale,
+                "For safety, open this file yourself from its folder",
+            ));
             if let Some(folder) = path.parent() {
                 self.actions.push(Action::OpenFolder(folder.to_owned()));
             }
@@ -14874,12 +15025,21 @@ impl App {
                 self.start_with_system = crate::autostart::switch(state);
                 if outcome.changed && matches!(state, fastframe_autostart::State::NeedsApproval(_))
                 {
-                    self.toast("Allow ZapFast in System Settings, under Login Items.");
+                    self.toast(crate::i18n::gettext(
+                        self.locale,
+                        "Allow WhatZap Desktop in System Settings, under Login Items.",
+                    ));
                 }
             }
             Err(error) => {
                 if outcome.changed {
-                    self.toast_error(format!("Could not change the login item: {error}"));
+                    self.toast_error(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Could not change the login item: {error}",
+                        )
+                        .replace("{error}", &error),
+                    );
                 }
             }
         }
@@ -17104,8 +17264,10 @@ impl App {
         }
         if let Some(res) = crate::ffmpeg::take_download_status() {
             match res {
-                Ok(_) => self
-                    .toast("FFmpeg downloaded and SHA-256 verified. You can retry the action now."),
+                Ok(_) => self.toast(crate::i18n::gettext(
+                    self.locale,
+                    "FFmpeg downloaded and SHA-256 verified. You can retry the action now.",
+                )),
                 Err(err) => self.toast_error(err),
             }
             ctx.request_repaint();
@@ -17205,7 +17367,10 @@ impl App {
                             self.settings.gb.emoji_custom_dir.clone(),
                             Some(self.dirs.cache.clone()),
                         );
-                        self.toast(format!("Custom emoji folder set: {}", path.display()));
+                        self.toast(
+                    crate::i18n::gettext(self.locale, "Custom emoji folder set: {path}")
+                        .replace("{path}", &path.display().to_string()),
+                );
                     }
                     crate::gb::GbBgEvent::StatusMediaPicked {
                         path,
@@ -17487,6 +17652,7 @@ impl App {
                     let waker = self.waker.clone();
                     let sound = self.settings.mention_sound.clone();
                     self.notifications.show(
+                        self.locale,
                         title,
                         body,
                         picture,
@@ -20757,6 +20923,50 @@ mod tests {
         );
     }
 
+    /// The worker's own words, its file dialog titles and failure texts,
+    /// follow the interface's language: a change reaches every account's
+    /// worker, the hidden account's too.
+    #[test]
+    fn the_interface_language_reaches_every_worker() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = two_accounts(directory.path());
+        let ctx = egui::Context::default();
+        app.apply(
+            Action::SetInterfaceLanguage(Some(crate::i18n::Locale::Dutch)),
+            &ctx,
+        );
+        assert_eq!(app.locale, crate::i18n::Locale::Dutch);
+        assert!(
+            std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(
+                command,
+                Command::SetLocale(locale) if locale == crate::i18n::Locale::Dutch
+            )),
+            "the hidden account's worker is told too"
+        );
+    }
+
+    /// A group's member list keeps the names it was built with, so a change
+    /// of language drops it: the open panel builds it again in the new one.
+    #[test]
+    fn a_change_of_language_drops_the_groups_member_list() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = two_accounts(directory.path());
+        let ctx = egui::Context::default();
+        let group = "120363000000000001@g.us";
+        app.info_members = Some((
+            group.to_owned(),
+            vec![("1@s.whatsapp.net".to_owned(), "You".to_owned())],
+        ));
+        app.apply(
+            Action::SetInterfaceLanguage(Some(crate::i18n::Locale::Dutch)),
+            &ctx,
+        );
+        assert!(
+            app.info_members.is_none(),
+            "built again in the new language"
+        );
+    }
+
     /// `zapfast quit` takes the tray's Quit path, and does even behind the
     /// app lock, since quitting reveals nothing.
     #[test]
@@ -21331,7 +21541,11 @@ mod tests {
         assert_eq!(super::tray_colour(Some(true)), IconColour::Original);
         assert_eq!(super::tray_colour(Some(false)), IconColour::Original);
         assert_eq!(super::tray_colour(None), IconColour::Original);
-        assert!(super::tray_config(false).template_icon.is_none());
+        assert!(
+            super::tray_config(false, crate::i18n::Locale::default())
+                .template_icon
+                .is_none()
+        );
     }
 
     #[test]
@@ -22746,6 +22960,8 @@ mod tests {
                 video: false,
                 path: Some(PathBuf::from(format!("/fixture/{index}.png"))),
                 thumbnail: None,
+                sender: String::new(),
+                sender_name: None,
             })
             .collect();
         app.viewer_media_chat = Some(chat);
@@ -23308,6 +23524,8 @@ mod tests {
             video: false,
             path: Some(PathBuf::from(format!("/fixture/{id}.png"))),
             thumbnail: None,
+            sender: String::new(),
+            sender_name: None,
         };
         app.viewer_media = vec![item("m0"), item("m1")];
         app.viewer_media_chat = Some(chat.into());
@@ -24821,16 +25039,48 @@ mod tests {
         ));
         for lockable in [false, true] {
             assert_eq!(
-                super::tray_config(lockable).menu,
+                super::tray_config(lockable, crate::i18n::Locale::default()).menu,
                 [
-                    fastframe_tray::MenuItem::action(super::TRAY_SHOW, "Show or hide ZapFast"),
-                    fastframe_tray::MenuItem::action(super::TRAY_LOCK, "Lock ZapFast")
+                    fastframe_tray::MenuItem::action(super::TRAY_SHOW, "Show or hide WhatZap Desktop"),
+                    fastframe_tray::MenuItem::action(super::TRAY_LOCK, "Lock WhatZap Desktop")
                         .visible(lockable),
                     fastframe_tray::MenuItem::Separator,
                     fastframe_tray::MenuItem::action(super::TRAY_QUIT, "Quit"),
                 ]
             );
         }
+    }
+
+    /// The tray menu's words are the interface's language, and a change of
+    /// language is noted for the menu at once, not at the next start.
+    #[test]
+    fn the_tray_menu_follows_the_interface_language() {
+        use crate::i18n::Locale;
+        let dutch = super::tray_config(false, Locale::Dutch);
+        assert_eq!(
+            dutch.menu,
+            [
+                fastframe_tray::MenuItem::action(
+                    super::TRAY_SHOW,
+                    crate::i18n::gettext(Locale::Dutch, "Show or hide WhatZap Desktop")
+                ),
+                fastframe_tray::MenuItem::action(
+                    super::TRAY_LOCK,
+                    crate::i18n::gettext(Locale::Dutch, "Lock WhatZap Desktop")
+                )
+                .visible(false),
+                fastframe_tray::MenuItem::Separator,
+                fastframe_tray::MenuItem::action(
+                    super::TRAY_QUIT,
+                    crate::i18n::gettext(Locale::Dutch, "Quit")
+                ),
+            ]
+        );
+        let mut app = app();
+        assert_eq!(app.tray_locale, Locale::default());
+        app.locale = Locale::Dutch;
+        app.handle_tray();
+        assert_eq!(app.tray_locale, Locale::Dutch);
     }
 
     /// The tray offers "Lock ZapFast" as soon as a password is set and stops
@@ -33357,6 +33607,18 @@ mod name_tests {
         assert_eq!(app.display_name(hidden), masked);
     }
 
+    /// What we ourselves are called reads in the interface's language, as the
+    /// rest of the list does: Dutch reads "Jij" where it read "You" (#1150).
+    #[test]
+    fn our_own_name_reads_in_the_interface_language() {
+        let mut app = app();
+        let me = app.me.clone().expect("the account's own id");
+        app.locale = crate::i18n::Locale::Dutch;
+        let you = crate::i18n::gettext(app.locale, "You");
+        assert_ne!(you, "You", "the catalog translates the name");
+        assert_eq!(app.display_name_or(&me, None), you);
+    }
+
     #[test]
     fn group_members_go_by_their_whole_saved_first_name() {
         let mut app = app();
@@ -33961,7 +34223,7 @@ mod app_lock_tests {
         app.recording = Some(Recorder::rehearsal());
         advance(&now, Duration::from_secs(61));
         app.background_frame(&ctx);
-        assert!(!app.app_lock.is_locked(), "recording is using ZapFast");
+        assert!(!app.app_lock.is_locked(), "recording is using WhatZap Desktop");
         app.recording = Some(Recorder::paused_rehearsal());
         advance(&now, Duration::from_secs(61));
         app.background_frame(&ctx);
@@ -34198,7 +34460,7 @@ mod app_lock_tests {
         app.lock_app();
         app.maybe_notify(CHAT, &message);
         let shown = app.notifications.shown.last().unwrap();
-        assert_eq!(shown.title, "ZapFast");
+        assert_eq!(shown.title, "WhatZap Desktop");
         assert_eq!(shown.body, "New message");
         assert_eq!(shown.picture, None);
         assert_eq!(
@@ -34233,7 +34495,7 @@ mod app_lock_tests {
         app.settings.notification_content = false;
         app.maybe_notify(CHAT, &message);
         let shown = app.notifications.shown.last().unwrap().clone();
-        assert_eq!(shown.title, "ZapFast");
+        assert_eq!(shown.title, "WhatZap Desktop");
         assert_eq!(shown.body, "New message");
         assert_eq!(shown.picture, None);
         assert_eq!(shown.sound, app.settings.message_sound);
@@ -34619,7 +34881,7 @@ mod app_lock_tests {
         let after = Instant::now();
         app.flush_pending_notifications(after + READ_SYNC_GRACE + Duration::from_millis(10));
         assert_eq!(app.notifications.shown.len(), 1);
-        assert_eq!(app.notifications.shown[0].title, "ZapFast");
+        assert_eq!(app.notifications.shown[0].title, "WhatZap Desktop");
         assert_eq!(app.notifications.shown[0].body, "New message");
     }
 

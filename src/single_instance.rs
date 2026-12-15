@@ -302,7 +302,7 @@ fn legacy_request(mut stream: TcpStream, verb: &str) -> std::io::Result<()> {
     } else {
         Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "the port is held by something other than ZapFast",
+            "the port is held by something other than WhatZap Desktop",
         ))
     }
 }
@@ -527,7 +527,7 @@ mod tests {
         let silent = |_: TcpStream, _: &str| {
             Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "not ZapFast",
+                "not WhatZap Desktop",
             ))
         };
         assert!(legacy_port_holds_a_copy("ping", Ok(connect(port)), silent));
