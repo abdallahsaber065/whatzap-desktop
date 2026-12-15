@@ -8987,7 +8987,7 @@ fn context_menu(
 
     // Destructive actions cleanly separated at the bottom.
     widgets::menu_separator(ui, &palette);
-    let can_revoke = revoke_blocker(message, view.now).is_none();
+    let can_revoke = revoke_blocker(message, view.now, view.chat.can_manage_group()).is_none();
     if can_revoke
         && widgets::menu_item(
             ui,
@@ -13547,6 +13547,7 @@ fn attachment(
 ) {
     let palette = view.palette;
     let category = crate::pdf_viewer::FileCategory::classify(title, &media.mime);
+    let mut cut = false;
     let response = Frame::new()
         .fill(palette.window.gamma_multiply(0.35))
         .corner_radius(CornerRadius::same(10))
@@ -13641,7 +13642,7 @@ fn attachment(
                     );
                     let rows = name.galley.rows.len().max(1) as f32;
                     let taller = name.size().y * (rows - 1.0) / rows;
-                    let cut = name.galley.elided;
+                    cut = name.galley.elided;
                     let column = |ui: &mut egui::Ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;

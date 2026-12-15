@@ -77,6 +77,8 @@ pub struct Account {
     /// microseconds, and repeating it for every chat on every frame made the
     /// whole window slow for as long as the search was open.
     pub search_keys: RefCell<HashMap<String, String>>,
+    /// The open forwarding picker can outgrow the shared phone formatting cache.
+    pub forward_titles: RefCell<HashMap<ChatId, String>>,
     pub typing: HashMap<ChatId, Vec<(String, ChatActivity, Instant)>>,
     pub presence: HashMap<String, crate::app::Presence>,
     pub account_receipts_off: bool,
@@ -225,6 +227,7 @@ impl Account {
             search_hits: Vec::new(),
             search_due: None,
             search_keys: RefCell::new(HashMap::new()),
+            forward_titles: RefCell::default(),
             typing: HashMap::new(),
             presence: HashMap::new(),
             account_receipts_off: false,

@@ -15167,7 +15167,6 @@ impl Worker {
             None => None,
         };
         let (files, restore) = self.start_revoke(&chat, &id);
-        self.revokes.insert((chat.clone(), id.clone()));
         let commands = self.commands.clone();
         let session = self.account_session;
         tokio::spawn(async move {
@@ -15180,7 +15179,11 @@ impl Worker {
                 None => Ok(RevokeType::Sender),
             };
             let result = match kind {
-                Ok(kind) => client.revoke_message_raw(jid, id.clone(), kind).await,
+                Ok(kind) => client
+                    .revoke_message_raw(jid, id.clone(), kind)
+                    .await
+                    .map(|_| ())
+                    .map_err(|error| error.to_string()),
                 Err(error) => Err(error),
             };
             let command = match result {
@@ -25906,6 +25909,7 @@ mod tests {
         worker.archive.set_ephemeral(&chat, 86_400, 1).unwrap();
 
         let make_media = |mime: &str| Media {
+            view_once: false,
             mime: mime.into(),
             size: 4096,
             width: Some(1280),
