@@ -18589,6 +18589,9 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     {
         return None;
     }
+    if base.status_mention_message.is_set() {
+        return unsupported("status_mention");
+    }
     if let Some(invite) = base.group_invite_message.as_option() {
         return Some(group_invites::content(invite));
     }

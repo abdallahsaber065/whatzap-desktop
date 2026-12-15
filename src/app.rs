@@ -7985,10 +7985,7 @@ impl App {
                     .map(|chat| UnreadDivider {
                         chat: id.clone(),
                         count: chat.unread,
-                        // Groups automatically open at the most recent messages;
-                        // marking `placed = true` preserves the divider when
-                        // scrolling up without blocking `scroll_to_bottom`.
-                        placed: id.ends_with("@g.us"),
+                        placed: false,
                     });
             self.open_draft_priority = self.parked_draft(&id);
             self.composer = self.drafts.remove(&id).unwrap_or_default();

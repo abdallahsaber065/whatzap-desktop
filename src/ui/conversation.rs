@@ -8120,6 +8120,8 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
         gettext(locale, "Delete for everyone"),
         gettext(locale, "Delete for me"),
         gettext(locale, "Add to favorites"),
+        gettext(locale, "Create sticker"),
+        gettext(locale, "Create audio sticker"),
         gettext(locale, "Remove from favorites"),
         gettext(locale, "Save sticker (PNG)"),
         gettext(locale, "Save sticker (WebP)"),
@@ -10435,6 +10437,24 @@ fn content(
                             );
                         }
                     });
+                },
+            );
+            None
+        }
+        Content::Unsupported { what } if what == "status_mention" => {
+            mirrored_row(
+                ui,
+                own,
+                |ui| {
+                    theme::icon(ui, Icon::Eye, 14.0, palette.accent);
+                },
+                |ui| {
+                    theme::text(
+                        ui,
+                        crate::i18n::gettext(view.locale, "Mentioned you in a status"),
+                        theme::regular(13.5),
+                        palette.text,
+                    );
                 },
             );
             None
