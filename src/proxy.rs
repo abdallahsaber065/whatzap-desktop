@@ -7,6 +7,7 @@
 use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use whatsapp_rust::transport::{Connector, TransportFactory};
@@ -30,6 +31,19 @@ enum Scheme {
     /// SOCKS5 with names resolved by the proxy.
     Socks5h,
 }
+
+impl Scheme {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Socks5 => "socks5",
+            Self::Socks5h => "socks5h",
+        }
+    }
+}
+
+/// Identifies a proxy endpoint for the remembered call warning.
+pub type CallProxyKey = [u8; 32];
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Proxy {
@@ -84,11 +98,7 @@ impl Proxy {
                 percent_decode(url.password().unwrap_or("")),
             )
         });
-        let scheme_name = match scheme {
-            Scheme::Http => "http",
-            Scheme::Socks5 => "socks5",
-            Scheme::Socks5h => "socks5h",
-        };
+        let scheme_name = scheme.name();
         let credentials = match url.password() {
             Some(password) if !url.username().is_empty() => {
                 format!("{}:{password}@", url.username())
@@ -119,6 +129,17 @@ impl Proxy {
     /// some they refuse, and saving one would block all downloads.
     pub fn carries_downloads(&self) -> bool {
         ureq_from(self).is_ok() && reqwest_from(self).is_ok()
+    }
+
+    /// A stable key for the proxy's protocol and address, without credentials.
+    pub(crate) fn call_key(&self) -> CallProxyKey {
+        let endpoint = format!(
+            "{}://{}:{}",
+            self.scheme.name(),
+            self.host.to_ascii_lowercase(),
+            self.port
+        );
+        Sha256::digest(endpoint.as_bytes()).into()
     }
 
     /// The URL without its password, for logs and Settings.
@@ -563,6 +584,15 @@ impl TransportFactory for ProxyTransportFactory {
 mod tests {
     use super::*;
     use tokio::net::TcpListener;
+
+    #[test]
+    fn call_key_tracks_the_endpoint_without_credentials() {
+        let key = |url| Proxy::parse(url).unwrap().call_key();
+        let http = key("proxy.example:80");
+        assert_eq!(http, key("http://user:pass@PROXY.example"));
+        assert_ne!(http, key("http://proxy.example:8080"));
+        assert_ne!(http, key("socks5h://proxy.example:80"));
+    }
 
     #[test]
     fn parses_supported_schemes() {
