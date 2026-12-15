@@ -2229,7 +2229,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
             super::widgets::switch(ui, &palette, &mut draft.high_quality);
             theme::text(
                 ui,
-                gettext(locale, "High quality (up to 5 MB)"),
+                gettext(locale, "High quality (up to 1 MB)"),
                 theme::regular(13.0),
                 palette.text,
             );
@@ -2419,7 +2419,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
                 ui,
                 gettext(
                     locale,
-                    "High quality bypasses the 500 KB limit (up to 5 MB) for higher FPS and sharpness.",
+                    "High quality allows up to 1 MB for higher FPS and sharpness (clips over 10s may not render on some phones).",
                 ),
                 theme::regular(11.5),
                 palette.dim,

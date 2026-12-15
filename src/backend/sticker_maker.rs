@@ -132,10 +132,10 @@ const ANIMATED_LIMIT: usize = 500 * 1024;
 /// Target WebP payload size before appending WhatsApp EXIF metadata so the
 /// final `.webp` strictly stays under 500 KB on mobile clients.
 const ANIMATED_PAYLOAD_BUDGET: usize = 485 * 1024;
-/// Extended limit (5 MB) when High Quality mode bypasses the 500 KB mobile pack cap.
-const HIGH_QUALITY_ANIMATED_LIMIT: usize = 5 * 1024 * 1024;
+/// Extended limit (1 MB) when High Quality mode bypasses the 500 KB mobile pack cap.
+const HIGH_QUALITY_ANIMATED_LIMIT: usize = 1024 * 1024;
 /// Target WebP payload budget in High Quality mode before EXIF metadata.
-const HIGH_QUALITY_PAYLOAD_BUDGET: usize = 4_900 * 1024;
+const HIGH_QUALITY_PAYLOAD_BUDGET: usize = 990 * 1024;
 /// Maximum animated sticker duration in milliseconds.
 const MAX_ANIMATED_MS: u64 = 6_000;
 /// Maximum standard video sticker duration in seconds.
@@ -353,7 +353,6 @@ pub type StickerMediaOutput = (Vec<u8>, bool, Option<Vec<u8>>);
 
 /// Creates a static, animated, or video sticker according to `kind`.
 /// Returns `(webp_bytes, is_animated, optional_ogg_opus_audio)`.
-#[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
 pub fn make_media(
     source: &Path,
