@@ -109,7 +109,9 @@ struct ParsedHttpRequest {
     body: Vec<u8>,
 }
 
-async fn read_http_request(stream: &mut TcpStream) -> Result<ParsedHttpRequest, (u16, &'static str)> {
+async fn read_http_request(
+    stream: &mut TcpStream,
+) -> Result<ParsedHttpRequest, (u16, &'static str)> {
     let mut buf = Vec::with_capacity(4096);
     let mut tmp = [0u8; 4096];
 
@@ -225,9 +227,8 @@ async fn write_empty_response(
     status: u16,
     reason: &str,
 ) -> std::io::Result<()> {
-    let head = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    );
+    let head =
+        format!("HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     stream.write_all(head.as_bytes()).await?;
     stream.flush().await
 }
@@ -240,7 +241,8 @@ async fn handle_connection(
     let req = match read_http_request(&mut stream).await {
         Ok(r) => r,
         Err((code, msg)) => {
-            return write_json_response(&mut stream, code, msg, &json!({ "error": msg }), &[]).await;
+            return write_json_response(&mut stream, code, msg, &json!({ "error": msg }), &[])
+                .await;
         }
     };
 
@@ -539,11 +541,7 @@ async fn handle_tool_call(
     };
 
     match tool_name {
-        "list_chats"
-        | "search_chats"
-        | "list_contacts"
-        | "get_unread_summary"
-        | "list_labels"
+        "list_chats" | "search_chats" | "list_contacts" | "get_unread_summary" | "list_labels"
         | "list_drafts" => {
             if let Err(denial) = check_account_read(&config, &fresh_agent, app_locked) {
                 return record_and_error(
@@ -680,8 +678,17 @@ async fn handle_tool_call(
                 },
             };
 
-            execute_read(ctx, &backend_tx, &fresh_agent, tool_name, None, None, request, started)
-                .await
+            execute_read(
+                ctx,
+                &backend_tx,
+                &fresh_agent,
+                tool_name,
+                None,
+                None,
+                request,
+                started,
+            )
+            .await
         }
 
         "search_messages" | "list_starred_messages" | "list_calls" => {
@@ -803,8 +810,17 @@ async fn handle_tool_call(
                     allowed_only,
                 },
             };
-            execute_read(ctx, &backend_tx, &fresh_agent, tool_name, chat_id, None, request, started)
-                .await
+            execute_read(
+                ctx,
+                &backend_tx,
+                &fresh_agent,
+                tool_name,
+                chat_id,
+                None,
+                request,
+                started,
+            )
+            .await
         }
 
         "get_chat_info"
@@ -861,7 +877,8 @@ async fn handle_tool_call(
                 );
             }
 
-            let level = effective_chat_access(&config, &fresh_agent, &chat_id, preview_info.is_locked);
+            let level =
+                effective_chat_access(&config, &fresh_agent, &chat_id, preview_info.is_locked);
             let request = match tool_name {
                 "get_chat_info" => McpReadRequest::GetChatInfo {
                     chat_id: chat_id.clone(),
@@ -1000,7 +1017,10 @@ async fn handle_tool_call(
                 .filter(|s| !s.is_empty())
                 .map(String::from)
             else {
-                return tool_result_json(&json!({ "error": "Missing required 'message_id'" }), true);
+                return tool_result_json(
+                    &json!({ "error": "Missing required 'message_id'" }),
+                    true,
+                );
             };
 
             let preview_info = resolve_chat_preview(&backend_tx, chat_id.clone(), None, None).await;
@@ -1135,7 +1155,10 @@ async fn handle_tool_call(
             .await
         }
 
-        _ => tool_result_json(&json!({ "error": format!("Unknown tool: {tool_name}") }), true),
+        _ => tool_result_json(
+            &json!({ "error": format!("Unknown tool: {tool_name}") }),
+            true,
+        ),
     }
 }
 
@@ -1201,7 +1224,10 @@ async fn handle_write_tool(
                 .filter(|s| !s.is_empty())
                 .map(String::from)
             else {
-                return tool_result_json(&json!({ "error": "Missing required 'message_id'" }), true);
+                return tool_result_json(
+                    &json!({ "error": "Missing required 'message_id'" }),
+                    true,
+                );
             };
             let Some(emoji) = args.get("emoji").and_then(Value::as_str).map(String::from) else {
                 return tool_result_json(&json!({ "error": "Missing required 'emoji'" }), true);
@@ -1253,7 +1279,11 @@ async fn handle_write_tool(
             );
         }
         WriteDecision::AutoApprove => {
-            if !check_rate(ctx, RateBucket::AgentWrite(agent.id.clone()), agent.rate_limit.write_per_min) {
+            if !check_rate(
+                ctx,
+                RateBucket::AgentWrite(agent.id.clone()),
+                agent.rate_limit.write_per_min,
+            ) {
                 return record_and_error(
                     ctx,
                     agent,
@@ -1269,7 +1299,11 @@ async fn handle_write_tool(
             AuditDecision::Allowed
         }
         WriteDecision::NeedsConfirmation => {
-            if !check_rate(ctx, RateBucket::AgentWrite(agent.id.clone()), agent.rate_limit.write_per_min) {
+            if !check_rate(
+                ctx,
+                RateBucket::AgentWrite(agent.id.clone()),
+                agent.rate_limit.write_per_min,
+            ) {
                 return record_and_error(
                     ctx,
                     agent,
@@ -1697,7 +1731,9 @@ pub fn apply_granted_chat_access(
         // Relax global rule only as much as needed so the granted chat actually works.
         let global = cfg.global_chat_level(account_id, chat_id);
         let relaxed_global = match (global, *level) {
-            (ChatAccessLevel::Blocked, ChatAccessLevel::ReadOnly) => Some(ChatAccessLevel::ReadOnly),
+            (ChatAccessLevel::Blocked, ChatAccessLevel::ReadOnly) => {
+                Some(ChatAccessLevel::ReadOnly)
+            }
             (ChatAccessLevel::Blocked, ChatAccessLevel::Full) => Some(ChatAccessLevel::Full),
             (ChatAccessLevel::ReadOnly, ChatAccessLevel::Full) => Some(ChatAccessLevel::Full),
             _ => None,
@@ -1765,7 +1801,10 @@ async fn handle_request_chat_access(
     }
 
     let Some(raw_reqs) = args.get("requests").and_then(Value::as_array) else {
-        return tool_result_json(&json!({ "error": "Missing required 'requests' array" }), true);
+        return tool_result_json(
+            &json!({ "error": "Missing required 'requests' array" }),
+            true,
+        );
     };
     if raw_reqs.is_empty() || raw_reqs.len() > 20 {
         return tool_result_json(
@@ -2204,10 +2243,11 @@ fn spawn_phone_relay_for_queued_item(ctx: &ServerContext, item: &QueuedWriteItem
         {
             return;
         }
-        if let Some(Ok((resolved_chat, msg_id))) = tokio::time::timeout(Duration::from_secs(15), reply_rx)
-            .await
-            .ok()
-            .and_then(Result::ok)
+        if let Some(Ok((resolved_chat, msg_id))) =
+            tokio::time::timeout(Duration::from_secs(15), reply_rx)
+                .await
+                .ok()
+                .and_then(Result::ok)
         {
             relay_sent_ids
                 .write()
@@ -2401,7 +2441,10 @@ fn record_and_error(
         preview,
         latency_ms: started.elapsed().as_millis() as u64,
     });
-    tool_result_json(&json!({ "error": message, "decision": decision.as_str() }), true)
+    tool_result_json(
+        &json!({ "error": message, "decision": decision.as_str() }),
+        true,
+    )
 }
 
 fn check_rate(ctx: &ServerContext, bucket: RateBucket, limit: u32) -> bool {
@@ -2597,7 +2640,13 @@ mod tests {
         });
 
         // 1. Missing token -> 401
-        let (st, _) = http_post(addr, "/mcp", &[], r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).await;
+        let (st, _) = http_post(
+            addr,
+            "/mcp",
+            &[],
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
+        )
+        .await;
         assert_eq!(st, 401);
 
         // 2. DNS rebinding bad Host -> 403
@@ -2615,7 +2664,10 @@ mod tests {
         let (st, _) = http_post(
             addr,
             "/mcp",
-            &[("Origin", "https://evil.example.com"), ("Authorization", &auth_a)],
+            &[
+                ("Origin", "https://evil.example.com"),
+                ("Authorization", &auth_a),
+            ],
             r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
         )
         .await;
@@ -2669,7 +2721,10 @@ mod tests {
             busy_json["result"]["structuredContent"]["reason"],
             "another_approval_open"
         );
-        assert_eq!(busy_json["result"]["structuredContent"]["do_not_resend"], true);
+        assert_eq!(
+            busy_json["result"]["structuredContent"]["do_not_resend"],
+            true
+        );
         assert_eq!(ctx.review_queue.read().unwrap().len(), 1);
 
         // Now resolve Agent A's popup with AllowAlwaysForAgent.
@@ -2795,7 +2850,10 @@ mod tests {
         let agent = cfg.agent("ag_1").unwrap();
         assert!(agent.allowed_chats.contains("111@s.whatsapp.net"));
         assert!(agent.allowed_chats.contains("222@newsletter"));
-        assert_eq!(agent.chat_overrides.get("111@s.whatsapp.net").copied(), None);
+        assert_eq!(
+            agent.chat_overrides.get("111@s.whatsapp.net").copied(),
+            None
+        );
         // Channels must never be granted Full write access.
         assert_eq!(
             agent.chat_overrides.get("222@newsletter").copied(),

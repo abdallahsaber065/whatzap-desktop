@@ -540,19 +540,17 @@ impl Worker {
                 })
             });
         let has_audio = if let Some(src) = src_audio {
-            let ext = src
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("ogg");
+            let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("ogg");
             let dst_audio = super::super::sticker_maker::audio_sidecar_for_ext(&saved_webp, ext);
             let other_ext = if ext.eq_ignore_ascii_case("m4a") {
                 "ogg"
             } else {
                 "m4a"
             };
-            let _ = std::fs::remove_file(
-                super::super::sticker_maker::audio_sidecar_for_ext(&saved_webp, other_ext),
-            );
+            let _ = std::fs::remove_file(super::super::sticker_maker::audio_sidecar_for_ext(
+                &saved_webp,
+                other_ext,
+            ));
             if src != dst_audio {
                 let _ = std::fs::copy(&src, &dst_audio);
             }
@@ -1455,11 +1453,10 @@ fn prepare_sticker(
         std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     }
     std::fs::write(file, &bytes).map_err(|error| error.to_string())?;
-    let audio = super::super::sticker_maker::find_audio_sidecar(
-        source, &bytes, saved_dir, made_dir,
-    )
-    .and_then(|sidecar| std::fs::read(sidecar).ok())
-    .filter(|audio| !audio.is_empty());
+    let audio =
+        super::super::sticker_maker::find_audio_sidecar(source, &bytes, saved_dir, made_dir)
+            .and_then(|sidecar| std::fs::read(sidecar).ok())
+            .filter(|audio| !audio.is_empty());
     let audio_seconds = audio
         .as_deref()
         .map(super::super::sticker_maker::ogg_opus_duration_secs);
@@ -1484,11 +1481,10 @@ async fn prepare_in_order(
     made_dir: PathBuf,
     filed_before: Option<tokio::sync::oneshot::Receiver<()>>,
 ) -> Result<PreparedSticker, String> {
-    let sticker = tokio::task::spawn_blocking(move || {
-        prepare_sticker(&path, &file, &saved_dir, &made_dir)
-    })
-    .await
-    .unwrap_or_else(|error| Err(error.to_string()));
+    let sticker =
+        tokio::task::spawn_blocking(move || prepare_sticker(&path, &file, &saved_dir, &made_dir))
+            .await
+            .unwrap_or_else(|error| Err(error.to_string()));
     if let Some(filed_before) = filed_before {
         let _ = filed_before.await;
     }
@@ -1532,8 +1528,7 @@ impl Worker {
         let made_dir = self.dirs.sticker_cache_dir().join("made");
         let commands = self.commands.clone();
         tokio::spawn(async move {
-            let sticker =
-                prepare_in_order(path, file, saved_dir, made_dir, filed_before).await;
+            let sticker = prepare_in_order(path, file, saved_dir, made_dir, filed_before).await;
             let _ = commands.send(Command::StickerFiled { pick, sticker });
             drop(filed);
         });
@@ -3016,16 +3011,14 @@ mod tests {
         let bytes = sticker_bytes("m4a audio sticker");
         let audio = b"ftypM4A-fake-aac-payload".to_vec();
         let file = root.path().join("voice_sticker.webp");
-        let audio_file =
-            crate::backend::sticker_maker::audio_sidecar_for_ext(&file, "m4a");
+        let audio_file = crate::backend::sticker_maker::audio_sidecar_for_ext(&file, "m4a");
         std::fs::write(&file, &bytes).expect("writes webp");
         std::fs::write(&audio_file, &audio).expect("writes m4a");
 
         assert_eq!(worker.favorite_sticker(&file), Some(true));
         let hash = crate::backend::sticker_store::content_hash(&bytes);
         let saved = worker.dirs.saved_sticker_dir().join(format!("{hash}.webp"));
-        let saved_audio =
-            crate::backend::sticker_maker::audio_sidecar_for_ext(&saved, "m4a");
+        let saved_audio = crate::backend::sticker_maker::audio_sidecar_for_ext(&saved, "m4a");
         assert!(saved.exists());
         assert_eq!(std::fs::read(&saved_audio).ok(), Some(audio));
 
@@ -3044,7 +3037,10 @@ mod tests {
         let mut stale_snapshot = phone_favorite(&bytes2, false, here.updated_at - 10_000);
         stale_snapshot.from_full_sync = true;
         worker.favorite_sticker_update(&stale_snapshot);
-        let saved2 = worker.dirs.saved_sticker_dir().join(format!("{hash2}.webp"));
+        let saved2 = worker
+            .dirs
+            .saved_sticker_dir()
+            .join(format!("{hash2}.webp"));
         assert!(
             saved2.exists(),
             "stale full-sync snapshot must not delete pushed PC favorite"

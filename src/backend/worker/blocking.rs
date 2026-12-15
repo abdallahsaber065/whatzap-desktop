@@ -258,8 +258,8 @@ impl Worker {
         let meta_key = format!("had_avatar:{chat}");
         let had_cached_file = last_avatar(&self.avatar_file(&chat, false)).is_some()
             || last_avatar(&self.avatar_file(&chat, true)).is_some();
-        let had_picture_before = had_cached_file
-            || self.archive.meta(&meta_key).ok().flatten().is_some();
+        let had_picture_before =
+            had_cached_file || self.archive.meta(&meta_key).ok().flatten().is_some();
         if picture == crate::block_detect::PictureAccess::Visible || had_cached_file {
             let _ = self.archive.set_meta(&meta_key, "1");
         }

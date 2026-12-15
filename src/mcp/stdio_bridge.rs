@@ -21,7 +21,9 @@ pub fn run_stdio_bridge(url: &str, token: Option<&str>) -> Result<()> {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
         })
-        .context("Set WHATZAP_MCP_TOKEN or pass --mcp-token to authenticate with WhatZap Desktop")?;
+        .context(
+            "Set WHATZAP_MCP_TOKEN or pass --mcp-token to authenticate with WhatZap Desktop",
+        )?;
 
     let parsed = reqwest::Url::parse(url).context("Invalid --mcp-url")?;
     let host = parsed.host_str().unwrap_or("");

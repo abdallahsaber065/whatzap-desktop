@@ -2062,7 +2062,10 @@ pub async fn run(
         worker.relocate_media();
     }
     for sender in worker.status_muted.iter().cloned().collect::<Vec<_>>() {
-        worker.emit(Event::StatusMuted { sender, muted: true });
+        worker.emit(Event::StatusMuted {
+            sender,
+            muted: true,
+        });
     }
     discard_attachment_staging(&worker.dirs.media_cache_dir());
     discard_attachment_staging(&worker.dirs.sticker_cache_dir());
@@ -9038,9 +9041,7 @@ impl Worker {
         let Some(media) = message.content.media() else {
             return;
         };
-        if media.path.is_some()
-            || matches!(media.state, crate::model::MediaState::Downloading)
-        {
+        if media.path.is_some() || matches!(media.state, crate::model::MediaState::Downloading) {
             return;
         }
         if media.view_once && !self.gb.preserve_view_once_for(chat) {
@@ -9911,8 +9912,11 @@ impl Worker {
                         continue;
                     }
                     let budget_left = request.started.elapsed() < OLDER_STUB_BUDGET;
-                    let can_continue =
-                        added == 0 && moved && more && request.stub_pages < OLDER_STUB_PAGES && budget_left;
+                    let can_continue = added == 0
+                        && moved
+                        && more
+                        && request.stub_pages < OLDER_STUB_PAGES
+                        && budget_left;
                     if can_continue {
                         let next_anchor = oldest_entry.clone().expect("moved requires an entry");
                         self.emit(Event::OlderProgress { chat: chat.clone() });
@@ -10505,9 +10509,11 @@ impl Worker {
                 self.refuse_blocked(command);
                 return;
             }
-            let error =
-                crate::i18n::gettext(self.locale, "This conversation is read-only in WhatZap Desktop")
-                    .into_owned();
+            let error = crate::i18n::gettext(
+                self.locale,
+                "This conversation is read-only in WhatZap Desktop",
+            )
+            .into_owned();
             if matches!(&command, Command::CreatePoll { .. }) {
                 self.emit(Event::PollCreated {
                     chat: chat.clone(),
@@ -12254,9 +12260,10 @@ impl Worker {
             Command::StickerSourcePicked(result) => match result {
                 Ok(inspected) => self.emit(Event::StickerSourcePicked(Ok(inspected))),
                 Err(error) if error.is_empty() => {}
-                Err(error) => self.emit(Event::StickerSourcePicked(Err(
-                    sticker_failure(self.locale, &error),
-                ))),
+                Err(error) => self.emit(Event::StickerSourcePicked(Err(sticker_failure(
+                    self.locale,
+                    &error,
+                )))),
             },
             Command::CreateSticker {
                 source,
@@ -12375,8 +12382,8 @@ impl Worker {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
                 tokio::task::spawn_blocking(move || {
-                    let outcome = crate::updates::check_for_update()
-                        .map_err(|error| format!("{error:#}"));
+                    let outcome =
+                        crate::updates::check_for_update().map_err(|error| format!("{error:#}"));
                     match &outcome {
                         Ok(Some(release)) => {
                             let _ = events.send(Event::UpdateAvailable {
@@ -12630,8 +12637,7 @@ impl Worker {
                                     .map(|sg| (sg.name, sg.is_default_sub_group))
                             })
                         });
-                        let (label, is_default) =
-                            name.unwrap_or_else(|| (subgroup.clone(), false));
+                        let (label, is_default) = name.unwrap_or_else(|| (subgroup.clone(), false));
                         let _ = self.archive.ensure_chat(&subgroup, &label);
                         let _ = self.archive.set_group_community(
                             &subgroup,
@@ -13354,11 +13360,11 @@ impl Worker {
                 });
             }
             Command::AvatarFetched { id, full, path } => {
-                if path.is_some()
-                    && (id.ends_with("@s.whatsapp.net") || id.ends_with("@lid"))
-                {
+                if path.is_some() && (id.ends_with("@s.whatsapp.net") || id.ends_with("@lid")) {
                     let canonical = self.canonical_str(&id);
-                    let _ = self.archive.set_meta(&format!("had_avatar:{canonical}"), "1");
+                    let _ = self
+                        .archive
+                        .set_meta(&format!("had_avatar:{canonical}"), "1");
                 }
                 self.emit(Event::Avatar { id, full, path })
             }
@@ -14128,7 +14134,7 @@ impl Worker {
             return;
         };
         let name = card_line(&name);
-        let vcard = contact_vcard(&name, &phone);
+        let vcard = contact_vcard(&name, phone);
         let mut message = outgoing_contact(&name, &vcard);
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let id = client.generate_message_id().into_string();
@@ -14256,7 +14262,13 @@ impl Worker {
     ) {
         let strip_tag = self.gb.strip_forward_tag;
         let audio_as_voice = self.gb.forward_audio_as_voice;
-        self.forward_to_chats_with_options(from_chat, messages, to_chats, strip_tag, audio_as_voice);
+        self.forward_to_chats_with_options(
+            from_chat,
+            messages,
+            to_chats,
+            strip_tag,
+            audio_as_voice,
+        );
     }
 
     fn forward_to_chats_with_options(
@@ -14638,8 +14650,11 @@ impl Worker {
             self.emit_chat(&job.0);
             if !reported_read_only {
                 self.emit(Event::Error(
-                    crate::i18n::gettext(self.locale, "This conversation is read-only in WhatZap Desktop")
-                        .into_owned(),
+                    crate::i18n::gettext(
+                        self.locale,
+                        "This conversation is read-only in WhatZap Desktop",
+                    )
+                    .into_owned(),
                 ));
                 reported_read_only = true;
             }
@@ -14791,8 +14806,7 @@ impl Worker {
         // Collect before advancing the archive's read position. When receipts
         // are off, the private `read-self` form still tells our own phone the
         // chat was read without disclosing it to the sender.
-        let read_self =
-            !receipts && !hide_blue && !hide_second && !self.gb.read_receipts_on_reply;
+        let read_self = !receipts && !hide_blue && !hide_second && !self.gb.read_receipts_on_reply;
         let ids = if (receipts && !hide_blue) || read_self {
             self.archive
                 .unread_incoming(&chat, row.unread)
@@ -15075,7 +15089,10 @@ impl Worker {
             return;
         };
         // Avoid pulling huge multi-dozen-MB images just for a chat preview.
-        if image_msg.file_length.is_some_and(|len| len > 16 * 1024 * 1024) {
+        if image_msg
+            .file_length
+            .is_some_and(|len| len > 16 * 1024 * 1024)
+        {
             self.preview_downloads.remove(&(chat, id));
             return;
         }
@@ -15878,7 +15895,9 @@ impl Worker {
             || last_avatar(&self.avatar_file(&id, true)).is_some();
         if had_before && (id.ends_with("@s.whatsapp.net") || id.ends_with("@lid")) {
             let canonical = self.canonical_str(&id);
-            let _ = self.archive.set_meta(&format!("had_avatar:{canonical}"), "1");
+            let _ = self
+                .archive
+                .set_meta(&format!("had_avatar:{canonical}"), "1");
         }
         let _ = std::fs::remove_file(self.avatar_file(&id, false));
         let _ = std::fs::remove_file(self.avatar_file(&id, true));
@@ -16710,11 +16729,9 @@ impl Worker {
         let locale = self.locale;
         tokio::spawn(async move {
             let kind = match admin_sender {
-                Some((sender, known_lid)) => {
-                    original_participant(&client, &jid, sender, known_lid)
-                        .await
-                        .map(|original_sender| RevokeType::Admin { original_sender })
-                }
+                Some((sender, known_lid)) => original_participant(&client, &jid, sender, known_lid)
+                    .await
+                    .map(|original_sender| RevokeType::Admin { original_sender }),
                 None => Ok(RevokeType::Sender),
             };
             let result = match kind {
@@ -16783,8 +16800,7 @@ impl Worker {
             self.emit_chat(chat);
             self.media_changed(chat, old.as_ref().map(|old| &old.content), None);
         }
-        self.revokes
-            .insert((chat.to_owned(), id.to_owned()));
+        self.revokes.insert((chat.to_owned(), id.to_owned()));
         let restore = old
             .filter(|old| !matches!(old.content, Content::Revoked))
             .map(|old| (old.content, old.edited));
@@ -16811,7 +16827,13 @@ impl Worker {
     }
 
     /// WhatsApp refused our revoke: the message comes back as it was.
-    fn revoke_failed(&mut self, chat: &str, id: &str, restore: Option<(Content, bool)>, error: String) {
+    fn revoke_failed(
+        &mut self,
+        chat: &str,
+        id: &str,
+        restore: Option<(Content, bool)>,
+        error: String,
+    ) {
         let pending = self.revokes.remove(&(chat.to_owned(), id.to_owned()));
         let still_revoking = pending
             && self
@@ -17392,8 +17414,7 @@ impl Worker {
             summary,
         };
 
-        let (mut message, content, thumbnail) =
-            self.compose_text(text, Some(context), &[], None);
+        let (mut message, content, thumbnail) = self.compose_text(text, Some(context), &[], None);
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let id = client.generate_message_id().into_string();
         let row = Message {
@@ -17515,7 +17536,7 @@ impl Worker {
         use wa::sync_action_value::status_privacy_action::StatusDistributionMode;
         let Some(client) = self.connected_client() else {
             self.emit(Event::StatusPrivacySaved(Err(
-                "Not connected to WhatsApp".to_owned(),
+                "Not connected to WhatsApp".to_owned()
             )));
             return;
         };
@@ -17762,7 +17783,9 @@ impl Worker {
                     })
                     .collect();
                 if recipients.is_empty() {
-                    return Err("No eligible contacts remain after excluding selected contacts".to_owned());
+                    return Err(
+                        "No eligible contacts remain after excluding selected contacts".to_owned(),
+                    );
                 }
                 return Ok((recipients, StatusPrivacySetting::DenyList));
             }
@@ -18746,11 +18769,9 @@ async fn send_outgoing(
             // Uses whatsapp-rust's send cache; only a miss queries the server,
             // exactly as encryption would. Bounded timeout so a slow routing
             // lookup never leaves the outgoing message stuck at the clock icon.
-            if let Ok(Ok(group)) = tokio::time::timeout(
-                Duration::from_secs(15),
-                client.groups().routing_info(&jid),
-            )
-            .await
+            if let Ok(Ok(group)) =
+                tokio::time::timeout(Duration::from_secs(15), client.groups().routing_info(&jid))
+                    .await
             {
                 let lids = group
                     .participants
@@ -18791,7 +18812,9 @@ async fn send_outgoing(
             }
             match tokio::time::timeout(
                 Duration::from_secs(25),
-                client.send(whatsapp_rust::SendRequest::new(&jid, message.clone()).with_options(options)),
+                client.send(
+                    whatsapp_rust::SendRequest::new(&jid, message.clone()).with_options(options),
+                ),
             )
             .await
             {
@@ -24030,13 +24053,7 @@ mod tests {
         ];
         for name in &names {
             let paths = [
-                media_path(
-                    dir,
-                    "1@s.whatsapp.net",
-                    id,
-                    "application/pdf",
-                    Some(name),
-                ),
+                media_path(dir, "1@s.whatsapp.net", id, "application/pdf", Some(name)),
                 named_media_path(dir, "application/pdf", name).expect("a name is left"),
             ];
             for path in paths {
@@ -26816,7 +26833,9 @@ mod tests {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("create session dir");
         }
-        let store = device_store::open(crate::i18n::Locale::English, &path).await.expect("open session.db");
+        let store = device_store::open(crate::i18n::Locale::English, &path)
+            .await
+            .expect("open session.db");
         let bot = Bot::builder()
             .with_backend(store)
             .with_transport_factory(crate::transport::HappyEyeballsTransportFactory::new())
@@ -29958,7 +29977,7 @@ mod receipt_tests {
             handle: None,
             pairing_raw_lease: None,
             status_publish_task: None,
-        status_muted: HashSet::new(),
+            status_muted: HashSet::new(),
             call: None,
             phone_only_calls: Vec::new(),
             call_devices: crate::calls::DeviceList::default(),
@@ -33352,7 +33371,9 @@ mod receipt_tests {
         let (mut worker, _events, _commands, _wa) = worker();
         let path = worker.dirs.session_db();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let store = device_store::open(crate::i18n::Locale::English, &path).await.unwrap();
+        let store = device_store::open(crate::i18n::Locale::English, &path)
+            .await
+            .unwrap();
         let mut device = store.load().await.unwrap().unwrap_or_default();
         device.pn = Some("15550001111@s.whatsapp.net".parse().unwrap());
         store.save(&device).await.unwrap();
@@ -33455,7 +33476,9 @@ mod receipt_tests {
         let (mut worker, _events, _commands, _wa) = worker();
         let path = worker.dirs.session_db();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let store = device_store::open(crate::i18n::Locale::English, &path).await.unwrap();
+        let store = device_store::open(crate::i18n::Locale::English, &path)
+            .await
+            .unwrap();
         let mut device = store.load().await.unwrap().unwrap_or_default();
         device.pn = Some("15550001111@s.whatsapp.net".parse().unwrap());
         store.save(&device).await.unwrap();
@@ -33517,7 +33540,9 @@ mod receipt_tests {
         let (mut worker, events, _commands, _wa) = worker();
         let path = worker.dirs.session_db();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let store = device_store::open(crate::i18n::Locale::English, &path).await.unwrap();
+        let store = device_store::open(crate::i18n::Locale::English, &path)
+            .await
+            .unwrap();
         let mut device = store.load().await.unwrap().unwrap_or_default();
         device.pn = Some("15550001111@s.whatsapp.net".parse().unwrap());
         store.save(&device).await.unwrap();
@@ -33675,7 +33700,9 @@ mod receipt_tests {
         // advances `account_session`, emits `LoggedOut`, and starts unlinked.
         std::fs::remove_dir(worker.dirs.session_db()).unwrap();
         let path = worker.dirs.session_db();
-        let store = device_store::open(crate::i18n::Locale::English, &path).await.unwrap();
+        let store = device_store::open(crate::i18n::Locale::English, &path)
+            .await
+            .unwrap();
         let mut device = store.load().await.unwrap().unwrap_or_default();
         device.pn = Some("15550001111@s.whatsapp.net".parse().unwrap());
         store.save(&device).await.unwrap();

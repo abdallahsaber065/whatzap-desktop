@@ -80,9 +80,7 @@ pub fn effective_chat_access(
         return ChatAccessLevel::Blocked;
     }
 
-    if agent.chat_scope == ChatScopeMode::AllowlistOnly
-        && !agent.allowed_chats.contains(chat_id)
-    {
+    if agent.chat_scope == ChatScopeMode::AllowlistOnly && !agent.allowed_chats.contains(chat_id) {
         return ChatAccessLevel::Blocked;
     }
 
@@ -183,8 +181,7 @@ pub fn check_write(
     if !agent.allow_write || agent.write_policy == WritePolicy::DenyAll {
         return WriteDecision::Deny(PolicyDenial::WriteDisabledForAgent);
     }
-    if agent.write_policy == WritePolicy::AllowAlways
-        || agent.auto_approved_chats.contains(chat_id)
+    if agent.write_policy == WritePolicy::AllowAlways || agent.auto_approved_chats.contains(chat_id)
     {
         return WriteDecision::AutoApprove;
     }
@@ -218,7 +215,8 @@ pub fn should_dispatch_webhook(
         return false;
     }
     // Locked chats and globally blocked chats NEVER leak to webhooks.
-    if is_locked || config.global_chat_level(&webhook.account_id, chat_id) == ChatAccessLevel::Blocked
+    if is_locked
+        || config.global_chat_level(&webhook.account_id, chat_id) == ChatAccessLevel::Blocked
     {
         return false;
     }
@@ -238,7 +236,8 @@ pub fn should_dispatch_webhook(
             if !agent.enabled || !agent.allow_read {
                 return false;
             }
-            if effective_chat_access(config, agent, chat_id, is_locked) == ChatAccessLevel::Blocked {
+            if effective_chat_access(config, agent, chat_id, is_locked) == ChatAccessLevel::Blocked
+            {
                 return false;
             }
         }
@@ -326,7 +325,11 @@ mod tests {
         };
         let chat = "201001234567@s.whatsapp.net".to_string();
         let ro_chat = "201009998888@s.whatsapp.net".to_string();
-        cfg.set_global_chat_level(&AccountId::first(), ro_chat.clone(), ChatAccessLevel::ReadOnly);
+        cfg.set_global_chat_level(
+            &AccountId::first(),
+            ro_chat.clone(),
+            ChatAccessLevel::ReadOnly,
+        );
 
         let agent_a = mk_agent("agent_a", WritePolicy::AllowAlways);
         let agent_b = mk_agent("agent_b", WritePolicy::AlwaysAsk);

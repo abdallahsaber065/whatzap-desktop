@@ -130,10 +130,7 @@ fn linux_distro_name() -> Option<String> {
 }
 
 /// Human-readable OS/distro and installation format label for the update modal.
-pub fn platform_label(
-    installation: Option<&Installation>,
-    distro: Option<&DistroPlan>,
-) -> String {
+pub fn platform_label(installation: Option<&Installation>, distro: Option<&DistroPlan>) -> String {
     if let Some(plan) = distro {
         return plan.label.clone();
     }
@@ -429,16 +426,11 @@ pub fn download_distro_update(
         CONFIG.additional_publisher_keys,
     )?;
 
-    let checksums_text = std::str::from_utf8(&checksums_bytes)
-        .context("checksums.txt is not valid UTF-8")?;
+    let checksums_text =
+        std::str::from_utf8(&checksums_bytes).context("checksums.txt is not valid UTF-8")?;
     let expected_sha = parse_checksums(checksums_text)
         .remove(&asset.name)
-        .ok_or_else(|| {
-            anyhow!(
-                "checksums.txt has no SHA-256 entry for {}.",
-                asset.name
-            )
-        })?;
+        .ok_or_else(|| anyhow!("checksums.txt has no SHA-256 entry for {}.", asset.name))?;
 
     let staging_dir = std::env::temp_dir().join(format!(
         "whatzap-desktop-update-{version}-{}",
@@ -539,10 +531,7 @@ pub fn apply_distro_update(prepared: DistroPrepared, arguments: Vec<String>) -> 
                 .arg("--version")
                 .output()
                 .context("Failed to verify version of new binary")?;
-            ensure!(
-                probe.status.success(),
-                "New binary failed --version check"
-            );
+            ensure!(probe.status.success(), "New binary failed --version check");
             let backup = executable.with_extension("prev");
             script.push_str(&format!(
                 "cp -f {} {}\n\
@@ -666,7 +655,8 @@ mod tests {
     #[test]
     fn parses_gnu_checksums_and_picks_distro_assets() {
         let hash = "0123456789abcdef".repeat(4);
-        let text = format!("{hash}  zapfast-0.23.0-x86_64.AppImage\n{hash} *./zapfast_0.23.0_amd64.deb\n");
+        let text =
+            format!("{hash}  zapfast-0.23.0-x86_64.AppImage\n{hash} *./zapfast_0.23.0_amd64.deb\n");
         let parsed = parse_checksums(&text);
         assert_eq!(parsed.get("zapfast-0.23.0-x86_64.AppImage"), Some(&hash));
         assert_eq!(parsed.get("zapfast_0.23.0_amd64.deb"), Some(&hash));
@@ -694,7 +684,8 @@ mod tests {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        let manifest = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  zapfast.deb\n";
+        let manifest =
+            b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  zapfast.deb\n";
         let sig = pair.sign(manifest);
 
         assert!(verify_manifest_signature(manifest, sig.as_ref(), &pub_hex, &[]).is_ok());

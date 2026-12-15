@@ -377,10 +377,7 @@ pub(super) fn info_safety_card(app: &mut App, ui: &mut egui::Ui, chat: &str, sto
                     let note = if report.picture == crate::block_detect::PictureAccess::NotFound
                         && report.stuck_sent_count == 0
                     {
-                        gettext(
-                            locale,
-                            "No block signals (contact has no profile photo)",
-                        )
+                        gettext(locale, "No block signals (contact has no profile photo)")
                     } else if report.stuck_sent_count > 0
                         && report.picture != crate::block_detect::PictureAccess::NotAuthorized
                         && report.status != crate::block_detect::StatusAccess::NotAuthorized

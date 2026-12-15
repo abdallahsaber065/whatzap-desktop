@@ -81,8 +81,8 @@ impl VideoEditSpec {
     /// True when no trim, mute, or rotation has been applied.
     pub fn is_identity(self) -> bool {
         let s = self.clamped();
-        let trimmed = s.total_secs > 0.0
-            && (s.start_secs > 0.05 || (s.total_secs - s.end_secs) > 0.05);
+        let trimmed =
+            s.total_secs > 0.0 && (s.start_secs > 0.05 || (s.total_secs - s.end_secs) > 0.05);
         !trimmed && !s.muted && s.turns.is_multiple_of(4)
     }
 
@@ -237,10 +237,7 @@ pub fn render_edited_video(
         .map(|b| format!("{b:02x}"))
         .collect();
     let dest = cache_dir.join(format!("edited-video-{digest}.mp4"));
-    if dest
-        .metadata()
-        .is_ok_and(|m| m.is_file() && m.len() > 0)
-    {
+    if dest.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
         return Ok(dest);
     }
 

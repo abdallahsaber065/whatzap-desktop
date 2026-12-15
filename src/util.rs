@@ -976,8 +976,7 @@ pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     // stroke coverage so both shapes cut cleanly out of the template.
     const STROKE_RED: f32 = 207.0;
     for pixel in rgba.as_chunks_mut::<4>().0 {
-        let stroke =
-            ((f32::from(pixel[0]) - f32::from(pixel[1])) / STROKE_RED).clamp(0.0, 1.0);
+        let stroke = ((f32::from(pixel[0]) - f32::from(pixel[1])) / STROKE_RED).clamp(0.0, 1.0);
         let disc = 1.0 - stroke;
         pixel[3] = (f32::from(pixel[3]) * disc).round() as u8;
         pixel[0] = 0;
@@ -1662,14 +1661,8 @@ mod tests {
             let rgba = app_icon_rgba(s as usize);
             let mut buf = Vec::new();
             let encoder = image::codecs::png::PngEncoder::new(&mut buf);
-            image::ImageEncoder::write_image(
-                encoder,
-                &rgba,
-                s,
-                s,
-                image::ExtendedColorType::Rgba8,
-            )
-            .expect("encode png");
+            image::ImageEncoder::write_image(encoder, &rgba, s, s, image::ExtendedColorType::Rgba8)
+                .expect("encode png");
             pngs.push((s, buf));
         }
         // Standard ICO header (6 bytes) + directory entries (16 bytes each) + PNG payloads.
@@ -1694,8 +1687,8 @@ mod tests {
         for (_, data) in &pngs {
             ico.extend_from_slice(data);
         }
-        let dest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("packaging/windows/zapfast.ico");
+        let dest =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/windows/zapfast.ico");
         std::fs::write(&dest, &ico).expect("write zapfast.ico");
     }
 

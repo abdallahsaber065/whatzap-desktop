@@ -254,10 +254,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         let show_downloads =
             !app.gb.active_downloads.is_empty() || app.settings.gb.download_rules.paused;
         let plus_slots = 1 + usize::from(show_downloads);
-        let foot = (bottom.len() + plus_slots) as f32 * (PLATE + GAP)
-            + GAP
-            + AVATAR
-            + GAP;
+        let foot = (bottom.len() + plus_slots) as f32 * (PLATE + GAP) + GAP + AVATAR + GAP;
         let minimum = top.len() as f32 * CELL
             + foot
             + if hidden {
@@ -279,77 +276,77 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
             area = area.vertical_scroll_offset(0.0);
         }
         area.show(ui, |ui| {
-                // Keep the usual spacing in a tall window. In a short one
-                // the content keeps its minimum height and scrolls instead
-                // of leaving the bottom buttons beyond the window.
-                ui.set_height(height);
-                for destination in top {
-                    destination_button(app, ui, &palette, destination, CELL);
-                }
-                if hidden {
-                    // A cell of its own under Files: nothing above it moves
-                    // when the list comes and goes.
-                    show_list_button(app, ui, &palette);
-                    ui.add_space(GAP / 2.0);
-                    let line = Rect::from_center_size(
-                        ui.cursor().min + vec2(width / 2.0, 0.0),
-                        vec2(DIVIDER, 1.0),
-                    );
-                    ui.painter().rect_filled(line, 0.0, palette.outline);
-                    ui.add_space(GAP / 2.0);
-                    let middle = (ui.available_height() - foot).max(MIN_AVATARS);
-                    ui.allocate_ui_with_layout(
-                        vec2(width, middle),
-                        egui::Layout::top_down(egui::Align::Center),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.y = row_gap;
-                            super::chats::compact_list(app, ui);
-                        },
-                    );
-                }
-                let rest = (ui.available_height() - foot).max(0.0);
-                ui.add_space(rest);
+            // Keep the usual spacing in a tall window. In a short one
+            // the content keeps its minimum height and scrolls instead
+            // of leaving the bottom buttons beyond the window.
+            ui.set_height(height);
+            for destination in top {
+                destination_button(app, ui, &palette, destination, CELL);
+            }
+            if hidden {
+                // A cell of its own under Files: nothing above it moves
+                // when the list comes and goes.
+                show_list_button(app, ui, &palette);
+                ui.add_space(GAP / 2.0);
+                let line = Rect::from_center_size(
+                    ui.cursor().min + vec2(width / 2.0, 0.0),
+                    vec2(DIVIDER, 1.0),
+                );
+                ui.painter().rect_filled(line, 0.0, palette.outline);
+                ui.add_space(GAP / 2.0);
+                let middle = (ui.available_height() - foot).max(MIN_AVATARS);
+                ui.allocate_ui_with_layout(
+                    vec2(width, middle),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = row_gap;
+                        super::chats::compact_list(app, ui);
+                    },
+                );
+            }
+            let rest = (ui.available_height() - foot).max(0.0);
+            ui.add_space(rest);
 
-                if show_downloads {
-                    ui.add_space(GAP);
-                    ui.vertical_centered(|ui| {
-                        let dl_paused = app.settings.gb.download_rules.paused;
-                        let dl_tip = if dl_paused {
-                            gettext(app.locale, "Downloads paused").into_owned()
-                        } else {
-                            gettext(app.locale, "Active downloads ({count})")
-                                .replace("{count}", &app.gb.active_downloads.len().to_string())
-                        };
-                        if theme::icon_button(
-                            ui,
-                            Icon::Download,
-                            18.0,
-                            palette.accent,
-                            palette.text,
-                            &dl_tip,
-                        )
-                        .clicked()
-                        {
-                            app.actions
-                                .push(Action::ShowDialog(crate::model::Dialog::GbDownloads));
-                        }
-                    });
-                }
-
-                // Clean single Plus Quick Tools popover (replaces stacked rail buttons,
-                // including Locked chats).
-                ui.add_space(GAP);
-                plus_quick_menu_button(app, ui, &palette);
-
-                for destination in bottom {
-                    ui.add_space(GAP);
-                    destination_button(app, ui, &palette, destination, PLATE);
-                }
+            if show_downloads {
                 ui.add_space(GAP);
                 ui.vertical_centered(|ui| {
-                    super::accounts::avatar_button(app, ui, AVATAR).tab_stop(Stop::Profile);
+                    let dl_paused = app.settings.gb.download_rules.paused;
+                    let dl_tip = if dl_paused {
+                        gettext(app.locale, "Downloads paused").into_owned()
+                    } else {
+                        gettext(app.locale, "Active downloads ({count})")
+                            .replace("{count}", &app.gb.active_downloads.len().to_string())
+                    };
+                    if theme::icon_button(
+                        ui,
+                        Icon::Download,
+                        18.0,
+                        palette.accent,
+                        palette.text,
+                        &dl_tip,
+                    )
+                    .clicked()
+                    {
+                        app.actions
+                            .push(Action::ShowDialog(crate::model::Dialog::GbDownloads));
+                    }
                 });
+            }
+
+            // Clean single Plus Quick Tools popover (replaces stacked rail buttons,
+            // including Locked chats).
+            ui.add_space(GAP);
+            plus_quick_menu_button(app, ui, &palette);
+
+            for destination in bottom {
+                ui.add_space(GAP);
+                destination_button(app, ui, &palette, destination, PLATE);
+            }
+            ui.add_space(GAP);
+            ui.vertical_centered(|ui| {
+                super::accounts::avatar_button(app, ui, AVATAR).tab_stop(Stop::Profile);
             });
+        });
     });
     let rect = response.response.rect;
     ui.ctx().data_mut(|data| data.insert_temp(rect_id(), rect));
@@ -413,16 +410,12 @@ fn plus_quick_menu_button(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         };
         theme::paint_icon(ui, Icon::Shield, plate, 19.0, tint);
         if any_active {
-            ui.painter().circle_filled(
-                plate.right_top() + vec2(-6.0, 6.0),
-                3.5,
-                palette.accent,
-            );
+            ui.painter()
+                .circle_filled(plate.right_top() + vec2(-6.0, 6.0), 3.5, palette.accent);
         }
     }
-    let response = response.on_hover_text(
-        crate::i18n::gettext(app.locale, "Plus privacy & tools").as_ref(),
-    );
+    let response =
+        response.on_hover_text(crate::i18n::gettext(app.locale, "Plus privacy & tools").as_ref());
     let ghost_label = if app.settings.gb.ghost_mode {
         crate::i18n::gettext(app.locale, "Ghost mode: On")
     } else {
@@ -565,11 +558,7 @@ fn destination_button(
             };
             (Icon::CircleCheck, Stop::Status, label)
         }
-        Destination::Files => (
-            Icon::FileText,
-            Stop::Files,
-            "Files & PDFs".to_owned(),
-        ),
+        Destination::Files => (Icon::FileText, Stop::Files, "Files & PDFs".to_owned()),
         Destination::McpQueue => {
             badge = app.mcp.review_queue_len() as u32;
             let label = if badge > 0 {
@@ -624,16 +613,11 @@ fn destination_button(
                 crate::updates::DownloadState::Installing => {
                     crate::i18n::gettext(locale, "Installing update…").into_owned()
                 }
-                crate::updates::DownloadState::Ready(_) => crate::i18n::gettext(
-                    locale,
-                    "Update ready — click to restart & install",
-                )
-                .into_owned(),
-                _ if matches!(
-                    app.update_check,
-                    crate::updates::UpdateCheckState::Checking
-                ) =>
-                {
+                crate::updates::DownloadState::Ready(_) => {
+                    crate::i18n::gettext(locale, "Update ready — click to restart & install")
+                        .into_owned()
+                }
+                _ if matches!(app.update_check, crate::updates::UpdateCheckState::Checking) => {
                     crate::i18n::gettext(locale, "Checking for updates…").into_owned()
                 }
                 _ if app.update.is_some() => {
@@ -686,19 +670,15 @@ fn destination_button(
         };
         theme::paint_icon(ui, icon, plate, ICON * scale, tint);
         if destination == Destination::Settings {
-            let busy = matches!(
-                app.update_check,
-                crate::updates::UpdateCheckState::Checking
-            ) || matches!(
-                app.update_download,
-                crate::updates::DownloadState::Downloading { .. }
-                    | crate::updates::DownloadState::Installing
-            );
-            if busy {
-                let spin_rect = Rect::from_center_size(
-                    plate.right_top() + vec2(-6.0, 6.0),
-                    Vec2::splat(11.0),
+            let busy = matches!(app.update_check, crate::updates::UpdateCheckState::Checking)
+                || matches!(
+                    app.update_download,
+                    crate::updates::DownloadState::Downloading { .. }
+                        | crate::updates::DownloadState::Installing
                 );
+            if busy {
+                let spin_rect =
+                    Rect::from_center_size(plate.right_top() + vec2(-6.0, 6.0), Vec2::splat(11.0));
                 theme::paint_spinner(ui, spin_rect, 10.0, palette.accent);
             } else if app.update.is_some()
                 || matches!(app.update_download, crate::updates::DownloadState::Ready(_))
@@ -735,11 +715,8 @@ fn destination_button(
             ui.ctx()
                 .data_mut(|data| data.insert_temp(badge_rect_id(destination), drawn));
         } else if dot {
-            ui.painter().circle_filled(
-                plate.right_top() + vec2(-5.0, 6.0),
-                4.0,
-                palette.accent,
-            );
+            ui.painter()
+                .circle_filled(plate.right_top() + vec2(-5.0, 6.0), 4.0, palette.accent);
         }
     }
     let response = response.on_hover_text(label).tab_stop(stop);

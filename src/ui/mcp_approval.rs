@@ -926,9 +926,13 @@ fn styled_action_button(
             egui::StrokeKind::Inside,
         );
     }
-    let icon_rect = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(15.0, 15.0));
+    let icon_rect =
+        Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(15.0, 15.0));
     theme::paint_icon(ui, icon, icon_rect, 15.0, text_color);
-    let text_rect = Rect::from_min_max(pos2(rect.left() + 34.0, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
+    let text_rect = Rect::from_min_max(
+        pos2(rect.left() + 34.0, rect.top()),
+        pos2(rect.right() - 8.0, rect.bottom()),
+    );
     let galley = if label.chars().any(crate::bidi::is_rtl) {
         let mut job = egui::text::LayoutJob::simple_singleline(
             label.to_string(),

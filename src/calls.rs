@@ -1658,7 +1658,8 @@ impl Drop for GroupCallsOverride {
 
 /// What the window says when a call link is clicked while group calls are off: the English
 /// catalog key, translated where it is shown.
-pub const CALL_LINKS_OFF: &str = "WhatZap Desktop can't join group calls yet: open the link on your phone.";
+pub const CALL_LINKS_OFF: &str =
+    "WhatZap Desktop can't join group calls yet: open the link on your phone.";
 
 /// What the window says when the call service refused a group call we started with 427: the
 /// English catalog key, which the window translates when the worker hands it over as an error.

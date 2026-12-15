@@ -157,7 +157,14 @@ pub fn frame_synced(
     animate: bool,
     sync_position: Option<Duration>,
 ) -> Frame {
-    frame_inner(ui, path, rect, animate, egui::Id::unique("default"), sync_position)
+    frame_inner(
+        ui,
+        path,
+        rect,
+        animate,
+        egui::Id::unique("default"),
+        sync_position,
+    )
 }
 
 /// Returns an animation frame from a separate cache.
@@ -1020,7 +1027,13 @@ fn poster_mp4_file(path: &Path) -> Option<Poster> {
             .ok()
             .zip(track.picture_parameter_set().ok())
             .map(|(sps, pps)| (sps.to_vec(), pps.to_vec()));
-        (track.track_id(), width, height, sps_pps, track.sample_count())
+        (
+            track.track_id(),
+            width,
+            height,
+            sps_pps,
+            track.sample_count(),
+        )
     };
     if width == 0 || height == 0 {
         return None;
@@ -1039,14 +1052,7 @@ fn poster_mp4_file(path: &Path) -> Option<Poster> {
 /// Extracts a single frame via FFmpeg MJPEG pipe at `seek_secs`.
 fn extract_jpeg_frame_ffmpeg(path: &Path, seek_secs: &str) -> Option<image::DynamicImage> {
     let out = crate::ffmpeg::command()
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-ss",
-            seek_secs,
-            "-i",
-        ])
+        .args(["-hide_banner", "-loglevel", "error", "-ss", seek_secs, "-i"])
         .arg(path)
         .args([
             "-frames:v",
@@ -1074,8 +1080,7 @@ fn poster_file_ffmpeg(path: &Path, existing: Option<&Poster>) -> Option<Poster> 
         .and_then(|p| p.duration_secs)
         .is_none_or(|duration| duration >= 0.6);
     let decoded = if try_half_second {
-        extract_jpeg_frame_ffmpeg(path, "0.5")
-            .or_else(|| extract_jpeg_frame_ffmpeg(path, "0"))
+        extract_jpeg_frame_ffmpeg(path, "0.5").or_else(|| extract_jpeg_frame_ffmpeg(path, "0"))
     } else {
         extract_jpeg_frame_ffmpeg(path, "0")
     };
@@ -1092,7 +1097,11 @@ fn poster_file_ffmpeg(path: &Path, existing: Option<&Poster>) -> Option<Poster> 
     let seconds = existing
         .map(|p| p.seconds)
         .filter(|&s| s > 0)
-        .or_else(|| probe.and_then(|p| p.duration_secs).map(|d| d.round() as u32))
+        .or_else(|| {
+            probe
+                .and_then(|p| p.duration_secs)
+                .map(|d| d.round() as u32)
+        })
         .unwrap_or(0);
     let picture = decoded.map(|img| {
         if img.width() > MAX_WIDTH || img.height() > MAX_WIDTH {
@@ -1195,9 +1204,7 @@ pub fn transcode_video_for_whatsapp(
         use_crf,
     )?;
 
-    let out_size = std::fs::metadata(&output)
-        .map(|m| m.len())
-        .unwrap_or(0);
+    let out_size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
     if out_size == 0 {
         let _ = std::fs::remove_file(&output);
         return Err("FFmpeg produced an empty video file.".to_owned());
@@ -1298,14 +1305,7 @@ fn run_whatsapp_transcode(
     if use_crf {
         cmd.args(["-crf", "24", "-maxrate", &maxrate, "-bufsize", &bufsize]);
     } else {
-        cmd.args([
-            "-b:v",
-            &maxrate,
-            "-maxrate",
-            &maxrate,
-            "-bufsize",
-            &bufsize,
-        ]);
+        cmd.args(["-b:v", &maxrate, "-maxrate", &maxrate, "-bufsize", &bufsize]);
     }
 
     if audio_kbps > 0 {
@@ -2848,7 +2848,11 @@ Input #0, mov,mp4, from 'phone.mov':
         }
         let poster = poster_file(&mkv).expect("FFmpeg fallback poster for MKV");
         assert_eq!((poster.width, poster.height), (400, 240));
-        assert!((1..=3).contains(&poster.seconds), "seconds={}", poster.seconds);
+        assert!(
+            (1..=3).contains(&poster.seconds),
+            "seconds={}",
+            poster.seconds
+        );
         let picture = poster.picture.expect("FFmpeg extracted JPEG frame");
         assert!(picture.width() <= MAX_WIDTH && picture.height() <= MAX_WIDTH);
         assert!(picture.width() > 0 && picture.height() > 0);
@@ -2908,7 +2912,11 @@ Input #0, mov,mp4, from 'phone.mov':
         assert_eq!(poster.width % 2, 0);
         assert_eq!(poster.height % 2, 0);
         assert_eq!((poster.width, poster.height), (1280, 720));
-        assert!((2..=4).contains(&poster.seconds), "seconds={}", poster.seconds);
+        assert!(
+            (2..=4).contains(&poster.seconds),
+            "seconds={}",
+            poster.seconds
+        );
         assert!(poster.picture.is_some());
     }
 

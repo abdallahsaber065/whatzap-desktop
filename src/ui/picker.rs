@@ -2003,11 +2003,8 @@ fn paint_tile(
             pos2(rect.right() - 18.0, rect.bottom() - 18.0),
             Vec2::splat(16.0),
         );
-        ui.painter().circle_filled(
-            badge.center(),
-            8.0,
-            palette.accent.gamma_multiply(0.92),
-        );
+        ui.painter()
+            .circle_filled(badge.center(), 8.0, palette.accent.gamma_multiply(0.92));
         theme::paint_icon(ui, Icon::Volume2, badge, 10.0, palette.on_accent);
     }
 }

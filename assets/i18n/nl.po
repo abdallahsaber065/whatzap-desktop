@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: WhatZap Desktop\n"
 "Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/"
 "issues\n"
-"POT-Creation-Date: 2026-12-15 13:15+0000\n"
+"POT-Creation-Date: 2026-12-15 13:19+0000\n"
 "PO-Revision-Date: 2026-11-01 23:47+0100\n"
 "Last-Translator: TheDutchSmoke\n"
 "Language-Team: Dutch\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #. Translators: one word, no spaces. The word after @ that mentions everyone.
-#: src/mentions.rs:95 src/i18n.rs:229 src/i18n.rs:268
+#: src/mentions.rs:95 src/i18n.rs:349 src/i18n.rs:388
 msgctxt "mention"
 msgid "all"
 msgstr "iedereen"
@@ -72,12 +72,12 @@ msgstr ""
 "privacyinstellingen dit niet toe."
 
 #: src/model.rs:234 src/model.rs:271 src/ui/info.rs:1666 src/ui/gb.rs:7052
-#: src/i18n.rs:857
+#: src/i18n.rs:200
 msgid "All"
 msgstr "Alle"
 
-#: src/model.rs:235 src/a11y.rs:112 src/a11y.rs:752 src/i18n.rs:581
-#: src/i18n.rs:613
+#: src/model.rs:235 src/a11y.rs:112 src/a11y.rs:752 src/i18n.rs:701
+#: src/i18n.rs:733
 msgid "Unread"
 msgstr "Ongelezen"
 
@@ -89,8 +89,8 @@ msgstr "Privé"
 msgid "Favorites"
 msgstr "Favorieten"
 
-#: src/model.rs:238 src/settings.rs:425 src/ui/mcp.rs:2368 src/i18n.rs:687
-#: src/i18n.rs:723 src/i18n.rs:840 src/i18n.rs:900
+#: src/model.rs:238 src/settings.rs:425 src/ui/mcp.rs:2368 src/i18n.rs:243
+#: src/i18n.rs:807 src/i18n.rs:843 src/i18n.rs:960
 msgid "Groups"
 msgstr "Groepen"
 
@@ -274,8 +274,8 @@ msgstr ""
 msgid "edited message"
 msgstr ""
 
-#: src/util.rs:335 src/util.rs:476 src/i18n.rs:661 src/i18n.rs:701
-#: src/i18n.rs:763 src/i18n.rs:783 src/i18n.rs:803 src/i18n.rs:823
+#: src/util.rs:335 src/util.rs:476 src/i18n.rs:781 src/i18n.rs:821
+#: src/i18n.rs:883 src/i18n.rs:903 src/i18n.rs:923 src/i18n.rs:943
 msgid "Yesterday"
 msgstr "Gisteren"
 
@@ -340,12 +340,12 @@ msgstr "laatst gezien {weekday} om {time}"
 msgid "last seen {date}"
 msgstr "laatst gezien {date}"
 
-#: src/util.rs:475 src/i18n.rs:619
+#: src/util.rs:475 src/i18n.rs:739
 msgid "Today"
 msgstr "Vandaag"
 
-#: src/util.rs:515 src/i18n.rs:587 src/i18n.rs:660 src/i18n.rs:700
-#: src/i18n.rs:762 src/i18n.rs:782 src/i18n.rs:802 src/i18n.rs:822
+#: src/util.rs:515 src/i18n.rs:707 src/i18n.rs:780 src/i18n.rs:820
+#: src/i18n.rs:882 src/i18n.rs:902 src/i18n.rs:922 src/i18n.rs:942
 msgid "Monday"
 msgstr "maandag"
 
@@ -519,8 +519,8 @@ msgstr ""
 msgid "Starred"
 msgstr "Met ster"
 
-#: src/ui/chats.rs:247 src/ui/chats.rs:671 src/ui/chats.rs:2090
-#: src/ui/chats.rs:3324 src/ui/dialogs.rs:415
+#: src/ui/chats.rs:247 src/ui/chats.rs:671 src/ui/chats.rs:2085
+#: src/ui/chats.rs:3319 src/ui/dialogs.rs:415
 msgid "Locked chats"
 msgstr "Vergrendelde chats"
 
@@ -528,16 +528,16 @@ msgstr "Vergrendelde chats"
 msgid "Archived"
 msgstr "Gearchiveerd"
 
-#: src/ui/chats.rs:321 src/ui/chats.rs:3793 src/ui/rail.rs:551
+#: src/ui/chats.rs:321 src/ui/chats.rs:3788 src/ui/rail.rs:551
 #: src/ui/keys.rs:1347
 msgid "Calls"
 msgstr "Oproepen"
 
-#: src/ui/chats.rs:323 src/ui/chats.rs:2244 src/ui/settings.rs:759
-#: src/ui/rail.rs:541 src/ui/keys.rs:1346 src/i18n.rs:203 src/i18n.rs:428
-#: src/i18n.rs:429 src/i18n.rs:548 src/i18n.rs:579 src/i18n.rs:648
-#: src/i18n.rs:653 src/i18n.rs:693 src/i18n.rs:755 src/i18n.rs:778
-#: src/i18n.rs:798 src/i18n.rs:818 src/i18n.rs:880
+#: src/ui/chats.rs:323 src/ui/chats.rs:2239 src/ui/settings.rs:759
+#: src/ui/rail.rs:541 src/ui/keys.rs:1346 src/i18n.rs:223 src/i18n.rs:323
+#: src/i18n.rs:548 src/i18n.rs:549 src/i18n.rs:668 src/i18n.rs:699
+#: src/i18n.rs:768 src/i18n.rs:773 src/i18n.rs:813 src/i18n.rs:875
+#: src/i18n.rs:898 src/i18n.rs:918 src/i18n.rs:938
 msgid "Chats"
 msgstr "Chats"
 
@@ -553,10 +553,10 @@ msgstr "Nieuwe oproep"
 msgid "Search name or number"
 msgstr "Zoek op naam of nummer"
 
-#: src/ui/chats.rs:395 src/ui/pane.rs:261 src/i18n.rs:225 src/i18n.rs:264
-#: src/i18n.rs:550 src/i18n.rs:580 src/i18n.rs:609 src/i18n.rs:610
-#: src/i18n.rs:611 src/i18n.rs:612 src/i18n.rs:654 src/i18n.rs:694
-#: src/i18n.rs:756 src/i18n.rs:779 src/i18n.rs:799 src/i18n.rs:819
+#: src/ui/chats.rs:395 src/ui/pane.rs:261 src/i18n.rs:345 src/i18n.rs:384
+#: src/i18n.rs:670 src/i18n.rs:700 src/i18n.rs:729 src/i18n.rs:730
+#: src/i18n.rs:731 src/i18n.rs:732 src/i18n.rs:774 src/i18n.rs:814
+#: src/i18n.rs:876 src/i18n.rs:899 src/i18n.rs:919 src/i18n.rs:939
 msgid "Search"
 msgstr "Zoeken"
 
@@ -686,36 +686,36 @@ msgstr ""
 msgid "Join"
 msgstr ""
 
-#: src/ui/chats.rs:2119
+#: src/ui/chats.rs:2114
 msgid "No locked chats"
 msgstr ""
 
-#: src/ui/chats.rs:2122
+#: src/ui/chats.rs:2117
 msgid "Lock a chat from its context menu to hide it here."
 msgstr ""
 
-#: src/ui/chats.rs:2185
+#: src/ui/chats.rs:2180
 #, rust-format
 msgid "Open chat with {number}"
 msgstr ""
 
-#: src/ui/chats.rs:2227
+#: src/ui/chats.rs:2222
 msgid "No results"
 msgstr ""
 
-#: src/ui/chats.rs:2228
+#: src/ui/chats.rs:2223
 msgid "Try another name, number, or message text."
 msgstr ""
 
-#: src/ui/chats.rs:2288 src/i18n.rs:915
+#: src/ui/chats.rs:2283 src/i18n.rs:258
 msgid "Messages"
 msgstr ""
 
-#: src/ui/chats.rs:2294 src/ui/gb.rs:6877
+#: src/ui/chats.rs:2289 src/ui/gb.rs:6877
 msgid "Contacts"
 msgstr ""
 
-#: src/ui/chats.rs:2379 src/ui/conversation.rs:2961 src/ui/conversation.rs:4503
+#: src/ui/chats.rs:2374 src/ui/conversation.rs:2961 src/ui/conversation.rs:4503
 #: src/ui/conversation.rs:4652 src/ui/conversation.rs:4709
 #: src/ui/conversation.rs:5698 src/ui/conversation.rs:7250
 #: src/ui/conversation.rs:7385 src/ui/conversation.rs:8140 src/ui/call.rs:1331
@@ -726,169 +726,169 @@ msgstr ""
 msgid "You"
 msgstr "Jij"
 
-#: src/ui/chats.rs:2439 src/app.rs:3788
+#: src/ui/chats.rs:2434 src/app.rs:3788
 msgid "Message yourself"
 msgstr "Stuur jezelf een bericht"
 
-#: src/ui/chats.rs:2735 src/ui/conversation.rs:1165
+#: src/ui/chats.rs:2730 src/ui/conversation.rs:1165
 #, rust-format
 msgid "{name} is recording audio…"
 msgstr "{name} neemt audio op…"
 
-#: src/ui/chats.rs:2738 src/ui/conversation.rs:1173
+#: src/ui/chats.rs:2733 src/ui/conversation.rs:1173
 #, rust-format
 msgid "{name} is typing…"
 msgstr ""
 
-#: src/ui/chats.rs:2741 src/ui/conversation.rs:1204
+#: src/ui/chats.rs:2736 src/ui/conversation.rs:1204
 msgid "recording audio…"
 msgstr "neemt audio op…"
 
-#: src/ui/chats.rs:2743 src/ui/conversation.rs:1206
+#: src/ui/chats.rs:2738 src/ui/conversation.rs:1206
 msgid "typing…"
 msgstr ""
 
-#: src/ui/chats.rs:2755
+#: src/ui/chats.rs:2750
 msgid "Draft:"
 msgstr "Concept:"
 
-#: src/ui/chats.rs:2848 src/ui/chats.rs:3482 src/ui/conversation.rs:8435
+#: src/ui/chats.rs:2843 src/ui/chats.rs:3477 src/ui/conversation.rs:8435
 #: src/ui/conversation.rs:9066 src/ui/picker.rs:1888
 msgid "Remove from favorites"
 msgstr "Uit favorieten verwijderen"
 
-#: src/ui/chats.rs:2850 src/ui/chats.rs:3484 src/ui/conversation.rs:8432
+#: src/ui/chats.rs:2845 src/ui/chats.rs:3479 src/ui/conversation.rs:8432
 #: src/ui/conversation.rs:9074 src/ui/picker.rs:1889
 msgid "Add to favorites"
 msgstr "Aan favorieten toevoegen"
 
-#: src/ui/chats.rs:2855 src/ui/chats.rs:3448
+#: src/ui/chats.rs:2850 src/ui/chats.rs:3443
 msgid "Mark as read"
 msgstr "Markeren als gelezen"
 
-#: src/ui/chats.rs:2856 src/ui/chats.rs:3458
+#: src/ui/chats.rs:2851 src/ui/chats.rs:3453
 msgid "Mark as unread"
 msgstr "Markeren als ongelezen"
 
-#: src/ui/chats.rs:2857 src/ui/chats.rs:3467 src/ui/conversation.rs:715
+#: src/ui/chats.rs:2852 src/ui/chats.rs:3462 src/ui/conversation.rs:715
 msgid "Pin to top"
 msgstr "Bovenaan vastmaken"
 
-#: src/ui/chats.rs:2858 src/ui/chats.rs:3465 src/ui/conversation.rs:713
+#: src/ui/chats.rs:2853 src/ui/chats.rs:3460 src/ui/conversation.rs:713
 #: src/ui/info.rs:1228
 msgid "Unpin"
 msgstr "Losmaken"
 
-#: src/ui/chats.rs:2860 src/ui/chats.rs:3494 src/ui/conversation.rs:720
+#: src/ui/chats.rs:2855 src/ui/chats.rs:3489 src/ui/conversation.rs:720
 #: src/ui/info.rs:1240
 msgid "Archive"
 msgstr "Archiveren"
 
-#: src/ui/chats.rs:2861 src/ui/chats.rs:3492 src/ui/conversation.rs:718
+#: src/ui/chats.rs:2856 src/ui/chats.rs:3487 src/ui/conversation.rs:718
 #: src/ui/info.rs:1238
 msgid "Unarchive"
 msgstr "Uit archief halen"
 
-#: src/ui/chats.rs:2862 src/ui/chats.rs:3504 src/ui/conversation.rs:688
+#: src/ui/chats.rs:2857 src/ui/chats.rs:3499 src/ui/conversation.rs:688
 #: src/ui/dialogs.rs:3156 src/ui/info.rs:1165
 msgid "Leave group"
 msgstr "Groep verlaten"
 
-#: src/ui/chats.rs:2863 src/ui/chats.rs:3502 src/ui/conversation.rs:686
+#: src/ui/chats.rs:2858 src/ui/chats.rs:3497 src/ui/conversation.rs:686
 #: src/ui/dialogs.rs:3154 src/ui/info.rs:1163
 msgid "Leave channel"
 msgstr "Kanaal verlaten"
 
-#: src/ui/chats.rs:2864 src/ui/chats.rs:3520 src/ui/conversation.rs:13630
+#: src/ui/chats.rs:2859 src/ui/chats.rs:3515 src/ui/conversation.rs:13630
 #: src/ui/call.rs:726 src/ui/info.rs:1209
 msgid "Unmute"
 msgstr "Dempen opheffen"
 
-#: src/ui/chats.rs:2865 src/ui/chats.rs:3533 src/ui/dialogs.rs:700
+#: src/ui/chats.rs:2860 src/ui/chats.rs:3528 src/ui/dialogs.rs:700
 msgid "Lock chat"
 msgstr "Chat vergrendelen"
 
-#: src/ui/chats.rs:2866 src/ui/chats.rs:3531
+#: src/ui/chats.rs:2861 src/ui/chats.rs:3526
 msgid "Unlock chat"
 msgstr "Chat ontgrendelen"
 
-#: src/ui/chats.rs:2867 src/ui/chats.rs:3555 src/ui/conversation.rs:748
+#: src/ui/chats.rs:2862 src/ui/chats.rs:3550 src/ui/conversation.rs:748
 #: src/ui/conversation.rs:944
 msgid "Chat privacy…"
 msgstr ""
 
-#: src/ui/chats.rs:2868 src/ui/chats.rs:3567
+#: src/ui/chats.rs:2863 src/ui/chats.rs:3562
 msgid "Hide media in chat"
 msgstr ""
 
-#: src/ui/chats.rs:2869 src/ui/chats.rs:3565
+#: src/ui/chats.rs:2864 src/ui/chats.rs:3560
 msgid "Show media in chat"
 msgstr ""
 
-#: src/ui/chats.rs:2870 src/ui/chats.rs:3587
+#: src/ui/chats.rs:2865 src/ui/chats.rs:3582
 msgid "Block calls from contact"
 msgstr ""
 
-#: src/ui/chats.rs:2871 src/ui/chats.rs:3585
+#: src/ui/chats.rs:2866 src/ui/chats.rs:3580
 msgid "Unblock calls"
 msgstr ""
 
-#: src/ui/chats.rs:2872 src/ui/chats.rs:3606 src/ui/conversation.rs:724
+#: src/ui/chats.rs:2867 src/ui/chats.rs:3601 src/ui/conversation.rs:724
 #: src/ui/conversation.rs:12076 src/ui/info.rs:635
 msgid "Copy number"
 msgstr "Nummer kopiëren"
 
-#: src/ui/chats.rs:2873 src/ui/chats.rs:3615 src/ui/conversation.rs:711
+#: src/ui/chats.rs:2868 src/ui/chats.rs:3610 src/ui/conversation.rs:711
 msgid "Info"
 msgstr "Info"
 
-#: src/ui/chats.rs:2874 src/ui/chats.rs:3628 src/ui/chats.rs:3944
+#: src/ui/chats.rs:2869 src/ui/chats.rs:3623 src/ui/chats.rs:3939
 #: src/ui/conversation.rs:723 src/ui/dialogs.rs:1661
 msgid "Clear chat"
 msgstr "Chat wissen"
 
-#: src/ui/chats.rs:2875 src/ui/chats.rs:3640
+#: src/ui/chats.rs:2870 src/ui/chats.rs:3635
 msgid "Delete chat"
 msgstr "Chat verwijderen"
 
-#: src/ui/chats.rs:2876 src/ui/conversation.rs:753
+#: src/ui/chats.rs:2871 src/ui/conversation.rs:753
 msgid "Check if blocked"
 msgstr ""
 
-#: src/ui/chats.rs:2886 src/ui/chats.rs:3741 src/ui/conversation.rs:13632
+#: src/ui/chats.rs:2881 src/ui/chats.rs:3736 src/ui/conversation.rs:13632
 #: src/ui/call.rs:733 src/ui/info.rs:1216
 msgid "Mute"
 msgstr "Dempen"
 
-#: src/ui/chats.rs:2887 src/ui/chats.rs:3704
+#: src/ui/chats.rs:2882 src/ui/chats.rs:3699
 msgid "Notification sound"
 msgstr "Meldingsgeluid"
 
-#: src/ui/chats.rs:2888 src/ui/chats.rs:3766
+#: src/ui/chats.rs:2883 src/ui/chats.rs:3761
 msgid "Voice message speed"
 msgstr ""
 
-#: src/ui/chats.rs:2889 src/ui/labels.rs:179 src/ui/labels.rs:224
+#: src/ui/chats.rs:2884 src/ui/labels.rs:179 src/ui/labels.rs:224
 msgid "Labels"
 msgstr "Labels"
 
-#: src/ui/chats.rs:2915 src/ui/conversation.rs:1214 src/ui/info.rs:684
+#: src/ui/chats.rs:2910 src/ui/conversation.rs:1214 src/ui/info.rs:684
 #, rust-format
 msgid "Community: {name}"
 msgstr ""
 
-#: src/ui/chats.rs:3659
+#: src/ui/chats.rs:3654
 msgid "unread"
 msgstr ""
 
-#: src/ui/chats.rs:3663
+#: src/ui/chats.rs:3658
 #, rust-format
 msgid "{} unread message, mentioned you"
 msgid_plural "{} unread messages, mentioned you"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/ui/chats.rs:3669 src/ui/chats.rs:3823 src/ui/conversation.rs:4263
+#: src/ui/chats.rs:3664 src/ui/chats.rs:3818 src/ui/conversation.rs:4263
 #: src/notify.rs:20
 #, rust-format
 msgid "{} unread message"
@@ -896,40 +896,40 @@ msgid_plural "{} unread messages"
 msgstr[0] "{} ongelezen bericht"
 msgstr[1] "{} ongelezen berichten"
 
-#: src/ui/chats.rs:3680 src/ui/gb.rs:4623
+#: src/ui/chats.rs:3675 src/ui/gb.rs:4623
 msgid "Default"
 msgstr "Standaard"
 
-#: src/ui/chats.rs:3681
+#: src/ui/chats.rs:3676
 msgid "System sound"
 msgstr "Systeemgeluid"
 
-#: src/ui/chats.rs:3682
+#: src/ui/chats.rs:3677
 msgid "No sound"
 msgstr "Geen geluid"
 
-#: src/ui/chats.rs:3692 src/ui/settings.rs:3192 src/ui/info.rs:1362
+#: src/ui/chats.rs:3687 src/ui/settings.rs:3192 src/ui/info.rs:1362
 #: src/ui/gb.rs:7057
 msgid "Custom"
 msgstr "Aangepast"
 
-#: src/ui/chats.rs:3697 src/ui/settings.rs:3225
+#: src/ui/chats.rs:3692 src/ui/settings.rs:3225
 msgid "Choose a file…"
 msgstr "Kies een bestand…"
 
-#: src/ui/chats.rs:3731
+#: src/ui/chats.rs:3726
 msgid "8 hours"
 msgstr "8 uur"
 
-#: src/ui/chats.rs:3735
+#: src/ui/chats.rs:3730
 msgid "1 week"
 msgstr "1 week"
 
-#: src/ui/chats.rs:3738
+#: src/ui/chats.rs:3733
 msgid "Always"
 msgstr "Altijd"
 
-#: src/ui/chats.rs:3756
+#: src/ui/chats.rs:3751
 #, rust-format
 msgid "Default ({})"
 msgstr ""
@@ -956,7 +956,7 @@ msgstr "Ctrl+K om te zoeken · ? voor sneltoetsen"
 msgid "View photo"
 msgstr "Foto bekijken"
 
-#: src/ui/conversation.rs:690 src/i18n.rs:518
+#: src/ui/conversation.rs:690 src/i18n.rs:638
 msgid "Select messages"
 msgstr "Berichten selecteren"
 
@@ -1056,7 +1056,7 @@ msgstr ""
 msgid "admins"
 msgstr ""
 
-#: src/ui/conversation.rs:1861 src/i18n.rs:508
+#: src/ui/conversation.rs:1861 src/i18n.rs:628
 msgid "Original group message unavailable"
 msgstr "Oorspronkelijk groepsbericht niet beschikbaar"
 
@@ -1084,9 +1084,9 @@ msgstr ""
 msgid "Mention admins (@admins)"
 msgstr ""
 
-#: src/ui/conversation.rs:2154 src/i18n.rs:551 src/i18n.rs:583 src/i18n.rs:616
-#: src/i18n.rs:657 src/i18n.rs:697 src/i18n.rs:759 src/i18n.rs:781
-#: src/i18n.rs:801 src/i18n.rs:821
+#: src/ui/conversation.rs:2154 src/i18n.rs:671 src/i18n.rs:703 src/i18n.rs:736
+#: src/i18n.rs:777 src/i18n.rs:817 src/i18n.rs:879 src/i18n.rs:901
+#: src/i18n.rs:921 src/i18n.rs:941
 msgid "Type a message"
 msgstr "Typ een bericht"
 
@@ -1253,7 +1253,7 @@ msgstr "Er is een bericht vastgemaakt"
 msgid "{} pinned a message"
 msgstr "{} heeft een bericht vastgemaakt"
 
-#: src/ui/conversation.rs:4519 src/i18n.rs:524
+#: src/ui/conversation.rs:4519 src/i18n.rs:644
 #, rust-format
 msgid "Select message from {sender}, {time}: {summary}"
 msgstr "Bericht van {sender}, {time} selecteren: {summary}"
@@ -1369,7 +1369,7 @@ msgstr "Bericht vastmaken"
 msgid "30 days"
 msgstr ""
 
-#: src/ui/conversation.rs:8412 src/ui/conversation.rs:8791 src/i18n.rs:506
+#: src/ui/conversation.rs:8412 src/ui/conversation.rs:8791 src/i18n.rs:626
 msgid "Reply privately"
 msgstr "Privé beantwoorden"
 
@@ -1918,11 +1918,11 @@ msgstr "Doorsturen…"
 msgid "Delete…"
 msgstr "Verwijderen…"
 
-#: src/ui/conversation.rs:18095 src/ui/attachment_preview.rs:638
+#: src/ui/conversation.rs:18097 src/ui/attachment_preview.rs:638
 msgid "View once"
 msgstr "Eenmalig bekijken"
 
-#: src/ui/conversation.rs:18124
+#: src/ui/conversation.rs:18126
 msgid "The recipient can open this photo only once, on their phone."
 msgstr "De ontvanger kan deze foto maar één keer openen, op de telefoon."
 
@@ -2153,7 +2153,7 @@ msgstr[0] "Je kunt naar maximaal {count} chat doorsturen"
 msgstr[1] "Je kunt naar maximaal {count} chats doorsturen"
 
 #: src/ui/dialogs.rs:1488 src/ui/settings.rs:1508 src/ui/settings.rs:1516
-#: src/ui/settings.rs:3056 src/i18n.rs:904
+#: src/ui/settings.rs:3056 src/i18n.rs:247
 msgid "Keyboard shortcuts"
 msgstr "Sneltoetsen"
 
@@ -2162,8 +2162,8 @@ msgid "Show shortcut hints under the message box"
 msgstr "Sneltoetstips onder het berichtvak tonen"
 
 #: src/ui/dialogs.rs:1556 src/ui/settings.rs:1502 src/ui/settings.rs:3067
-#: src/i18n.rs:227 src/i18n.rs:266 src/i18n.rs:678 src/i18n.rs:718
-#: src/i18n.rs:838
+#: src/i18n.rs:347 src/i18n.rs:386 src/i18n.rs:798 src/i18n.rs:838
+#: src/i18n.rs:958
 msgid "About"
 msgstr "Over"
 
@@ -2244,12 +2244,12 @@ msgstr "Groepsuitnodiging"
 msgid "Looking up the group…"
 msgstr "Groep wordt opgezocht…"
 
-#: src/ui/dialogs.rs:1697 src/ui/info.rs:672 src/i18n.rs:239 src/i18n.rs:278
-#: src/i18n.rs:571 src/i18n.rs:593 src/i18n.rs:597 src/i18n.rs:602
-#: src/i18n.rs:625 src/i18n.rs:629 src/i18n.rs:633 src/i18n.rs:637
-#: src/i18n.rs:669 src/i18n.rs:709 src/i18n.rs:738 src/i18n.rs:744
-#: src/i18n.rs:748 src/i18n.rs:770 src/i18n.rs:790 src/i18n.rs:810
-#: src/i18n.rs:830
+#: src/ui/dialogs.rs:1697 src/ui/info.rs:672 src/i18n.rs:359 src/i18n.rs:398
+#: src/i18n.rs:691 src/i18n.rs:713 src/i18n.rs:717 src/i18n.rs:722
+#: src/i18n.rs:745 src/i18n.rs:749 src/i18n.rs:753 src/i18n.rs:757
+#: src/i18n.rs:789 src/i18n.rs:829 src/i18n.rs:858 src/i18n.rs:864
+#: src/i18n.rs:868 src/i18n.rs:890 src/i18n.rs:910 src/i18n.rs:930
+#: src/i18n.rs:950
 #, rust-format
 msgid "{} member"
 msgid_plural "{} members"
@@ -2809,10 +2809,10 @@ msgstr "Dat is geen locatie."
 msgid "Back to chats (Esc)"
 msgstr ""
 
-#: src/ui/settings.rs:269 src/ui/keys.rs:1407 src/i18n.rs:204 src/i18n.rs:226
-#: src/i18n.rs:265 src/i18n.rs:549 src/i18n.rs:554 src/i18n.rs:555
-#: src/i18n.rs:586 src/i18n.rs:614 src/i18n.rs:655 src/i18n.rs:695
-#: src/i18n.rs:757 src/i18n.rs:780 src/i18n.rs:800 src/i18n.rs:820
+#: src/ui/settings.rs:269 src/ui/keys.rs:1407 src/i18n.rs:324 src/i18n.rs:346
+#: src/i18n.rs:385 src/i18n.rs:669 src/i18n.rs:674 src/i18n.rs:675
+#: src/i18n.rs:706 src/i18n.rs:734 src/i18n.rs:775 src/i18n.rs:815
+#: src/i18n.rs:877 src/i18n.rs:900 src/i18n.rs:920 src/i18n.rs:940
 msgid "Settings"
 msgstr "Instellingen"
 
@@ -2887,7 +2887,7 @@ msgstr "Weergave"
 msgid "Follow system uses your Omarchy colours."
 msgstr "Systeem volgen gebruikt je Omarchy-kleuren."
 
-#: src/ui/settings.rs:682 src/ui/settings.rs:2066 src/i18n.rs:727
+#: src/ui/settings.rs:682 src/ui/settings.rs:2066 src/i18n.rs:847
 msgid "Theme"
 msgstr "Thema"
 
@@ -3035,7 +3035,7 @@ msgstr ""
 msgid "Secret code"
 msgstr "Geheime code"
 
-#: src/ui/settings.rs:1088 src/ui/settings.rs:3344 src/i18n.rs:921
+#: src/ui/settings.rs:1088 src/ui/settings.rs:3344 src/i18n.rs:264
 msgid "Notifications"
 msgstr "Meldingen"
 
@@ -3078,7 +3078,7 @@ msgstr ""
 "Als dit uitstaat, hoor je alleen geluid bij vermeldingen en antwoorden aan "
 "jou."
 
-#: src/ui/settings.rs:1149 src/i18n.rs:930
+#: src/ui/settings.rs:1149 src/i18n.rs:273
 msgid "Privacy"
 msgstr "Privacy"
 
@@ -3126,7 +3126,7 @@ msgstr "Accountprivacy laden…"
 msgid "Change who is excluded on your phone."
 msgstr "Wijzig op je telefoon wie is uitgesloten."
 
-#: src/ui/settings.rs:1245 src/i18n.rs:899
+#: src/ui/settings.rs:1245 src/i18n.rs:242
 msgid "General"
 msgstr ""
 
@@ -3212,7 +3212,7 @@ msgstr ""
 "developers.giphy.com."
 
 #: src/ui/settings.rs:1379 src/ui/settings.rs:3423 src/ui/settings.rs:3429
-#: src/i18n.rs:854
+#: src/i18n.rs:197
 msgid "Account"
 msgstr "Account"
 
@@ -3220,8 +3220,8 @@ msgstr "Account"
 msgid "Your name"
 msgstr "Je naam"
 
-#: src/ui/settings.rs:1385 src/ui/settings.rs:2660 src/i18n.rs:228
-#: src/i18n.rs:267 src/i18n.rs:684
+#: src/ui/settings.rs:1385 src/ui/settings.rs:2660 src/i18n.rs:348
+#: src/i18n.rs:387 src/i18n.rs:804
 msgctxt "profile"
 msgid "About"
 msgstr "Info"
@@ -3242,7 +3242,7 @@ msgstr "Account toevoegen"
 msgid "Remove this account"
 msgstr "Dit account verwijderen"
 
-#: src/ui/settings.rs:1398 src/i18n.rs:952
+#: src/ui/settings.rs:1398 src/i18n.rs:295
 msgid "Storage & files"
 msgstr ""
 
@@ -3286,12 +3286,12 @@ msgstr ""
 msgid "Videos"
 msgstr ""
 
-#: src/ui/settings.rs:1464 src/i18n.rs:889
+#: src/ui/settings.rs:1464 src/i18n.rs:232
 msgid "Documents"
 msgstr ""
 
 #: src/ui/settings.rs:1465 src/ui/settings.rs:1475 src/ui/settings.rs:2468
-#: src/ui/picker.rs:151 src/i18n.rs:552
+#: src/ui/picker.rs:151 src/i18n.rs:672
 msgid "Stickers"
 msgstr "Stickers"
 
@@ -3463,7 +3463,7 @@ msgstr "Afbeelding kiezen…"
 msgid "Remove image"
 msgstr "Afbeelding verwijderen"
 
-#: src/ui/settings.rs:2344 src/i18n.rs:729
+#: src/ui/settings.rs:2344 src/i18n.rs:849
 msgctxt "wallpaper colour"
 msgid "Theme"
 msgstr "Thema"
@@ -3568,7 +3568,7 @@ msgid "System default"
 msgstr "Systeemstandaard"
 
 #. Translators: no notification sound.
-#: src/ui/settings.rs:3188 src/i18n.rs:688 src/i18n.rs:724 src/i18n.rs:841
+#: src/ui/settings.rs:3188 src/i18n.rs:808 src/i18n.rs:844 src/i18n.rs:961
 msgctxt "sound"
 msgid "None"
 msgstr "Geen"
@@ -3910,7 +3910,7 @@ msgstr "Afgespeeld"
 msgid "Read"
 msgstr "Gelezen"
 
-#: src/ui/message_info.rs:208 src/i18n.rs:884
+#: src/ui/message_info.rs:208 src/i18n.rs:227
 msgid "Delivered"
 msgstr "Afgeleverd"
 
@@ -4780,7 +4780,7 @@ msgstr ""
 msgid "Next colour"
 msgstr "Volgende kleur"
 
-#: src/ui/labels.rs:392 src/i18n.rs:296
+#: src/ui/labels.rs:392 src/i18n.rs:416
 #, rust-format
 msgid "{} chat"
 msgid_plural "{} chats"
@@ -5056,7 +5056,7 @@ msgctxt "privacy"
 msgid "Profile photo"
 msgstr "Profielfoto"
 
-#: src/privacy.rs:45 src/i18n.rs:680 src/i18n.rs:720 src/i18n.rs:839
+#: src/privacy.rs:45 src/i18n.rs:800 src/i18n.rs:840 src/i18n.rs:959
 msgctxt "privacy"
 msgid "About"
 msgstr "Info"
@@ -5218,7 +5218,7 @@ msgstr "Deze computer wordt ontkoppeld…"
 msgid "Enter your password to unlock."
 msgstr "Voer je wachtwoord in om te ontgrendelen."
 
-#: src/ui/lock.rs:78 src/i18n.rs:926
+#: src/ui/lock.rs:78 src/i18n.rs:269
 msgid "Password"
 msgstr "Wachtwoord"
 
@@ -7108,7 +7108,7 @@ msgid "All Plus settings…"
 msgstr ""
 
 #: src/ui/rail.rs:558 src/ui/rail.rs:562 src/ui/gb.rs:2304 src/ui/gb.rs:3166
-#: src/ui/gb.rs:4946 src/i18n.rs:205
+#: src/ui/gb.rs:4946 src/i18n.rs:325
 msgid "Status"
 msgstr ""
 
@@ -9339,7 +9339,7 @@ msgstr "Huidige afbeelding: {path}"
 msgid "Or choose a color:"
 msgstr "Of kies een kleur:"
 
-#: src/ui/lock_widgets.rs:130 src/i18n.rs:925
+#: src/ui/lock_widgets.rs:130 src/i18n.rs:268
 msgid "PIN"
 msgstr ""
 
@@ -9347,7 +9347,7 @@ msgstr ""
 msgid "Backspace"
 msgstr ""
 
-#: src/ui/lock_widgets.rs:580 src/i18n.rs:927
+#: src/ui/lock_widgets.rs:580 src/i18n.rs:270
 msgid "Pattern"
 msgstr ""
 
@@ -10199,7 +10199,7 @@ msgstr ""
 msgid "Forward triggers:"
 msgstr ""
 
-#: src/ui/mcp.rs:727 src/i18n.rs:954
+#: src/ui/mcp.rs:727 src/i18n.rs:297
 msgid "Timed out"
 msgstr ""
 
@@ -10497,7 +10497,7 @@ msgstr ""
 msgid "Chat kinds"
 msgstr ""
 
-#: src/ui/mcp.rs:2364 src/i18n.rs:888
+#: src/ui/mcp.rs:2364 src/i18n.rs:231
 msgid "Direct"
 msgstr ""
 
@@ -10588,7 +10588,7 @@ msgstr ""
 msgid "Global override"
 msgstr ""
 
-#: src/ui/mcp_approval.rs:520 src/ui/mcp_queue.rs:875 src/i18n.rs:936
+#: src/ui/mcp_approval.rs:520 src/ui/mcp_queue.rs:875 src/i18n.rs:279
 msgid "Read-only"
 msgstr ""
 
@@ -10782,84 +10782,75 @@ msgstr ""
 msgid "{count} parts · {s}s"
 msgstr ""
 
-#: src/i18n.rs:646 src/i18n.rs:647
-msgctxt "verb"
-msgid "Chats"
-msgstr ""
-
-#: src/i18n.rs:842
-msgid "None"
-msgstr ""
-
-#: src/i18n.rs:851
+#: src/i18n.rs:194
 msgid "@Mention in group"
 msgstr ""
 
-#: src/i18n.rs:852
+#: src/i18n.rs:195
 msgid "Access Log"
 msgstr ""
 
-#: src/i18n.rs:853
+#: src/i18n.rs:196
 msgid "Access requests"
 msgstr ""
 
-#: src/i18n.rs:855
+#: src/i18n.rs:198
 msgid "Agents & Keys"
 msgstr ""
 
-#: src/i18n.rs:856
+#: src/i18n.rs:199
 msgid "Alerts, sounds, privacy previews"
 msgstr ""
 
-#: src/i18n.rs:858
+#: src/i18n.rs:201
 msgid "All except blocked"
 msgstr ""
 
-#: src/i18n.rs:859
+#: src/i18n.rs:202
 msgid "All files"
 msgstr ""
 
-#: src/i18n.rs:860
+#: src/i18n.rs:203
 msgid "All queued"
 msgstr ""
 
-#: src/i18n.rs:861
+#: src/i18n.rs:204
 msgid "Allowed"
 msgstr ""
 
-#: src/i18n.rs:862
+#: src/i18n.rs:205
 msgid "Allowed / Delivered"
 msgstr ""
 
-#: src/i18n.rs:863
+#: src/i18n.rs:206
 msgid "Allowlist only"
 msgstr ""
 
-#: src/i18n.rs:864
+#: src/i18n.rs:207
 msgid "Always allow"
 msgstr ""
 
-#: src/i18n.rs:865
+#: src/i18n.rs:208
 msgid "Always ask"
 msgstr ""
 
-#: src/i18n.rs:866
+#: src/i18n.rs:209
 msgid "Always auto-download"
 msgstr ""
 
-#: src/i18n.rs:867
+#: src/i18n.rs:210
 msgid "Always compress to fit inline"
 msgstr ""
 
-#: src/i18n.rs:868
+#: src/i18n.rs:211
 msgid "Android (Baileys)"
 msgstr ""
 
-#: src/i18n.rs:869
+#: src/i18n.rs:212
 msgid "Android (Chrome)"
 msgstr ""
 
-#: src/i18n.rs:870
+#: src/i18n.rs:213
 msgid ""
 "Android + Chrome hybrid profile (Platform::ANDROID with web_info, "
 "passive_login=true, QR type 1). Alternative for personal WhatsApp."
@@ -10867,7 +10858,7 @@ msgstr ""
 "Android + Chrome hybride profiel (Platform::ANDROID met web_info, "
 "passive_login=true, QR-type 1). Alternatief voor persoonlijk WhatsApp."
 
-#: src/i18n.rs:871
+#: src/i18n.rs:214
 msgid ""
 "Android 13 Baileys profile (Platform::ANDROID without web_info, "
 "passive_login=true, QR type 9). Recommended for personal WhatsApp."
@@ -10875,291 +10866,291 @@ msgstr ""
 "Android 13 Baileys-profiel (Platform::ANDROID zonder web_info, "
 "passive_login=true, QR-type 9). Aanbevolen voor persoonlijk WhatsApp."
 
-#: src/i18n.rs:872
+#: src/i18n.rs:215
 msgid "Approved (agent)"
 msgstr ""
 
-#: src/i18n.rs:873
+#: src/i18n.rs:216
 msgid "Approved (chat)"
 msgstr ""
 
-#: src/i18n.rs:874
+#: src/i18n.rs:217
 msgid "Approved once"
 msgstr ""
 
-#: src/i18n.rs:875
+#: src/i18n.rs:218
 msgid "Archives"
 msgstr ""
 
-#: src/i18n.rs:876
+#: src/i18n.rs:219
 msgid "Auth failed"
 msgstr ""
 
-#: src/i18n.rs:877
+#: src/i18n.rs:220
 msgid "Auto-reply, schedule, status, translate"
 msgstr ""
 
-#: src/i18n.rs:878
+#: src/i18n.rs:221
 msgid "Blocked"
 msgstr ""
 
-#: src/i18n.rs:879
+#: src/i18n.rs:222
 msgid "Chat Access"
 msgstr ""
 
-#: src/i18n.rs:881
+#: src/i18n.rs:224
 msgid "Chipmunk"
 msgstr ""
 
-#: src/i18n.rs:882
+#: src/i18n.rs:225
 msgid "Code & text"
 msgstr ""
 
-#: src/i18n.rs:883
+#: src/i18n.rs:226
 msgid "Deep"
 msgstr ""
 
-#: src/i18n.rs:885
+#: src/i18n.rs:228
 msgid "Denied"
 msgstr ""
 
-#: src/i18n.rs:886
+#: src/i18n.rs:229
 msgid "Denied / Blocked"
 msgstr ""
 
-#: src/i18n.rs:887
+#: src/i18n.rs:230
 msgid "Deny all"
 msgstr ""
 
-#: src/i18n.rs:890
+#: src/i18n.rs:233
 msgid "Downloaded on PC"
 msgstr ""
 
-#: src/i18n.rs:891
+#: src/i18n.rs:234
 msgid "Downloads, PDF viewer, FFmpeg, cache"
 msgstr ""
 
-#: src/i18n.rs:892
+#: src/i18n.rs:235
 msgid "Echo"
 msgstr ""
 
-#: src/i18n.rs:893
+#: src/i18n.rs:236
 msgid "Errors"
 msgstr ""
 
-#: src/i18n.rs:894
+#: src/i18n.rs:237
 msgid "Failed"
 msgstr ""
 
-#: src/i18n.rs:895
+#: src/i18n.rs:238
 msgid "Fast"
 msgstr ""
 
-#: src/i18n.rs:896
+#: src/i18n.rs:239
 msgid "Follow global rules"
 msgstr ""
 
-#: src/i18n.rs:897
+#: src/i18n.rs:240
 msgid "Full"
 msgstr ""
 
-#: src/i18n.rs:898
+#: src/i18n.rs:241
 msgid "Full payload"
 msgstr ""
 
-#: src/i18n.rs:901
+#: src/i18n.rs:244
 msgid "Helium"
 msgstr ""
 
-#: src/i18n.rs:902
+#: src/i18n.rs:245
 msgid "Help & about"
 msgstr ""
 
-#: src/i18n.rs:903
+#: src/i18n.rs:246
 msgid "Incoming message"
 msgstr ""
 
-#: src/i18n.rs:905
+#: src/i18n.rs:248
 msgid "Largest first"
 msgstr ""
 
-#: src/i18n.rs:906
+#: src/i18n.rs:249
 msgid "Light (photos & audio only)"
 msgstr ""
 
-#: src/i18n.rs:907
+#: src/i18n.rs:250
 msgid "Linked accounts, backup & security"
 msgstr ""
 
-#: src/i18n.rs:908
+#: src/i18n.rs:251
 msgid "Local AI agents, keys, chat rules, webhooks & logs"
 msgstr ""
 
-#: src/i18n.rs:909
+#: src/i18n.rs:252
 msgid "Localhost only"
 msgstr ""
 
-#: src/i18n.rs:910
+#: src/i18n.rs:253
 msgid "MCP & Webhooks"
 msgstr ""
 
-#: src/i18n.rs:911
+#: src/i18n.rs:254
 msgid "Manual only"
 msgstr ""
 
-#: src/i18n.rs:912
+#: src/i18n.rs:255
 msgid "Media downloaded"
 msgstr ""
 
-#: src/i18n.rs:913
+#: src/i18n.rs:256
 msgid "Message deleted"
 msgstr ""
 
-#: src/i18n.rs:914
+#: src/i18n.rs:257
 msgid "Message edited"
 msgstr ""
 
-#: src/i18n.rs:916
+#: src/i18n.rs:259
 msgid "Metadata only (wake-up)"
 msgstr ""
 
-#: src/i18n.rs:917
+#: src/i18n.rs:260
 msgid "Name (A–Z)"
 msgstr ""
 
-#: src/i18n.rs:918
+#: src/i18n.rs:261
 msgid "Navigation and message hotkeys"
 msgstr ""
 
-#: src/i18n.rs:919
+#: src/i18n.rs:262
 msgid "Newest first"
 msgstr ""
 
-#: src/i18n.rs:920
+#: src/i18n.rs:263
 msgid "Normal"
 msgstr ""
 
-#: src/i18n.rs:922
+#: src/i18n.rs:265
 msgid "Oldest first"
 msgstr ""
 
-#: src/i18n.rs:923
+#: src/i18n.rs:266
 msgid "Outgoing message (self)"
 msgstr ""
 
-#: src/i18n.rs:924
+#: src/i18n.rs:267
 msgid "PDF documents"
 msgstr ""
 
-#: src/i18n.rs:928
+#: src/i18n.rs:271
 msgid "Plus tools"
 msgstr ""
 
-#: src/i18n.rs:929
+#: src/i18n.rs:272
 msgid "Presentations"
 msgstr ""
 
-#: src/i18n.rs:931
+#: src/i18n.rs:274
 msgid "Queued for review"
 msgstr ""
 
-#: src/i18n.rs:932
+#: src/i18n.rs:275
 msgid "Queued while busy"
 msgstr ""
 
-#: src/i18n.rs:933
+#: src/i18n.rs:276
 msgid "Rate limited"
 msgstr ""
 
-#: src/i18n.rs:934
+#: src/i18n.rs:277
 msgid "Reaction"
 msgstr ""
 
-#: src/i18n.rs:935
+#: src/i18n.rs:278
 msgid "Reactions"
 msgstr ""
 
-#: src/i18n.rs:937
+#: src/i18n.rs:280
 msgid "Receipts, ghost mode, lock, call blocker"
 msgstr ""
 
-#: src/i18n.rs:938
+#: src/i18n.rs:281
 msgid "Reject call"
 msgstr ""
 
-#: src/i18n.rs:939
+#: src/i18n.rs:282
 msgid "Remote HTTPS"
 msgstr ""
 
-#: src/i18n.rs:940
+#: src/i18n.rs:283
 msgid "Restricted"
 msgstr ""
 
-#: src/i18n.rs:941
+#: src/i18n.rs:284
 msgid "Robot"
 msgstr ""
 
-#: src/i18n.rs:942
+#: src/i18n.rs:285
 msgid "Saved as draft"
 msgstr ""
 
-#: src/i18n.rs:943
+#: src/i18n.rs:286
 msgid "Saved for later"
 msgstr ""
 
-#: src/i18n.rs:944
+#: src/i18n.rs:287
 msgid "Send large videos as document"
 msgstr ""
 
-#: src/i18n.rs:945
+#: src/i18n.rs:288
 msgid "Sent from queue"
 msgstr ""
 
-#: src/i18n.rs:946
+#: src/i18n.rs:289
 msgid "Server"
 msgstr ""
 
-#: src/i18n.rs:947
+#: src/i18n.rs:290
 msgid "Silence (ignore)"
 msgstr ""
 
-#: src/i18n.rs:948
+#: src/i18n.rs:291
 msgid "Slow"
 msgstr ""
 
-#: src/i18n.rs:949
+#: src/i18n.rs:292
 msgid "Smart (compress or send as document)"
 msgstr ""
 
-#: src/i18n.rs:950
+#: src/i18n.rs:293
 msgid "Spreadsheets"
 msgstr ""
 
-#: src/i18n.rs:951
+#: src/i18n.rs:294
 msgid "Startup, language, zoom, updates"
 msgstr ""
 
-#: src/i18n.rs:953
+#: src/i18n.rs:296
 msgid "Theme, wallpaper, font, media rules"
 msgstr ""
 
-#: src/i18n.rs:955
+#: src/i18n.rs:298
 msgid "Underwater"
 msgstr ""
 
-#: src/i18n.rs:956
+#: src/i18n.rs:299
 msgid "Version, signed releases, diagnostics"
 msgstr ""
 
-#: src/i18n.rs:957
+#: src/i18n.rs:300
 msgid "Webhooks"
 msgstr ""
 
-#: src/i18n.rs:958
+#: src/i18n.rs:301
 msgid "WhatsApp Business"
 msgstr ""
 
-#: src/i18n.rs:959
+#: src/i18n.rs:302
 msgid ""
 "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). "
 "Use when your primary phone runs WhatsApp Business."
@@ -11167,11 +11158,11 @@ msgstr ""
 "WhatsApp Business-profiel (Platform::SMB_ANDROID met web_info, QR-type 1). "
 "Gebruik dit wanneer uw hoofdtelefoon WhatsApp Business gebruikt."
 
-#: src/i18n.rs:960
+#: src/i18n.rs:303
 msgid "iOS (iPhone)"
 msgstr ""
 
-#: src/i18n.rs:961
+#: src/i18n.rs:304
 msgid ""
 "iOS + Chrome hybrid profile (Platform::IOS with web_info, "
 "passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
@@ -11179,3 +11170,12 @@ msgstr ""
 "iOS + Chrome hybride profiel (Platform::IOS met web_info, "
 "passive_login=true, QR-type 1). Alternatief voor persoonlijke accounts op "
 "iPhone."
+
+#: src/i18n.rs:766 src/i18n.rs:767
+msgctxt "verb"
+msgid "Chats"
+msgstr ""
+
+#: src/i18n.rs:962
+msgid "None"
+msgstr ""

@@ -1685,7 +1685,10 @@ fn interface_section(app: &App) -> Section {
                 .show_ui(ui, |ui| {
                     for &style in EmojiStyle::all() {
                         if ui
-                            .selectable_label(current == style, crate::i18n::localized(locale, style.label()))
+                            .selectable_label(
+                                current == style,
+                                crate::i18n::localized(locale, style.label()),
+                            )
                             .clicked()
                             && current != style
                         {

@@ -21,7 +21,9 @@ pub const DEFAULT_AUDIT_MAX_ROWS: usize = 10_000;
 pub const WEBHOOK_CIRCUIT_THRESHOLD: u32 = 10;
 
 /// Access level granted to a specific chat.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ChatAccessLevel {
     /// Read, media download (if agent permits), and write (subject to write guard).
@@ -147,18 +149,15 @@ pub struct McpAgent {
 impl McpAgent {
     /// Returns a stable color index derived from the agent id for monogram avatars.
     pub fn avatar_color_index(&self) -> usize {
-        self.id
-            .bytes()
-            .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize))
+        self.id.bytes().fold(0usize, |acc, b| {
+            acc.wrapping_mul(31).wrapping_add(b as usize)
+        })
     }
 
     /// Monogram initials (1–2 chars) for custom agent avatar pills.
     pub fn initials(&self) -> String {
         let mut parts = self.name.split_whitespace();
-        let first = parts
-            .next()
-            .and_then(|w| w.chars().next())
-            .unwrap_or('A');
+        let first = parts.next().and_then(|w| w.chars().next()).unwrap_or('A');
         let second = parts.next().and_then(|w| w.chars().next());
         match second {
             Some(c) => format!("{}{}", first.to_uppercase(), c.to_uppercase()),

@@ -4,7 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
+use egui::{
+    Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, StrokeKind, Vec2,
+    pos2, vec2,
+};
 
 use crate::backend::video_edit::VideoEditSpec;
 use crate::i18n::{Locale, gettext};
@@ -90,7 +93,11 @@ pub fn video_toolbar(
                 if tool_chip(
                     ui,
                     palette,
-                    if spec.muted { Icon::VolumeX } else { Icon::Volume2 },
+                    if spec.muted {
+                        Icon::VolumeX
+                    } else {
+                        Icon::Volume2
+                    },
                     spec.muted.then_some(muted_label.as_ref()),
                     spec.muted,
                     &mute_tip,
@@ -139,13 +146,8 @@ pub fn video_toolbar(
                     ui.add_space(2.0);
                     if busy {
                         theme::spinner(ui, 15.0, palette.accent);
-                    } else if theme::pill_button(
-                        ui,
-                        palette,
-                        &gettext(locale, "Apply"),
-                        true,
-                    )
-                    .clicked()
+                    } else if theme::pill_button(ui, palette, &gettext(locale, "Apply"), true)
+                        .clicked()
                     {
                         outcome.apply_clicked = true;
                     }
@@ -309,7 +311,11 @@ pub fn video_trim_timeline(
         );
 
         let left_resp = ui
-            .interact(left_hit, base_id.with("trim-start"), Sense::click_and_drag())
+            .interact(
+                left_hit,
+                base_id.with("trim-start"),
+                Sense::click_and_drag(),
+            )
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
         if left_resp.dragged()
             && let Some(pointer) = left_resp.interact_pointer_pos()
@@ -335,7 +341,11 @@ pub fn video_trim_timeline(
         // Paint crisp white pill handles with subtle grip lines.
         let draw_handle = |cx: f32, active: bool| {
             let pill = Rect::from_center_size(pos2(cx, outer.center().y), vec2(handle_w, track_h));
-            let fill = if active { palette.accent } else { Color32::WHITE };
+            let fill = if active {
+                palette.accent
+            } else {
+                Color32::WHITE
+            };
             let grip_color = if active {
                 palette.on_accent
             } else {

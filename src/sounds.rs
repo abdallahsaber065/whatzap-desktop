@@ -288,7 +288,10 @@ mod tests {
         std::fs::write(&second, wav(400)).unwrap();
         let other = import(&second, &sounds).unwrap();
         assert_ne!(other.parent(), copy.parent());
-        assert!(copy.exists(), "nothing is deleted while WhatZap Desktop runs");
+        assert!(
+            copy.exists(),
+            "nothing is deleted while WhatZap Desktop runs"
+        );
     }
 
     #[test]

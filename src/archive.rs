@@ -284,7 +284,8 @@ CREATE INDEX IF NOT EXISTS messages_unread_mentioning ON messages (chat, timesta
 ";
 
 /// The oldest second of a chat's `?2 + 1`th newest eligible incoming message.
-const UNREAD_WINDOW_START: &str = "SELECT timestamp FROM messages INDEXED BY messages_unread_incoming
+const UNREAD_WINDOW_START: &str =
+    "SELECT timestamp FROM messages INDEXED BY messages_unread_incoming
      WHERE chat = ?1 AND from_me = 0 AND id NOT LIKE 'zapfast-timer-%'
        AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call', 'revoked')
      ORDER BY timestamp DESC LIMIT 1 OFFSET ?2";
@@ -361,7 +362,11 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("messages", "broadcast_list", "TEXT"),
     // WhatsApp Community hierarchy metadata.
     ("chats", "is_community", "INTEGER NOT NULL DEFAULT 0"),
-    ("chats", "is_community_announce", "INTEGER NOT NULL DEFAULT 0"),
+    (
+        "chats",
+        "is_community_announce",
+        "INTEGER NOT NULL DEFAULT 0",
+    ),
     ("chats", "community_parent", "TEXT"),
 ];
 
@@ -1486,7 +1491,8 @@ impl Archive {
                                        > chat_removals.mute_updated_at)))
                     THEN excluded.mute_updated_at
                     ELSE chat_removals.mute_updated_at END",
-            params![lid_chat, phone_chat])?;
+            params![lid_chat, phone_chat],
+        )?;
         self.connection.execute(
             "INSERT INTO message_removals (account, chat, id)
              SELECT account, chat, id FROM pending_message_removals WHERE confirmed = 1 AND chat IN (?1, ?2)
@@ -1785,7 +1791,13 @@ impl Archive {
                     .as_ref()
                     .is_none_or(|content| !replaceable(content))
             })
-        } else if matches!(kept, Content::PhoneOnly { view_once: true, .. }) {
+        } else if matches!(
+            kept,
+            Content::PhoneOnly {
+                view_once: true,
+                ..
+            }
+        ) {
             copies.iter().find(|copy| {
                 copy.content
                     .as_ref()
@@ -2791,8 +2803,17 @@ impl Archive {
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (chat, chat_name, message_id, sender, sender_name, from_me, timestamp, raw, thumbnail) =
-                row?;
+            let (
+                chat,
+                chat_name,
+                message_id,
+                sender,
+                sender_name,
+                from_me,
+                timestamp,
+                raw,
+                thumbnail,
+            ) = row?;
             let Ok(Content::Document {
                 media,
                 file_name,
@@ -3680,13 +3701,11 @@ impl Archive {
                AND ((from_me = 1 AND status IN (3, 4, 5)) OR from_me = 0)
                AND COALESCE(json_extract(content, '$.kind'), '') NOT IN ('system', 'call')"
         );
-        let last_delivery_or_reply_ts: Option<i64> = self
-            .connection
-            .query_row(
-                &last_ok_sql,
-                rusqlite::params_from_iter(ids.iter()),
-                |row| row.get(0),
-            )?;
+        let last_delivery_or_reply_ts: Option<i64> = self.connection.query_row(
+            &last_ok_sql,
+            rusqlite::params_from_iter(ids.iter()),
+            |row| row.get(0),
+        )?;
 
         // 2. Outgoing messages stuck at Sent (status = 2) after the latest
         //    positive delivery/reply, and older than MIN_STUCK_AGE_SECS.
@@ -3709,9 +3728,8 @@ impl Archive {
             .collect();
         stuck_params.push(rusqlite::types::Value::Integer(last_ok));
         stuck_params.push(rusqlite::types::Value::Integer(cutoff));
-        let (stuck_count_i64, oldest_stuck_sent_ts): (i64, Option<i64>) = self
-            .connection
-            .query_row(
+        let (stuck_count_i64, oldest_stuck_sent_ts): (i64, Option<i64>) =
+            self.connection.query_row(
                 &stuck_sql,
                 rusqlite::params_from_iter(stuck_params),
                 |row| Ok((row.get(0)?, row.get(1)?)),
@@ -7592,7 +7610,11 @@ pub(crate) mod tests {
         let rows = archive.view_once_placeholders_with_raw().unwrap();
         assert_eq!(
             rows,
-            vec![(chat.to_owned(), "vo-raw".to_owned(), b"proto-bytes".to_vec())]
+            vec![(
+                chat.to_owned(),
+                "vo-raw".to_owned(),
+                b"proto-bytes".to_vec()
+            )]
         );
     }
 
@@ -8444,5 +8466,4 @@ mod media_path_tests {
         archive.clear().unwrap();
         assert!(archive.communities().unwrap().is_empty());
     }
-
 }

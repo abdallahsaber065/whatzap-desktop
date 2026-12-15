@@ -226,7 +226,8 @@ fn run() -> eframe::Result<()> {
                 zapfast::mcp::config::DEFAULT_MCP_PORT
             )
         });
-        if let Err(err) = zapfast::mcp::stdio_bridge::run_stdio_bridge(&url, cli.mcp_token.as_deref())
+        if let Err(err) =
+            zapfast::mcp::stdio_bridge::run_stdio_bridge(&url, cli.mcp_token.as_deref())
         {
             eprintln!("WhatZap Desktop MCP stdio bridge error: {err:#}");
             std::process::exit(1);
@@ -263,7 +264,9 @@ fn run() -> eframe::Result<()> {
         && target.is_none()
         && invite.is_none()
     {
-        eprintln!("WhatZap Desktop cannot read a phone number or group invite link from {argument}");
+        eprintln!(
+            "WhatZap Desktop cannot read a phone number or group invite link from {argument}"
+        );
         std::process::exit(2);
     }
     let waker = backend::Waker::default();
@@ -698,7 +701,11 @@ fn native_options(
     let default_size = demo_size_arg().unwrap_or([1180.0, 780.0]);
     let demo = demo_persistence.is_some();
     let viewport = egui::ViewportBuilder::default()
-        .with_title(if demo { "WhatZap Desktop Demo" } else { "WhatZap Desktop" })
+        .with_title(if demo {
+            "WhatZap Desktop Demo"
+        } else {
+            "WhatZap Desktop"
+        })
         .with_app_id(if demo {
             "zapfast-demo".to_owned()
         } else {
@@ -939,11 +946,8 @@ impl Shell {
             .collect();
         if let Some(receipt) = self.update_receipt.take() {
             app.toast(
-                zapfast::i18n::gettext(
-                    app.locale,
-                    "Updated to WhatZap Desktop v{version}",
-                )
-                .replace("{version}", env!("CARGO_PKG_VERSION")),
+                zapfast::i18n::gettext(app.locale, "Updated to WhatZap Desktop v{version}")
+                    .replace("{version}", env!("CARGO_PKG_VERSION")),
             );
             std::thread::spawn(move || {
                 if let Err(error) = receipt.acknowledge() {

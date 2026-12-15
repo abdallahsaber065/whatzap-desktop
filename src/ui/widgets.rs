@@ -2155,8 +2155,7 @@ pub fn accent_button(ui: &mut Ui, palette: &Palette, label: &str) -> egui::Respo
         } else {
             palette.accent
         };
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(16), fill);
+        ui.painter().rect_filled(rect, CornerRadius::same(16), fill);
         let pos = pos2(
             rect.center().x - galley.size().x / 2.0,
             rect.center().y - galley.size().y / 2.0,

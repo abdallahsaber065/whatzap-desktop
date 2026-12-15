@@ -40,12 +40,7 @@ pub(crate) const BRUSH_COLORS: [([u8; 4], &str); 8] = [
 ];
 
 /// Four clickable brush/blur thickness presets (fraction of image longest edge).
-const BRUSH_SIZES: [(f32, f32); 4] = [
-    (0.014, 4.0),
-    (0.028, 6.0),
-    (0.050, 8.0),
-    (0.080, 10.5),
-];
+const BRUSH_SIZES: [(f32, f32); 4] = [(0.014, 4.0), (0.028, 6.0), (0.050, 8.0), (0.080, 10.5)];
 
 /// A change asked for by the editor toolbar.
 #[derive(Clone, Copy)]
@@ -92,7 +87,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 
             let room = rect.shrink(MARGIN);
             let top = Rect::from_min_size(room.min, vec2(room.width(), TOP_BAR));
-            let sub = Rect::from_min_size(pos2(room.min.x, top.max.y + 6.0), vec2(room.width(), SUB_BAR));
+            let sub = Rect::from_min_size(
+                pos2(room.min.x, top.max.y + 6.0),
+                vec2(room.width(), SUB_BAR),
+            );
             let canvas_room = Rect::from_min_max(
                 pos2(room.min.x, sub.max.y + 10.0),
                 pos2(room.max.x, room.max.y - 6.0),
@@ -104,7 +102,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let right_rect = Rect::from_min_max(pos2(top.max.x - side_w, top.min.y), top.max);
             let center_rect = Rect::from_min_max(
                 pos2(left_rect.max.x + 8.0, top.min.y),
-                pos2((right_rect.min.x - 8.0).max(left_rect.max.x + 8.0), top.max.y),
+                pos2(
+                    (right_rect.min.x - 8.0).max(left_rect.max.x + 8.0),
+                    top.max.y,
+                ),
             );
 
             ui.scope_builder(
@@ -183,7 +184,9 @@ pub(crate) fn paint_centered_bar<R>(
 ) -> R {
     let key = ui.scope_id().with(("centered-bar", id_salt));
     let remembered: Option<f32> = ui.ctx().data(|d| d.get_temp(key));
-    let width = remembered.unwrap_or(container.width()).min(container.width());
+    let width = remembered
+        .unwrap_or(container.width())
+        .min(container.width());
     let x = (container.center().x - width * 0.5).max(container.left());
     let inner_rect = Rect::from_min_max(
         pos2(x, container.top()),
@@ -331,14 +334,8 @@ pub(crate) fn paint_toolbar_pill(
 
                 if edit.is_modified() {
                     toolbar_divider(ui, palette);
-                    if theme::soft_button(
-                        ui,
-                        palette,
-                        None,
-                        &gettext(locale, "Reset"),
-                        false,
-                    )
-                    .clicked()
+                    if theme::soft_button(ui, palette, None, &gettext(locale, "Reset"), false)
+                        .clicked()
                     {
                         change = Some(EditorChange::Reset);
                     }
@@ -458,11 +455,7 @@ pub(crate) fn paint_interactive_canvas(
     let crop_rect = to_screen(edit.crop, picture, scale);
     match edit.tool {
         PictureEditTool::Crop => {
-            let moving = ui.interact(
-                crop_rect,
-                ui.scope_id().with("crop-inside"),
-                Sense::DRAG,
-            );
+            let moving = ui.interact(crop_rect, ui.scope_id().with("crop-inside"), Sense::DRAG);
             if moving.dragged() {
                 let delta = moving.drag_delta() / scale;
                 edit.crop = edit.crop.drag(
@@ -476,7 +469,11 @@ pub(crate) fn paint_interactive_canvas(
             for (edge, at) in handles(to_screen(edit.crop, picture, scale)) {
                 let grip = Rect::from_center_size(at, Vec2::splat(GRIP));
                 let response = ui
-                    .interact(grip, ui.scope_id().with(("crop-edge", edge as u8)), Sense::DRAG)
+                    .interact(
+                        grip,
+                        ui.scope_id().with(("crop-edge", edge as u8)),
+                        Sense::DRAG,
+                    )
                     .on_hover_cursor(cursor(edge));
                 if response.dragged() {
                     let delta = response.drag_delta() / scale;
@@ -525,7 +522,9 @@ pub(crate) fn paint_interactive_canvas(
                 });
                 ui.ctx().data_mut(|d| d.insert_temp(active_key, true));
             } else if draw_resp.dragged()
-                && ui.ctx().data(|d| d.get_temp::<bool>(active_key).unwrap_or(false))
+                && ui
+                    .ctx()
+                    .data(|d| d.get_temp::<bool>(active_key).unwrap_or(false))
                 && let Some(pos) = draw_resp.interact_pointer_pos()
             {
                 let pt = to_pixel(pos);
@@ -623,19 +622,12 @@ fn toolbar_divider(ui: &mut egui::Ui, palette: &Palette) {
 }
 
 /// Four clickable circular size dots (S / M / L / XL) replacing raw sliders.
-fn paint_size_dots(
-    ui: &mut egui::Ui,
-    palette: &Palette,
-    size_frac: &mut f32,
-    fill: Color32,
-) {
+fn paint_size_dots(ui: &mut egui::Ui, palette: &Palette, size_frac: &mut f32, fill: Color32) {
     let closest = BRUSH_SIZES
         .iter()
         .enumerate()
         .min_by(|(_, (a, _)), (_, (b, _))| {
-            (*a - *size_frac)
-                .abs()
-                .total_cmp(&(*b - *size_frac).abs())
+            (*a - *size_frac).abs().total_cmp(&(*b - *size_frac).abs())
         })
         .map_or(1, |(i, _)| i);
 
@@ -643,17 +635,22 @@ fn paint_size_dots(
         let selected = idx == closest;
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
         resp.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, true, selected, format!("Size {}", idx + 1))
+            egui::WidgetInfo::selected(
+                egui::Role::Button,
+                true,
+                selected,
+                format!("Size {}", idx + 1),
+            )
         });
         if ui.is_rect_visible(rect) {
             if selected {
-                ui.painter()
-                    .circle_filled(rect.center(), 12.5, palette.accent.gamma_multiply(0.22));
-                ui.painter().circle_stroke(
+                ui.painter().circle_filled(
                     rect.center(),
                     12.5,
-                    Stroke::new(1.5, palette.accent),
+                    palette.accent.gamma_multiply(0.22),
                 );
+                ui.painter()
+                    .circle_stroke(rect.center(), 12.5, Stroke::new(1.5, palette.accent));
             } else if resp.hovered() {
                 ui.painter()
                     .circle_filled(rect.center(), 12.0, palette.surface_hover);
@@ -665,7 +662,10 @@ fn paint_size_dots(
                 Stroke::new(1.0, Color32::from_black_alpha(70)),
             );
         }
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
             *size_frac = frac;
         }
     }

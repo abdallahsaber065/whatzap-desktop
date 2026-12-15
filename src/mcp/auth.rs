@@ -65,8 +65,8 @@ pub fn generate_webhook_secret() -> Result<Zeroizing<String>> {
 
 /// Computes `hex(HMAC-SHA256(pepper, raw_key))`.
 pub fn compute_key_hmac(pepper: &[u8; 32], raw_key: &str) -> String {
-    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(pepper)
-        .expect("HMAC accepts any key length");
+    let mut mac =
+        <HmacSha256 as KeyInit>::new_from_slice(pepper).expect("HMAC accepts any key length");
     mac.update(raw_key.as_bytes());
     hex_encode(&mac.finalize().into_bytes())
 }
@@ -105,8 +105,14 @@ pub fn verify_webhook_signature(secret: &str, timestamp: i64, body: &[u8], heade
 pub enum AuthFailure {
     MissingToken,
     InvalidToken,
-    AgentDisabled { agent_id: String, agent_name: String },
-    KeyExpired { agent_id: String, agent_name: String },
+    AgentDisabled {
+        agent_id: String,
+        agent_name: String,
+    },
+    KeyExpired {
+        agent_id: String,
+        agent_name: String,
+    },
 }
 
 /// Verifies a bearer token against all registered agents in constant time.
@@ -258,8 +264,8 @@ mod tests {
             generated.prefix.clone(),
             generated.key_hmac.clone(),
         )];
-        let ok = verify_bearer_token_with_pepper(&generated.raw_key, &agents, &pepper, 1_000)
-            .unwrap();
+        let ok =
+            verify_bearer_token_with_pepper(&generated.raw_key, &agents, &pepper, 1_000).unwrap();
         assert_eq!(ok.id, "ag_1");
 
         let bad = verify_bearer_token_with_pepper("wzmcp_deadbeef_wrong", &agents, &pepper, 1_000);
@@ -293,8 +299,18 @@ mod tests {
         let sig = sign_webhook_payload(&secret, 1_700_000_000, body);
         assert!(sig.starts_with("sha256="));
         assert!(verify_webhook_signature(&secret, 1_700_000_000, body, &sig));
-        assert!(!verify_webhook_signature(&secret, 1_700_000_001, body, &sig));
-        assert!(!verify_webhook_signature(&secret, 1_700_000_000, b"tampered", &sig));
+        assert!(!verify_webhook_signature(
+            &secret,
+            1_700_000_001,
+            body,
+            &sig
+        ));
+        assert!(!verify_webhook_signature(
+            &secret,
+            1_700_000_000,
+            b"tampered",
+            &sig
+        ));
     }
 
     #[test]

@@ -51,9 +51,7 @@ pub fn same_user(id: &str, ours: &[&str]) -> bool {
 /// Whether a stored mention names us, under any id we go by (`ours`: the
 /// phone number and the privacy id), or everyone.
 pub fn names_us(mention: &MentionRef, ours: &[&str]) -> bool {
-    is_everyone(mention)
-        || same_user(&mention.id, ours)
-        || same_user(&mention.user, ours)
+    is_everyone(mention) || same_user(&mention.id, ours) || same_user(&mention.user, ours)
 }
 
 /// Appends the everyone mention once.

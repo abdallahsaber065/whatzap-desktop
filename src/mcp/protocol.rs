@@ -523,11 +523,7 @@ pub fn serialize_media(media: &Media, meta: MediaMeta<'_>) -> Value {
 
 /// Serializes a `Message` with complete reply-to context, media/file state,
 /// reactions, mentions, and content metadata.
-pub fn serialize_message(
-    msg: &Message,
-    is_downloading: bool,
-    expose_local_path: bool,
-) -> Value {
+pub fn serialize_message(msg: &Message, is_downloading: bool, expose_local_path: bool) -> Value {
     let (content_kind, text, media, extra) = match &msg.content {
         Content::Text { text, preview } => (
             "text",

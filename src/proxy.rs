@@ -526,9 +526,7 @@ pub fn agent() -> ureq::Agent {
         }
         configured.setting.clone()
     };
-    let agent = agent_from(
-        ureq::Agent::config_builder().tls_config(crate::tls::ureq_config()),
-    );
+    let agent = agent_from(ureq::Agent::config_builder().tls_config(crate::tls::ureq_config()));
     configured()
         .write()
         .unwrap_or_else(|e| e.into_inner())

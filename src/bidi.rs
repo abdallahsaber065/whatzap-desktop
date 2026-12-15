@@ -845,7 +845,8 @@ fn ink_leans_right(atlas: &egui::ColorImage, glyph: &Glyph) -> bool {
         let mut moment = 0.0f32;
         for y in rows {
             for x in left..right {
-                let alpha = f32::from(atlas.pixels()[y as usize * atlas.resolution()[0] + x as usize].a());
+                let alpha =
+                    f32::from(atlas.pixels()[y as usize * atlas.resolution()[0] + x as usize].a());
                 mass += alpha;
                 moment += alpha * f32::from(x);
             }
@@ -1496,7 +1497,7 @@ mod tests {
             },
             |ui| {
                 let mut job = LayoutJob {
-                    wrap: wrap.clone(),
+                    wrap,
                     ..Default::default()
                 };
                 job.append(

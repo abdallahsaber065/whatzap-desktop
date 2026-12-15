@@ -411,8 +411,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let mut toggle_documents: Option<bool> = None;
     let mut toggle_photo_hd: Option<bool> = None;
     let mut toggle_view_once: Option<bool> = None;
-    let mut apply_video_edit: Option<(std::path::PathBuf, crate::backend::video_edit::VideoEditSpec)> =
-        None;
+    let mut apply_video_edit: Option<(
+        std::path::PathBuf,
+        crate::backend::video_edit::VideoEditSpec,
+    )> = None;
 
     // Prepare video edit spec (duration probed off-thread) when a video is staged inline.
     let mut video_spec: Option<crate::backend::video_edit::VideoEditSpec> = None;
@@ -429,11 +431,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             .map(|(p, _)| p.clone())
             .unwrap_or_else(|| vpath.clone());
         let probed = super::video_editor::probe_video_duration(ui.ctx(), &origin_path);
-        let entry = app
-            .gb
-            .video_edits
-            .entry(target)
-            .or_insert_with(|| crate::backend::video_edit::VideoEditSpec::full(probed.unwrap_or(0.0)));
+        let entry = app.gb.video_edits.entry(target).or_insert_with(|| {
+            crate::backend::video_edit::VideoEditSpec::full(probed.unwrap_or(0.0))
+        });
         if entry.total_secs <= 0.1
             && let Some(dur) = probed
         {
@@ -466,7 +466,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     );
     let center_box = Rect::from_min_max(
         pos2(left_box.right() + 6.0, header_rect.top()),
-        pos2((right_box.left() - 6.0).max(left_box.right() + 6.0), header_rect.bottom()),
+        pos2(
+            (right_box.left() - 6.0).max(left_box.right() + 6.0),
+            header_rect.bottom(),
+        ),
     );
 
     ui.scope_builder(
@@ -584,13 +587,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     None => !spec.is_identity(),
                 };
                 let outcome = super::video_editor::video_toolbar(
-                    ui,
-                    &palette,
-                    locale,
-                    spec,
-                    video_busy,
-                    true,
-                    can_apply,
+                    ui, &palette, locale, spec, video_busy, true, can_apply,
                 );
                 if (outcome.apply_clicked || outcome.reset_clicked)
                     && let Some(ref orig) = video_source_for_edit
@@ -638,11 +635,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 let vo_label = crate::i18n::gettext(locale, "View once");
                 if theme::soft_button(ui, &palette, Some(Icon::Timer), &vo_label, view_once)
                     .on_hover_text(
-                        crate::i18n::gettext(
-                            locale,
-                            "Send as view once (can only be opened once)",
-                        )
-                        .as_ref(),
+                        crate::i18n::gettext(locale, "Send as view once (can only be opened once)")
+                            .as_ref(),
                     )
                     .clicked()
                 {
@@ -668,9 +662,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 palette.danger,
             );
         });
-    } else if is_inline_video
-        && selected_size.is_some_and(|size| size > max_inline_video_bytes)
-    {
+    } else if is_inline_video && selected_size.is_some_and(|size| size > max_inline_video_bytes) {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.add_space(12.0);
@@ -957,7 +949,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.actions.push(Action::SetPendingAsDocuments(as_docs));
     }
     if let Some(tool) = edit_tool {
-        app.actions.push(Action::EditPictureWithTool { target, tool });
+        app.actions
+            .push(Action::EditPictureWithTool { target, tool });
     }
     if close {
         app.video.stop();
@@ -1003,7 +996,10 @@ struct VideoPosterState {
     texture: Option<egui::TextureHandle>,
 }
 
-pub(crate) fn video_poster(ctx: &egui::Context, path: &std::path::Path) -> Option<egui::TextureHandle> {
+pub(crate) fn video_poster(
+    ctx: &egui::Context,
+    path: &std::path::Path,
+) -> Option<egui::TextureHandle> {
     let key = egui::Id::unique("attachment-review-video-poster");
     let mut state = ctx.data(|data| data.get_temp::<VideoPosterState>(key));
     if let Some(ref mut current) = state

@@ -191,7 +191,12 @@ impl Worker {
                 limit,
                 blocked_chats,
                 allowed_only,
-            } => self.mcp_list_calls(chat_id.as_deref(), limit, &blocked_chats, allowed_only.as_ref()),
+            } => self.mcp_list_calls(
+                chat_id.as_deref(),
+                limit,
+                &blocked_chats,
+                allowed_only.as_ref(),
+            ),
             McpReadRequest::GetGroupParticipants { chat_id } => {
                 self.mcp_get_group_participants(&chat_id)
             }
@@ -348,13 +353,12 @@ impl Worker {
             .skip(offset)
             .take(limit)
             .map(|chat| {
-                let access = if chat.kind == ChatKind::Broadcast
-                    || read_only_chats.contains(&chat.id)
-                {
-                    "read-only"
-                } else {
-                    "full"
-                };
+                let access =
+                    if chat.kind == ChatKind::Broadcast || read_only_chats.contains(&chat.id) {
+                        "read-only"
+                    } else {
+                        "full"
+                    };
                 serialize_chat(&chat, access)
             })
             .collect();
@@ -396,7 +400,10 @@ impl Worker {
             if chat.locked {
                 continue;
             }
-            let alt_name = contact_names.get(&chat.id).map(String::as_str).unwrap_or("");
+            let alt_name = contact_names
+                .get(&chat.id)
+                .map(String::as_str)
+                .unwrap_or("");
             let matched = chat.name.to_lowercase().contains(&needle)
                 || chat.id.to_lowercase().contains(&needle)
                 || alt_name.to_lowercase().contains(&needle);
@@ -405,13 +412,12 @@ impl Worker {
             }
             let is_allowed = Self::chat_allowed(&chat.id, false, blocked_chats, allowed_only);
             if is_allowed {
-                let access = if chat.kind == ChatKind::Broadcast
-                    || read_only_chats.contains(&chat.id)
-                {
-                    "read-only"
-                } else {
-                    "full"
-                };
+                let access =
+                    if chat.kind == ChatKind::Broadcast || read_only_chats.contains(&chat.id) {
+                        "read-only"
+                    } else {
+                        "full"
+                    };
                 let mut val = serialize_chat(&chat, access);
                 if let Some(obj) = val.as_object_mut() {
                     obj.insert("restricted".to_string(), json!(false));
@@ -565,8 +571,7 @@ impl Worker {
                 .unwrap_or(ChatAccessLevel::Full);
             let relaxes_global_rule = matches!(
                 (global, effective_requested),
-                (ChatAccessLevel::Blocked, _)
-                    | (ChatAccessLevel::ReadOnly, ChatAccessLevel::Full)
+                (ChatAccessLevel::Blocked, _) | (ChatAccessLevel::ReadOnly, ChatAccessLevel::Full)
             );
 
             resolved.push(json!({
@@ -619,7 +624,10 @@ impl Worker {
             "video" => matches!(content, Content::Video { .. }),
             "audio" => matches!(content, Content::Audio { .. }),
             "document" => matches!(content, Content::Document { .. }),
-            "sticker" => matches!(content, Content::Sticker { .. } | Content::StickerPack { .. }),
+            "sticker" => matches!(
+                content,
+                Content::Sticker { .. } | Content::StickerPack { .. }
+            ),
             "poll" => matches!(content, Content::Poll { .. }),
             "location" => matches!(content, Content::Location { .. }),
             _ => true,
@@ -749,9 +757,9 @@ impl Worker {
                 if locked_chats.contains(cid) || blocked_chats.contains(cid) {
                     continue;
                 }
-                if let Ok(hits) = self
-                    .archive
-                    .search_chat_messages(cid, query, None, None, per_chat_cap)
+                if let Ok(hits) =
+                    self.archive
+                        .search_chat_messages(cid, query, None, None, per_chat_cap)
                 {
                     merged.extend(hits);
                 }
@@ -935,8 +943,7 @@ impl Worker {
         let unread_chats: Vec<_> = chats
             .into_iter()
             .filter(|c| {
-                c.unread > 0
-                    && Self::chat_allowed(&c.id, c.locked, blocked_chats, allowed_only)
+                c.unread > 0 && Self::chat_allowed(&c.id, c.locked, blocked_chats, allowed_only)
             })
             .collect();
         let total_unread_messages: u32 = unread_chats.iter().map(|c| c.unread).sum();
@@ -1102,7 +1109,8 @@ impl Worker {
         allowed_only: Option<&HashSet<ChatId>>,
     ) -> Result<Value, String> {
         let chats = self.archive.chats().unwrap_or_default();
-        let chat_map: HashMap<ChatId, Chat> = chats.into_iter().map(|c| (c.id.clone(), c)).collect();
+        let chat_map: HashMap<ChatId, Chat> =
+            chats.into_iter().map(|c| (c.id.clone(), c)).collect();
         let drafts = self
             .archive
             .drafts()
@@ -1177,7 +1185,10 @@ impl Worker {
                                 || w.starts_with("https://")
                                 || w.starts_with("www.")
                         })
-                        .map(|w| w.trim_end_matches(&[',', '.', ')', ']', ';'][..]).to_string())
+                        .map(|w| {
+                            w.trim_end_matches(&[',', '.', ')', ']', ';'][..])
+                                .to_string()
+                        })
                         .collect();
                     if !urls.is_empty() || preview.is_some() {
                         link_items.push(json!({
@@ -1352,10 +1363,7 @@ impl Worker {
                 } else {
                     (2u8, "member")
                 };
-                let name = contacts
-                    .get(jid)
-                    .cloned()
-                    .unwrap_or_else(|| jid.clone());
+                let name = contacts.get(jid).cloned().unwrap_or_else(|| jid.clone());
                 (
                     rank,
                     name.to_lowercase(),
@@ -1444,9 +1452,12 @@ impl Worker {
         };
 
         let existing_media = match (&msg.content, request.card_index) {
-            (Content::Interactive { card: Some(card), .. }, Some(idx)) => {
-                card.carousel.get(idx).and_then(|c| c.image.as_ref())
-            }
+            (
+                Content::Interactive {
+                    card: Some(card), ..
+                },
+                Some(idx),
+            ) => card.carousel.get(idx).and_then(|c| c.image.as_ref()),
             (_, None) => msg.content.media(),
             _ => None,
         };
@@ -1473,9 +1484,21 @@ impl Worker {
             return;
         }
 
-        let key = (request.chat_id.clone(), request.message_id.clone(), request.card_index);
-        self.mcp_download_waiters.entry(key).or_default().push(reply);
-        self.download_media(request.chat_id, request.message_id, request.card_index, true);
+        let key = (
+            request.chat_id.clone(),
+            request.message_id.clone(),
+            request.card_index,
+        );
+        self.mcp_download_waiters
+            .entry(key)
+            .or_default()
+            .push(reply);
+        self.download_media(
+            request.chat_id,
+            request.message_id,
+            request.card_index,
+            true,
+        );
     }
 
     /// Resolves any pending MCP `download_media` callers when a download completes.
@@ -1546,7 +1569,10 @@ impl Worker {
                 let _ = reply.send(Err("Draft text cannot be empty".to_string()));
                 return;
             }
-            if let Err(err) = self.archive.set_draft(&chat_id, trimmed, crate::util::now()) {
+            if let Err(err) = self
+                .archive
+                .set_draft(&chat_id, trimmed, crate::util::now())
+            {
                 let _ = reply.send(Err(format!("Archive error: {err}")));
                 return;
             }
@@ -1559,7 +1585,9 @@ impl Worker {
             return;
         }
         if self.connected_client().is_none() {
-            let _ = reply.send(Err("WhatZap Desktop is not connected to WhatsApp".to_string()));
+            let _ = reply.send(Err(
+                "WhatZap Desktop is not connected to WhatsApp".to_string()
+            ));
             return;
         }
         match request {

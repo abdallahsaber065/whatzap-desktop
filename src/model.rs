@@ -6227,7 +6227,15 @@ mod tests {
         };
         assert_eq!(vo_audio.summary(), "View once audio");
 
-        let items = MediaItem::of_content("m1", 100, &vo_photo, None, |_| true, "1@s.whatsapp.net", None);
+        let items = MediaItem::of_content(
+            "m1",
+            100,
+            &vo_photo,
+            None,
+            |_| true,
+            "1@s.whatsapp.net",
+            None,
+        );
         assert_eq!(items.len(), 1);
         assert!(items[0].view_once);
     }

@@ -63,7 +63,10 @@ pub struct ValidatedWebhookTarget {
 }
 
 /// Validates a webhook URL synchronously (for live UI feedback before DNS lookup).
-pub fn validate_webhook_url_syntax(url_str: &str, mode: WebhookNetworkMode) -> Result<reqwest::Url> {
+pub fn validate_webhook_url_syntax(
+    url_str: &str,
+    mode: WebhookNetworkMode,
+) -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(url_str.trim()).context("Enter a valid URL")?;
     let host = url
         .host_str()
@@ -107,29 +110,30 @@ pub async fn validate_webhook_target(
 ) -> Result<ValidatedWebhookTarget> {
     let url = validate_webhook_url_syntax(url_str, mode)?;
     let host = url.host_str().unwrap().to_string();
-    let port = url.port_or_known_default().context("URL has no valid port")?;
+    let port = url
+        .port_or_known_default()
+        .context("URL has no valid port")?;
 
     let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
         .await
         .with_context(|| format!("Could not resolve host {host}"))?
         .collect();
-    ensure!(!resolved.is_empty(), "Host {host} resolved to no IP addresses");
+    ensure!(
+        !resolved.is_empty(),
+        "Host {host} resolved to no IP addresses"
+    );
 
     for addr in &resolved {
         let ip = addr.ip();
         match mode {
             WebhookNetworkMode::LocalhostOnly => {
                 if !ip.is_loopback() {
-                    bail!(
-                        "SSRF guard blocked non-loopback address {ip} for localhost webhook"
-                    );
+                    bail!("SSRF guard blocked non-loopback address {ip} for localhost webhook");
                 }
             }
             WebhookNetworkMode::HttpsRemote => {
                 if is_forbidden_remote_ip(ip) {
-                    bail!(
-                        "SSRF guard blocked private, loopback, or metadata address {ip}"
-                    );
+                    bail!("SSRF guard blocked private, loopback, or metadata address {ip}");
                 }
             }
         }
@@ -277,10 +281,7 @@ async fn post_signed_webhook(
 }
 
 /// Sends a single signed `webhook.test` ping and records it in the audit log.
-pub async fn send_test_event(
-    webhook: WebhookConfig,
-    audit: Arc<AuditLog>,
-) -> WebhookTestOutcome {
+pub async fn send_test_event(webhook: WebhookConfig, audit: Arc<AuditLog>) -> WebhookTestOutcome {
     let now = unix_now();
     let delivery_id = random_id("whdel");
     let payload = json!({
@@ -529,40 +530,57 @@ mod tests {
     #[test]
     fn ssrf_validator_blocks_private_metadata_and_plain_remote_http() {
         // Localhost mode allows loopback and rejects external hosts.
-        assert!(validate_webhook_url_syntax(
-            "http://127.0.0.1:8787/hook",
-            WebhookNetworkMode::LocalhostOnly
-        )
-        .is_ok());
-        assert!(validate_webhook_url_syntax(
-            "https://example.com/hook",
-            WebhookNetworkMode::LocalhostOnly
-        )
-        .is_err());
+        assert!(
+            validate_webhook_url_syntax(
+                "http://127.0.0.1:8787/hook",
+                WebhookNetworkMode::LocalhostOnly
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_webhook_url_syntax(
+                "https://example.com/hook",
+                WebhookNetworkMode::LocalhostOnly
+            )
+            .is_err()
+        );
 
         // Remote HTTPS mode rejects plain HTTP and loopback.
-        assert!(validate_webhook_url_syntax(
-            "http://example.com/hook",
-            WebhookNetworkMode::HttpsRemote
-        )
-        .is_err());
-        assert!(validate_webhook_url_syntax(
-            "https://127.0.0.1:8443/hook",
-            WebhookNetworkMode::HttpsRemote
-        )
-        .is_err());
-        assert!(validate_webhook_url_syntax(
-            "https://hooks.example.com/whatzap",
-            WebhookNetworkMode::HttpsRemote
-        )
-        .is_ok());
+        assert!(
+            validate_webhook_url_syntax("http://example.com/hook", WebhookNetworkMode::HttpsRemote)
+                .is_err()
+        );
+        assert!(
+            validate_webhook_url_syntax(
+                "https://127.0.0.1:8443/hook",
+                WebhookNetworkMode::HttpsRemote
+            )
+            .is_err()
+        );
+        assert!(
+            validate_webhook_url_syntax(
+                "https://hooks.example.com/whatzap",
+                WebhookNetworkMode::HttpsRemote
+            )
+            .is_ok()
+        );
 
         // Forbidden remote IPs: cloud metadata, RFC1918, CGNAT, loopback, IPv6 ULA/link-local.
-        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))));
-        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))));
-        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 5))));
-        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(172, 16, 0, 1))));
-        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(100, 64, 0, 1))));
+        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(
+            169, 254, 169, 254
+        ))));
+        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(
+            10, 0, 0, 1
+        ))));
+        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(
+            192, 168, 1, 5
+        ))));
+        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(
+            172, 16, 0, 1
+        ))));
+        assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(
+            100, 64, 0, 1
+        ))));
         assert!(is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::LOCALHOST)));
         assert!(is_forbidden_remote_ip(IpAddr::V6(Ipv6Addr::LOCALHOST)));
         assert!(is_forbidden_remote_ip(IpAddr::V6(
@@ -571,7 +589,9 @@ mod tests {
         assert!(is_forbidden_remote_ip(IpAddr::V6(
             "fe80::1".parse().unwrap()
         )));
-        assert!(!is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+        assert!(!is_forbidden_remote_ip(IpAddr::V4(Ipv4Addr::new(
+            93, 184, 216, 34
+        ))));
     }
 
     #[tokio::test]

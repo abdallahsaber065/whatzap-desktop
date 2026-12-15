@@ -1313,8 +1313,14 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+0", "Reset zoom"),
     ("← / →", "Previous / next item in the media viewer"),
     ("? / Ctrl+/", "Keyboard shortcuts (? when not typing)"),
-    ("Ctrl+Shift+L", "Lock WhatZap Desktop (with an app lock password)"),
-    ("Ctrl+W", "Close the window (WhatZap Desktop remains in the tray)"),
+    (
+        "Ctrl+Shift+L",
+        "Lock WhatZap Desktop (with an app lock password)",
+    ),
+    (
+        "Ctrl+W",
+        "Close the window (WhatZap Desktop remains in the tray)",
+    ),
     ("Ctrl+Q", "Quit"),
 ];
 
@@ -1416,9 +1422,10 @@ pub fn does(locale: crate::i18n::Locale, what: &'static str) -> std::borrow::Cow
         "Lock WhatZap Desktop (with an app lock password)" => {
             gettext(locale, "Lock WhatZap Desktop (with an app lock password)")
         }
-        "Close the window (WhatZap Desktop remains in the tray)" => {
-            gettext(locale, "Close the window (WhatZap Desktop remains in the tray)")
-        }
+        "Close the window (WhatZap Desktop remains in the tray)" => gettext(
+            locale,
+            "Close the window (WhatZap Desktop remains in the tray)",
+        ),
         "Quit" => gettext(locale, "Quit"),
         other => other.into(),
     }

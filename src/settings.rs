@@ -814,7 +814,10 @@ impl Settings {
             }
             if let Some(gb_obj) = fields.get_mut("gb").and_then(|v| v.as_object_mut()) {
                 let sealed = self.gb.seal_sensitive_content()?;
-                gb_obj.insert("encrypted_content".into(), serde_json::Value::String(sealed));
+                gb_obj.insert(
+                    "encrypted_content".into(),
+                    serde_json::Value::String(sealed),
+                );
             }
         }
         Ok(value)
@@ -1092,10 +1095,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let missing_path = dir.path().join("missing-settings.json");
-        assert_eq!(
-            Settings::load(&missing_path).theme,
-            ThemeChoice::ModernDark
-        );
+        assert_eq!(Settings::load(&missing_path).theme, ThemeChoice::ModernDark);
 
         let path = dir.path().join("settings.json");
         std::fs::write(&path, "{}").unwrap();
@@ -1615,7 +1615,10 @@ mod tests {
         assert_eq!(decoded.app_lock_method, LockMethod::Pin);
         assert_eq!(decoded.chat_lock_method, LockMethod::Pattern);
 
-        assert_eq!(AutoLock::FiveMinutes.label(Locale::English), "After 5 minutes");
+        assert_eq!(
+            AutoLock::FiveMinutes.label(Locale::English),
+            "After 5 minutes"
+        );
         assert_eq!(
             AutoLock::ThirtyMinutes.label(Locale::English),
             "After 30 minutes"
@@ -1697,14 +1700,17 @@ mod giphy_tests {
         let path = dir.path().join("settings.json");
 
         let mut settings = Settings::default();
-        settings.gb.scheduled_messages.push(crate::gb::ScheduledMessage {
-            id: 1,
-            account_id: None,
-            chat: "15551234567@s.whatsapp.net".into(),
-            chat_label: "Alice".into(),
-            text: "super-secret-scheduled-body".into(),
-            send_at: 1_800_000_000,
-        });
+        settings
+            .gb
+            .scheduled_messages
+            .push(crate::gb::ScheduledMessage {
+                id: 1,
+                account_id: None,
+                chat: "15551234567@s.whatsapp.net".into(),
+                chat_label: "Alice".into(),
+                text: "super-secret-scheduled-body".into(),
+                send_at: 1_800_000_000,
+            });
         settings.gb.reminders.push(crate::gb::MessageReminder {
             id: 2,
             account_id: None,

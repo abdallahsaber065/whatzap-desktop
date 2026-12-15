@@ -191,10 +191,7 @@ impl PendingWriteApproval {
     /// Seconds remaining before moving into the Review Queue.
     pub fn remaining_secs(&self, now: Instant) -> f32 {
         let elapsed = now.saturating_duration_since(self.created_at);
-        self.timeout
-            .saturating_sub(elapsed)
-            .as_secs_f32()
-            .max(0.0)
+        self.timeout.saturating_sub(elapsed).as_secs_f32().max(0.0)
     }
 
     /// Fraction in `[0.0, 1.0]` remaining for the animated countdown bar.

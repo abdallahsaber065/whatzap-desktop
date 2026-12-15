@@ -350,12 +350,7 @@ pub fn import_transfer_merge(
         if !dest_file.exists() {
             let tmp = tempfile::NamedTempFile::new_in(dest_media_dir)
                 .map_err(|e| format!("Could not stage extracted media file: {e}"))?;
-            copy_zip_entry_with_key(
-                &mut entry,
-                tmp.path(),
-                entries_key.as_deref(),
-                &raw_name,
-            )?;
+            copy_zip_entry_with_key(&mut entry, tmp.path(), entries_key.as_deref(), &raw_name)?;
             tmp.as_file()
                 .sync_all()
                 .map_err(|e| format!("Could not flush media file {file_name}: {e}"))?;
@@ -1596,7 +1591,9 @@ mod tests {
             b"ogg-audio-bytes",
         ] {
             assert!(
-                !raw_bundle.windows(marker.len()).any(|window| window == marker),
+                !raw_bundle
+                    .windows(marker.len())
+                    .any(|window| window == marker),
                 "plaintext media leaked into transfer bundle"
             );
         }

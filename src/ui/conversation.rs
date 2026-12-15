@@ -6552,7 +6552,9 @@ fn bubble_frame(
         // Reserve the label's line now and paint it once the contents
         // are measured, at their start: an own bubble lays out from the
         // right, and its width is known only then.
-        let forwarded = message.forwarded.then(|| forwarded_label(ui, view.locale, &palette));
+        let forwarded = message
+            .forwarded
+            .then(|| forwarded_label(ui, view.locale, &palette));
         // Cards share the bubble's settled width: at least CARD_WIDTH and
         // no more than the cap. Text spans that width and stays left-aligned.
         // Bubbles without cards use the natural text width.
@@ -17410,8 +17412,10 @@ END:VCARD"
             caption: None,
             pages: None,
         };
-        let mut rules = crate::gb::DownloadRules::default();
-        rules.auto_documents = true;
+        let rules = crate::gb::DownloadRules {
+            auto_documents: true,
+            ..Default::default()
+        };
         let state = |content: &Content, auto_download: bool| {
             crate::a11y::attachment_state(
                 crate::i18n::Locale::English,

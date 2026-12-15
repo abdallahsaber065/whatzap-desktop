@@ -1234,8 +1234,7 @@ mod tests {
                 .any(|command| matches!(command, Command::DeclineCall)),
             "nothing is declined: {sent:?}"
         );
-        let said =
-            "Ada is calling Book club. WhatZap Desktop can't join group calls yet: answer on your phone.";
+        let said = "Ada is calling Book club. WhatZap Desktop can't join group calls yet: answer on your phone.";
         assert_eq!(app.notifications.shown.len(), 1);
         assert_eq!(app.notifications.shown[0].title, "Book club");
         assert_eq!(app.notifications.shown[0].body, said);

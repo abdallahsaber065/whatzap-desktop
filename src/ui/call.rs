@@ -330,7 +330,12 @@ fn live(
         // Over a picture, the name and the length sit on a plate of their own,
         // as wide as they are.
         let name = theme::button_label(ui, peer, theme::semibold(15.0), Color32::WHITE);
-        let line = theme::button_label(ui, &status(locale, call), theme::medium(13.0), Color32::WHITE);
+        let line = theme::button_label(
+            ui,
+            &status(locale, call),
+            theme::medium(13.0),
+            Color32::WHITE,
+        );
         let inner = vec2(
             name.size().x.max(line.size().x),
             name.size().y + line.size().y,

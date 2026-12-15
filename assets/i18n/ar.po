@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: WhatZap Desktop\n"
 "Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/"
 "issues\n"
-"POT-Creation-Date: 2026-12-15 13:17+0000\n"
+"POT-Creation-Date: 2026-12-15 13:19+0000\n"
 "PO-Revision-Date: 2026-12-15 12:00+0000\n"
 "Last-Translator: WhatZap Desktop contributors\n"
 "Language-Team: \n"
@@ -18,7 +18,7 @@ msgstr ""
 "&& n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5;\n"
 
 #. Translators: one word, no spaces. The word after @ that mentions everyone.
-#: src/mentions.rs:95 src/i18n.rs:229 src/i18n.rs:268
+#: src/mentions.rs:95 src/i18n.rs:349 src/i18n.rs:388
 msgctxt "mention"
 msgid "all"
 msgstr "الجميع"
@@ -71,12 +71,12 @@ msgid ""
 msgstr "تعذر إضافة {names} إلى المجموعة. قد لا تسمح إعدادات خصوصيتهم بذلك."
 
 #: src/model.rs:234 src/model.rs:271 src/ui/info.rs:1666 src/ui/gb.rs:7052
-#: src/i18n.rs:857
+#: src/i18n.rs:200
 msgid "All"
 msgstr "الكل"
 
-#: src/model.rs:235 src/a11y.rs:112 src/a11y.rs:752 src/i18n.rs:581
-#: src/i18n.rs:613
+#: src/model.rs:235 src/a11y.rs:112 src/a11y.rs:752 src/i18n.rs:701
+#: src/i18n.rs:733
 msgid "Unread"
 msgstr "غير مقروءة"
 
@@ -88,8 +88,8 @@ msgstr "خاص"
 msgid "Favorites"
 msgstr "المفضلة"
 
-#: src/model.rs:238 src/settings.rs:425 src/ui/mcp.rs:2368 src/i18n.rs:687
-#: src/i18n.rs:723 src/i18n.rs:840 src/i18n.rs:900
+#: src/model.rs:238 src/settings.rs:425 src/ui/mcp.rs:2368 src/i18n.rs:243
+#: src/i18n.rs:807 src/i18n.rs:843 src/i18n.rs:960
 msgid "Groups"
 msgstr "المجموعات"
 
@@ -273,8 +273,8 @@ msgstr "بانتظار هذه الرسالة. افتح واتساب على ها�
 msgid "edited message"
 msgstr "رسالة معدّلة"
 
-#: src/util.rs:335 src/util.rs:476 src/i18n.rs:661 src/i18n.rs:701
-#: src/i18n.rs:763 src/i18n.rs:783 src/i18n.rs:803 src/i18n.rs:823
+#: src/util.rs:335 src/util.rs:476 src/i18n.rs:781 src/i18n.rs:821
+#: src/i18n.rs:883 src/i18n.rs:903 src/i18n.rs:923 src/i18n.rs:943
 msgid "Yesterday"
 msgstr "أمس"
 
@@ -339,12 +339,12 @@ msgstr "آخر ظهور {weekday} الساعة {time}"
 msgid "last seen {date}"
 msgstr "آخر ظهور {date}"
 
-#: src/util.rs:475 src/i18n.rs:619
+#: src/util.rs:475 src/i18n.rs:739
 msgid "Today"
 msgstr "اليوم"
 
-#: src/util.rs:515 src/i18n.rs:587 src/i18n.rs:660 src/i18n.rs:700
-#: src/i18n.rs:762 src/i18n.rs:782 src/i18n.rs:802 src/i18n.rs:822
+#: src/util.rs:515 src/i18n.rs:707 src/i18n.rs:780 src/i18n.rs:820
+#: src/i18n.rs:882 src/i18n.rs:902 src/i18n.rs:922 src/i18n.rs:942
 msgid "Monday"
 msgstr "الإثنين"
 
@@ -518,8 +518,8 @@ msgstr "العودة إلى الدردشات"
 msgid "Starred"
 msgstr "المميزة بنجمة"
 
-#: src/ui/chats.rs:247 src/ui/chats.rs:671 src/ui/chats.rs:2090
-#: src/ui/chats.rs:3324 src/ui/dialogs.rs:415
+#: src/ui/chats.rs:247 src/ui/chats.rs:671 src/ui/chats.rs:2085
+#: src/ui/chats.rs:3319 src/ui/dialogs.rs:415
 msgid "Locked chats"
 msgstr "الدردشات المقفلة"
 
@@ -527,17 +527,17 @@ msgstr "الدردشات المقفلة"
 msgid "Archived"
 msgstr "المؤرشفة"
 
-#: src/ui/chats.rs:321 src/ui/chats.rs:3793 src/ui/rail.rs:551
+#: src/ui/chats.rs:321 src/ui/chats.rs:3788 src/ui/rail.rs:551
 #: src/ui/keys.rs:1347
 msgid "Calls"
 msgstr "المكالمات"
 
 # Navigation rail & main sections
-#: src/ui/chats.rs:323 src/ui/chats.rs:2244 src/ui/settings.rs:759
-#: src/ui/rail.rs:541 src/ui/keys.rs:1346 src/i18n.rs:203 src/i18n.rs:428
-#: src/i18n.rs:429 src/i18n.rs:548 src/i18n.rs:579 src/i18n.rs:648
-#: src/i18n.rs:653 src/i18n.rs:693 src/i18n.rs:755 src/i18n.rs:778
-#: src/i18n.rs:798 src/i18n.rs:818 src/i18n.rs:880
+#: src/ui/chats.rs:323 src/ui/chats.rs:2239 src/ui/settings.rs:759
+#: src/ui/rail.rs:541 src/ui/keys.rs:1346 src/i18n.rs:223 src/i18n.rs:323
+#: src/i18n.rs:548 src/i18n.rs:549 src/i18n.rs:668 src/i18n.rs:699
+#: src/i18n.rs:768 src/i18n.rs:773 src/i18n.rs:813 src/i18n.rs:875
+#: src/i18n.rs:898 src/i18n.rs:918 src/i18n.rs:938
 msgid "Chats"
 msgstr "الدردشات"
 
@@ -553,10 +553,10 @@ msgstr "مكالمة جديدة"
 msgid "Search name or number"
 msgstr "ابحث بالاسم أو الرقم"
 
-#: src/ui/chats.rs:395 src/ui/pane.rs:261 src/i18n.rs:225 src/i18n.rs:264
-#: src/i18n.rs:550 src/i18n.rs:580 src/i18n.rs:609 src/i18n.rs:610
-#: src/i18n.rs:611 src/i18n.rs:612 src/i18n.rs:654 src/i18n.rs:694
-#: src/i18n.rs:756 src/i18n.rs:779 src/i18n.rs:799 src/i18n.rs:819
+#: src/ui/chats.rs:395 src/ui/pane.rs:261 src/i18n.rs:345 src/i18n.rs:384
+#: src/i18n.rs:670 src/i18n.rs:700 src/i18n.rs:729 src/i18n.rs:730
+#: src/i18n.rs:731 src/i18n.rs:732 src/i18n.rs:774 src/i18n.rs:814
+#: src/i18n.rs:876 src/i18n.rs:899 src/i18n.rs:919 src/i18n.rs:939
 msgid "Search"
 msgstr "بحث"
 
@@ -692,36 +692,36 @@ msgstr "مجموعة مجتمع"
 msgid "Join"
 msgstr "انضمام"
 
-#: src/ui/chats.rs:2119
+#: src/ui/chats.rs:2114
 msgid "No locked chats"
 msgstr "لا توجد محادثات مقفلة"
 
-#: src/ui/chats.rs:2122
+#: src/ui/chats.rs:2117
 msgid "Lock a chat from its context menu to hide it here."
 msgstr "اقفل محادثة من قائمتها السياقية لإخفائها هنا."
 
-#: src/ui/chats.rs:2185
+#: src/ui/chats.rs:2180
 #, rust-format
 msgid "Open chat with {number}"
 msgstr "فتح محادثة مع {number}"
 
-#: src/ui/chats.rs:2227
+#: src/ui/chats.rs:2222
 msgid "No results"
 msgstr "لا توجد نتائج"
 
-#: src/ui/chats.rs:2228
+#: src/ui/chats.rs:2223
 msgid "Try another name, number, or message text."
 msgstr "جرّب اسمًا أو رقمًا أو نص رسالة آخر."
 
-#: src/ui/chats.rs:2288 src/i18n.rs:915
+#: src/ui/chats.rs:2283 src/i18n.rs:258
 msgid "Messages"
 msgstr "الرسائل"
 
-#: src/ui/chats.rs:2294 src/ui/gb.rs:6877
+#: src/ui/chats.rs:2289 src/ui/gb.rs:6877
 msgid "Contacts"
 msgstr "جهات الاتصال"
 
-#: src/ui/chats.rs:2379 src/ui/conversation.rs:2961 src/ui/conversation.rs:4503
+#: src/ui/chats.rs:2374 src/ui/conversation.rs:2961 src/ui/conversation.rs:4503
 #: src/ui/conversation.rs:4652 src/ui/conversation.rs:4709
 #: src/ui/conversation.rs:5698 src/ui/conversation.rs:7250
 #: src/ui/conversation.rs:7385 src/ui/conversation.rs:8140 src/ui/call.rs:1331
@@ -732,162 +732,162 @@ msgstr "جهات الاتصال"
 msgid "You"
 msgstr "أنت"
 
-#: src/ui/chats.rs:2439 src/app.rs:3788
+#: src/ui/chats.rs:2434 src/app.rs:3788
 msgid "Message yourself"
 msgstr "مراسلة نفسك"
 
-#: src/ui/chats.rs:2735 src/ui/conversation.rs:1165
+#: src/ui/chats.rs:2730 src/ui/conversation.rs:1165
 #, rust-format
 msgid "{name} is recording audio…"
 msgstr "{name} يسجّل صوتًا…"
 
-#: src/ui/chats.rs:2738 src/ui/conversation.rs:1173
+#: src/ui/chats.rs:2733 src/ui/conversation.rs:1173
 #, rust-format
 msgid "{name} is typing…"
 msgstr "{name} يكتب الآن…"
 
-#: src/ui/chats.rs:2741 src/ui/conversation.rs:1204
+#: src/ui/chats.rs:2736 src/ui/conversation.rs:1204
 msgid "recording audio…"
 msgstr "يسجّل صوتًا…"
 
-#: src/ui/chats.rs:2743 src/ui/conversation.rs:1206
+#: src/ui/chats.rs:2738 src/ui/conversation.rs:1206
 msgid "typing…"
 msgstr "يكتب الآن…"
 
-#: src/ui/chats.rs:2755
+#: src/ui/chats.rs:2750
 msgid "Draft:"
 msgstr "مسودة:"
 
-#: src/ui/chats.rs:2848 src/ui/chats.rs:3482 src/ui/conversation.rs:8435
+#: src/ui/chats.rs:2843 src/ui/chats.rs:3477 src/ui/conversation.rs:8435
 #: src/ui/conversation.rs:9066 src/ui/picker.rs:1888
 msgid "Remove from favorites"
 msgstr "إزالة من المفضلة"
 
-#: src/ui/chats.rs:2850 src/ui/chats.rs:3484 src/ui/conversation.rs:8432
+#: src/ui/chats.rs:2845 src/ui/chats.rs:3479 src/ui/conversation.rs:8432
 #: src/ui/conversation.rs:9074 src/ui/picker.rs:1889
 msgid "Add to favorites"
 msgstr "إضافة إلى المفضلة"
 
-#: src/ui/chats.rs:2855 src/ui/chats.rs:3448
+#: src/ui/chats.rs:2850 src/ui/chats.rs:3443
 msgid "Mark as read"
 msgstr "تمييز كمقروءة"
 
-#: src/ui/chats.rs:2856 src/ui/chats.rs:3458
+#: src/ui/chats.rs:2851 src/ui/chats.rs:3453
 msgid "Mark as unread"
 msgstr "تمييز كغير مقروءة"
 
-#: src/ui/chats.rs:2857 src/ui/chats.rs:3467 src/ui/conversation.rs:715
+#: src/ui/chats.rs:2852 src/ui/chats.rs:3462 src/ui/conversation.rs:715
 msgid "Pin to top"
 msgstr "تثبيت في الأعلى"
 
-#: src/ui/chats.rs:2858 src/ui/chats.rs:3465 src/ui/conversation.rs:713
+#: src/ui/chats.rs:2853 src/ui/chats.rs:3460 src/ui/conversation.rs:713
 #: src/ui/info.rs:1228
 msgid "Unpin"
 msgstr "إلغاء التثبيت"
 
-#: src/ui/chats.rs:2860 src/ui/chats.rs:3494 src/ui/conversation.rs:720
+#: src/ui/chats.rs:2855 src/ui/chats.rs:3489 src/ui/conversation.rs:720
 #: src/ui/info.rs:1240
 msgid "Archive"
 msgstr "أرشفة"
 
-#: src/ui/chats.rs:2861 src/ui/chats.rs:3492 src/ui/conversation.rs:718
+#: src/ui/chats.rs:2856 src/ui/chats.rs:3487 src/ui/conversation.rs:718
 #: src/ui/info.rs:1238
 msgid "Unarchive"
 msgstr "إلغاء الأرشفة"
 
-#: src/ui/chats.rs:2862 src/ui/chats.rs:3504 src/ui/conversation.rs:688
+#: src/ui/chats.rs:2857 src/ui/chats.rs:3499 src/ui/conversation.rs:688
 #: src/ui/dialogs.rs:3156 src/ui/info.rs:1165
 msgid "Leave group"
 msgstr "مغادرة المجموعة"
 
-#: src/ui/chats.rs:2863 src/ui/chats.rs:3502 src/ui/conversation.rs:686
+#: src/ui/chats.rs:2858 src/ui/chats.rs:3497 src/ui/conversation.rs:686
 #: src/ui/dialogs.rs:3154 src/ui/info.rs:1163
 msgid "Leave channel"
 msgstr "مغادرة القناة"
 
-#: src/ui/chats.rs:2864 src/ui/chats.rs:3520 src/ui/conversation.rs:13630
+#: src/ui/chats.rs:2859 src/ui/chats.rs:3515 src/ui/conversation.rs:13630
 #: src/ui/call.rs:726 src/ui/info.rs:1209
 msgid "Unmute"
 msgstr "إلغاء الكتم"
 
-#: src/ui/chats.rs:2865 src/ui/chats.rs:3533 src/ui/dialogs.rs:700
+#: src/ui/chats.rs:2860 src/ui/chats.rs:3528 src/ui/dialogs.rs:700
 msgid "Lock chat"
 msgstr "قفل الدردشة"
 
-#: src/ui/chats.rs:2866 src/ui/chats.rs:3531
+#: src/ui/chats.rs:2861 src/ui/chats.rs:3526
 msgid "Unlock chat"
 msgstr "إلغاء قفل الدردشة"
 
-#: src/ui/chats.rs:2867 src/ui/chats.rs:3555 src/ui/conversation.rs:748
+#: src/ui/chats.rs:2862 src/ui/chats.rs:3550 src/ui/conversation.rs:748
 #: src/ui/conversation.rs:944
 msgid "Chat privacy…"
 msgstr "خصوصية الدردشة…"
 
-#: src/ui/chats.rs:2868 src/ui/chats.rs:3567
+#: src/ui/chats.rs:2863 src/ui/chats.rs:3562
 msgid "Hide media in chat"
 msgstr "إخفاء الوسائط في الدردشة"
 
-#: src/ui/chats.rs:2869 src/ui/chats.rs:3565
+#: src/ui/chats.rs:2864 src/ui/chats.rs:3560
 msgid "Show media in chat"
 msgstr "إظهار الوسائط في الدردشة"
 
-#: src/ui/chats.rs:2870 src/ui/chats.rs:3587
+#: src/ui/chats.rs:2865 src/ui/chats.rs:3582
 msgid "Block calls from contact"
 msgstr "حظر المكالمات من جهة الاتصال"
 
-#: src/ui/chats.rs:2871 src/ui/chats.rs:3585
+#: src/ui/chats.rs:2866 src/ui/chats.rs:3580
 msgid "Unblock calls"
 msgstr "إلغاء حظر المكالمات"
 
-#: src/ui/chats.rs:2872 src/ui/chats.rs:3606 src/ui/conversation.rs:724
+#: src/ui/chats.rs:2867 src/ui/chats.rs:3601 src/ui/conversation.rs:724
 #: src/ui/conversation.rs:12076 src/ui/info.rs:635
 msgid "Copy number"
 msgstr "نسخ الرقم"
 
-#: src/ui/chats.rs:2873 src/ui/chats.rs:3615 src/ui/conversation.rs:711
+#: src/ui/chats.rs:2868 src/ui/chats.rs:3610 src/ui/conversation.rs:711
 msgid "Info"
 msgstr "معلومات"
 
-#: src/ui/chats.rs:2874 src/ui/chats.rs:3628 src/ui/chats.rs:3944
+#: src/ui/chats.rs:2869 src/ui/chats.rs:3623 src/ui/chats.rs:3939
 #: src/ui/conversation.rs:723 src/ui/dialogs.rs:1661
 msgid "Clear chat"
 msgstr "مسح محتوى الدردشة"
 
-#: src/ui/chats.rs:2875 src/ui/chats.rs:3640
+#: src/ui/chats.rs:2870 src/ui/chats.rs:3635
 msgid "Delete chat"
 msgstr "حذف الدردشة"
 
-#: src/ui/chats.rs:2876 src/ui/conversation.rs:753
+#: src/ui/chats.rs:2871 src/ui/conversation.rs:753
 msgid "Check if blocked"
 msgstr "التحقق من الحظر"
 
-#: src/ui/chats.rs:2886 src/ui/chats.rs:3741 src/ui/conversation.rs:13632
+#: src/ui/chats.rs:2881 src/ui/chats.rs:3736 src/ui/conversation.rs:13632
 #: src/ui/call.rs:733 src/ui/info.rs:1216
 msgid "Mute"
 msgstr "كتم"
 
-#: src/ui/chats.rs:2887 src/ui/chats.rs:3704
+#: src/ui/chats.rs:2882 src/ui/chats.rs:3699
 msgid "Notification sound"
 msgstr "صوت الإشعار"
 
-#: src/ui/chats.rs:2888 src/ui/chats.rs:3766
+#: src/ui/chats.rs:2883 src/ui/chats.rs:3761
 msgid "Voice message speed"
 msgstr "سرعة الرسالة الصوتية"
 
-#: src/ui/chats.rs:2889 src/ui/labels.rs:179 src/ui/labels.rs:224
+#: src/ui/chats.rs:2884 src/ui/labels.rs:179 src/ui/labels.rs:224
 msgid "Labels"
 msgstr "التصنيفات"
 
-#: src/ui/chats.rs:2915 src/ui/conversation.rs:1214 src/ui/info.rs:684
+#: src/ui/chats.rs:2910 src/ui/conversation.rs:1214 src/ui/info.rs:684
 #, rust-format
 msgid "Community: {name}"
 msgstr "المجتمع: {name}"
 
-#: src/ui/chats.rs:3659
+#: src/ui/chats.rs:3654
 msgid "unread"
 msgstr "غير مقروءة"
 
-#: src/ui/chats.rs:3663
+#: src/ui/chats.rs:3658
 #, rust-format
 msgid "{} unread message, mentioned you"
 msgid_plural "{} unread messages, mentioned you"
@@ -898,7 +898,7 @@ msgstr[3] "{} رسائل غير مقروءة، أشارت إليك"
 msgstr[4] "{} رسالة غير مقروءة، أشارت إليك"
 msgstr[5] "{} رسالة غير مقروءة، أشارت إليك"
 
-#: src/ui/chats.rs:3669 src/ui/chats.rs:3823 src/ui/conversation.rs:4263
+#: src/ui/chats.rs:3664 src/ui/chats.rs:3818 src/ui/conversation.rs:4263
 #: src/notify.rs:20
 #, rust-format
 msgid "{} unread message"
@@ -910,41 +910,41 @@ msgstr[3] "{} رسائل غير مقروءة"
 msgstr[4] "{} رسالة غير مقروءة"
 msgstr[5] "{} رسالة غير مقروءة"
 
-#: src/ui/chats.rs:3680 src/ui/gb.rs:4623
+#: src/ui/chats.rs:3675 src/ui/gb.rs:4623
 msgid "Default"
 msgstr "افتراضي"
 
-#: src/ui/chats.rs:3681
+#: src/ui/chats.rs:3676
 msgid "System sound"
 msgstr "صوت النظام"
 
-#: src/ui/chats.rs:3682
+#: src/ui/chats.rs:3677
 msgid "No sound"
 msgstr "بدون صوت"
 
-#: src/ui/chats.rs:3692 src/ui/settings.rs:3192 src/ui/info.rs:1362
+#: src/ui/chats.rs:3687 src/ui/settings.rs:3192 src/ui/info.rs:1362
 #: src/ui/gb.rs:7057
 msgid "Custom"
 msgstr "مخصص"
 
-#: src/ui/chats.rs:3697 src/ui/settings.rs:3225
+#: src/ui/chats.rs:3692 src/ui/settings.rs:3225
 msgid "Choose a file…"
 msgstr "اختيار ملف…"
 
 # Chat list & Calls
-#: src/ui/chats.rs:3731
+#: src/ui/chats.rs:3726
 msgid "8 hours"
 msgstr "8 ساعات"
 
-#: src/ui/chats.rs:3735
+#: src/ui/chats.rs:3730
 msgid "1 week"
 msgstr "أسبوع واحد"
 
-#: src/ui/chats.rs:3738
+#: src/ui/chats.rs:3733
 msgid "Always"
 msgstr "دائماً"
 
-#: src/ui/chats.rs:3756
+#: src/ui/chats.rs:3751
 #, rust-format
 msgid "Default ({})"
 msgstr "الافتراضي ({})"
@@ -971,7 +971,7 @@ msgstr "Ctrl+K للبحث · ? لاختصارات لوحة المفاتيح"
 msgid "View photo"
 msgstr "عرض الصورة"
 
-#: src/ui/conversation.rs:690 src/i18n.rs:518
+#: src/ui/conversation.rs:690 src/i18n.rs:638
 msgid "Select messages"
 msgstr "تحديد الرسائل"
 
@@ -1072,7 +1072,7 @@ msgstr "يمكن لـ {admins} فقط إرسال الرسائل"
 msgid "admins"
 msgstr "المشرفين"
 
-#: src/ui/conversation.rs:1861 src/i18n.rs:508
+#: src/ui/conversation.rs:1861 src/i18n.rs:628
 msgid "Original group message unavailable"
 msgstr "رسالة المجموعة الأصلية غير متوفرة"
 
@@ -1100,9 +1100,9 @@ msgstr "الإشارة للجميع (@all)"
 msgid "Mention admins (@admins)"
 msgstr "الإشارة للمشرفين (@admins)"
 
-#: src/ui/conversation.rs:2154 src/i18n.rs:551 src/i18n.rs:583 src/i18n.rs:616
-#: src/i18n.rs:657 src/i18n.rs:697 src/i18n.rs:759 src/i18n.rs:781
-#: src/i18n.rs:801 src/i18n.rs:821
+#: src/ui/conversation.rs:2154 src/i18n.rs:671 src/i18n.rs:703 src/i18n.rs:736
+#: src/i18n.rs:777 src/i18n.rs:817 src/i18n.rs:879 src/i18n.rs:901
+#: src/i18n.rs:921 src/i18n.rs:941
 msgid "Type a message"
 msgstr "اكتب رسالة"
 
@@ -1267,7 +1267,7 @@ msgstr "تم تثبيت رسالة"
 msgid "{} pinned a message"
 msgstr "ثبّت {} رسالة"
 
-#: src/ui/conversation.rs:4519 src/i18n.rs:524
+#: src/ui/conversation.rs:4519 src/i18n.rs:644
 #, rust-format
 msgid "Select message from {sender}, {time}: {summary}"
 msgstr "تحديد رسالة من {sender}، {time}: {summary}"
@@ -1386,7 +1386,7 @@ msgstr "تثبيت الرسالة"
 msgid "30 days"
 msgstr "30 يومًا"
 
-#: src/ui/conversation.rs:8412 src/ui/conversation.rs:8791 src/i18n.rs:506
+#: src/ui/conversation.rs:8412 src/ui/conversation.rs:8791 src/i18n.rs:626
 msgid "Reply privately"
 msgstr "رد بشكل خاص"
 
@@ -1943,11 +1943,11 @@ msgstr "إعادة توجيه…"
 msgid "Delete…"
 msgstr "حذف…"
 
-#: src/ui/conversation.rs:18095 src/ui/attachment_preview.rs:638
+#: src/ui/conversation.rs:18097 src/ui/attachment_preview.rs:638
 msgid "View once"
 msgstr "عرض لمرة واحدة"
 
-#: src/ui/conversation.rs:18124
+#: src/ui/conversation.rs:18126
 msgid "The recipient can open this photo only once, on their phone."
 msgstr "يمكن للمستلم فتح هذه الصورة مرة واحدة فقط على هاتفه."
 
@@ -2189,7 +2189,7 @@ msgstr[4] "يمكنك إعادة التوجيه إلى {count} دردشة كحد
 msgstr[5] "يمكنك إعادة التوجيه إلى {count} دردشة كحد أقصى"
 
 #: src/ui/dialogs.rs:1488 src/ui/settings.rs:1508 src/ui/settings.rs:1516
-#: src/ui/settings.rs:3056 src/i18n.rs:904
+#: src/ui/settings.rs:3056 src/i18n.rs:247
 msgid "Keyboard shortcuts"
 msgstr "اختصارات لوحة المفاتيح"
 
@@ -2199,8 +2199,8 @@ msgstr "إظهار تلميحات الاختصارات أسفل مربع الك�
 
 # Complete Settings, Chats, Calls, Info, Plus Tools & Files Arabic Localization
 #: src/ui/dialogs.rs:1556 src/ui/settings.rs:1502 src/ui/settings.rs:3067
-#: src/i18n.rs:227 src/i18n.rs:266 src/i18n.rs:678 src/i18n.rs:718
-#: src/i18n.rs:838
+#: src/i18n.rs:347 src/i18n.rs:386 src/i18n.rs:798 src/i18n.rs:838
+#: src/i18n.rs:958
 msgid "About"
 msgstr "حول"
 
@@ -2284,12 +2284,12 @@ msgstr "دعوة مجموعة"
 msgid "Looking up the group…"
 msgstr "جارٍ البحث عن المجموعة…"
 
-#: src/ui/dialogs.rs:1697 src/ui/info.rs:672 src/i18n.rs:239 src/i18n.rs:278
-#: src/i18n.rs:571 src/i18n.rs:593 src/i18n.rs:597 src/i18n.rs:602
-#: src/i18n.rs:625 src/i18n.rs:629 src/i18n.rs:633 src/i18n.rs:637
-#: src/i18n.rs:669 src/i18n.rs:709 src/i18n.rs:738 src/i18n.rs:744
-#: src/i18n.rs:748 src/i18n.rs:770 src/i18n.rs:790 src/i18n.rs:810
-#: src/i18n.rs:830
+#: src/ui/dialogs.rs:1697 src/ui/info.rs:672 src/i18n.rs:359 src/i18n.rs:398
+#: src/i18n.rs:691 src/i18n.rs:713 src/i18n.rs:717 src/i18n.rs:722
+#: src/i18n.rs:745 src/i18n.rs:749 src/i18n.rs:753 src/i18n.rs:757
+#: src/i18n.rs:789 src/i18n.rs:829 src/i18n.rs:858 src/i18n.rs:864
+#: src/i18n.rs:868 src/i18n.rs:890 src/i18n.rs:910 src/i18n.rs:930
+#: src/i18n.rs:950
 #, rust-format
 msgid "{} member"
 msgid_plural "{} members"
@@ -2863,10 +2863,10 @@ msgstr "هذا ليس موقعًا جغرافيًا."
 msgid "Back to chats (Esc)"
 msgstr "العودة إلى الدردشات (Esc)"
 
-#: src/ui/settings.rs:269 src/ui/keys.rs:1407 src/i18n.rs:204 src/i18n.rs:226
-#: src/i18n.rs:265 src/i18n.rs:549 src/i18n.rs:554 src/i18n.rs:555
-#: src/i18n.rs:586 src/i18n.rs:614 src/i18n.rs:655 src/i18n.rs:695
-#: src/i18n.rs:757 src/i18n.rs:780 src/i18n.rs:800 src/i18n.rs:820
+#: src/ui/settings.rs:269 src/ui/keys.rs:1407 src/i18n.rs:324 src/i18n.rs:346
+#: src/i18n.rs:385 src/i18n.rs:669 src/i18n.rs:674 src/i18n.rs:675
+#: src/i18n.rs:706 src/i18n.rs:734 src/i18n.rs:775 src/i18n.rs:815
+#: src/i18n.rs:877 src/i18n.rs:900 src/i18n.rs:920 src/i18n.rs:940
 msgid "Settings"
 msgstr "الإعدادات"
 
@@ -2949,7 +2949,7 @@ msgstr "المظهر"
 msgid "Follow system uses your Omarchy colours."
 msgstr "خيار «اتباع النظام» يستخدم ألوان نظام Omarchy لديك."
 
-#: src/ui/settings.rs:682 src/ui/settings.rs:2066 src/i18n.rs:727
+#: src/ui/settings.rs:682 src/ui/settings.rs:2066 src/i18n.rs:847
 msgid "Theme"
 msgstr "المظهر"
 
@@ -3097,7 +3097,7 @@ msgstr "طريقة القفل"
 msgid "Secret code"
 msgstr "الرمز السري"
 
-#: src/ui/settings.rs:1088 src/ui/settings.rs:3344 src/i18n.rs:921
+#: src/ui/settings.rs:1088 src/ui/settings.rs:3344 src/i18n.rs:264
 msgid "Notifications"
 msgstr "الإشعارات"
 
@@ -3137,7 +3137,7 @@ msgstr "تشغيل الأصوات لرسائل المجموعات"
 msgid "When off, only mentions and replies to you make a sound."
 msgstr "عند الإيقاف، تُصدر الإشارات والردود عليك فقط صوتًا."
 
-#: src/ui/settings.rs:1149 src/i18n.rs:930
+#: src/ui/settings.rs:1149 src/i18n.rs:273
 msgid "Privacy"
 msgstr "الخصوصية"
 
@@ -3184,7 +3184,7 @@ msgid "Change who is excluded on your phone."
 msgstr "غيّر المستثنين من هاتفك."
 
 # Settings tabs
-#: src/ui/settings.rs:1245 src/i18n.rs:899
+#: src/ui/settings.rs:1245 src/i18n.rs:242
 msgid "General"
 msgstr "عام"
 
@@ -3268,7 +3268,7 @@ msgid "For GIF search. Get a free key at developers.giphy.com."
 msgstr "للبحث في صور GIF. احصل على مفتاح مجاني من developers.giphy.com."
 
 #: src/ui/settings.rs:1379 src/ui/settings.rs:3423 src/ui/settings.rs:3429
-#: src/i18n.rs:854
+#: src/i18n.rs:197
 msgid "Account"
 msgstr "الحساب"
 
@@ -3276,8 +3276,8 @@ msgstr "الحساب"
 msgid "Your name"
 msgstr "اسمك"
 
-#: src/ui/settings.rs:1385 src/ui/settings.rs:2660 src/i18n.rs:228
-#: src/i18n.rs:267 src/i18n.rs:684
+#: src/ui/settings.rs:1385 src/ui/settings.rs:2660 src/i18n.rs:348
+#: src/i18n.rs:387 src/i18n.rs:804
 msgctxt "profile"
 msgid "About"
 msgstr "الأخبار"
@@ -3298,7 +3298,7 @@ msgstr "إضافة حساب"
 msgid "Remove this account"
 msgstr "إزالة هذا الحساب"
 
-#: src/ui/settings.rs:1398 src/i18n.rs:952
+#: src/ui/settings.rs:1398 src/i18n.rs:295
 msgid "Storage & files"
 msgstr "التخزين والملفات"
 
@@ -3342,12 +3342,12 @@ msgstr "الصور"
 msgid "Videos"
 msgstr "الفيديوهات"
 
-#: src/ui/settings.rs:1464 src/i18n.rs:889
+#: src/ui/settings.rs:1464 src/i18n.rs:232
 msgid "Documents"
 msgstr "المستندات"
 
 #: src/ui/settings.rs:1465 src/ui/settings.rs:1475 src/ui/settings.rs:2468
-#: src/ui/picker.rs:151 src/i18n.rs:552
+#: src/ui/picker.rs:151 src/i18n.rs:672
 msgid "Stickers"
 msgstr "الملصقات"
 
@@ -3525,7 +3525,7 @@ msgstr "اختيار صورة…"
 msgid "Remove image"
 msgstr "إزالة الصورة"
 
-#: src/ui/settings.rs:2344 src/i18n.rs:729
+#: src/ui/settings.rs:2344 src/i18n.rs:849
 msgctxt "wallpaper colour"
 msgid "Theme"
 msgstr "السمة"
@@ -3629,7 +3629,7 @@ msgid "System default"
 msgstr "افتراضي النظام"
 
 #. Translators: no notification sound.
-#: src/ui/settings.rs:3188 src/i18n.rs:688 src/i18n.rs:724 src/i18n.rs:841
+#: src/ui/settings.rs:3188 src/i18n.rs:808 src/i18n.rs:844 src/i18n.rs:961
 msgctxt "sound"
 msgid "None"
 msgstr "بلا صوت"
@@ -3973,7 +3973,7 @@ msgstr "تم الاستماع"
 msgid "Read"
 msgstr "تمت القراءة"
 
-#: src/ui/message_info.rs:208 src/i18n.rs:884
+#: src/ui/message_info.rs:208 src/i18n.rs:227
 msgid "Delivered"
 msgstr "تم التسليم"
 
@@ -4857,7 +4857,7 @@ msgstr ""
 msgid "Next colour"
 msgstr "اللون التالي"
 
-#: src/ui/labels.rs:392 src/i18n.rs:296
+#: src/ui/labels.rs:392 src/i18n.rs:416
 #, rust-format
 msgid "{} chat"
 msgid_plural "{} chats"
@@ -5128,7 +5128,7 @@ msgctxt "privacy"
 msgid "Profile photo"
 msgstr "الصورة الشخصية"
 
-#: src/privacy.rs:45 src/i18n.rs:680 src/i18n.rs:720 src/i18n.rs:839
+#: src/privacy.rs:45 src/i18n.rs:800 src/i18n.rs:840 src/i18n.rs:959
 msgctxt "privacy"
 msgid "About"
 msgstr "الأخبار"
@@ -5290,7 +5290,7 @@ msgstr "جارٍ إلغاء ربط هذا الكمبيوتر…"
 msgid "Enter your password to unlock."
 msgstr "أدخل كلمة المرور لفتح القفل."
 
-#: src/ui/lock.rs:78 src/i18n.rs:926
+#: src/ui/lock.rs:78 src/i18n.rs:269
 msgid "Password"
 msgstr "كلمة المرور"
 
@@ -7206,7 +7206,7 @@ msgid "All Plus settings…"
 msgstr "جميع إعدادات بلس…"
 
 #: src/ui/rail.rs:558 src/ui/rail.rs:562 src/ui/gb.rs:2304 src/ui/gb.rs:3166
-#: src/ui/gb.rs:4946 src/i18n.rs:205
+#: src/ui/gb.rs:4946 src/i18n.rs:325
 msgid "Status"
 msgstr "الحالة"
 
@@ -9486,7 +9486,7 @@ msgstr "الصورة الحالية: {path}"
 msgid "Or choose a color:"
 msgstr "أو اختر لونًا:"
 
-#: src/ui/lock_widgets.rs:130 src/i18n.rs:925
+#: src/ui/lock_widgets.rs:130 src/i18n.rs:268
 msgid "PIN"
 msgstr "رمز PIN"
 
@@ -9494,7 +9494,7 @@ msgstr "رمز PIN"
 msgid "Backspace"
 msgstr "تراجع"
 
-#: src/ui/lock_widgets.rs:580 src/i18n.rs:927
+#: src/ui/lock_widgets.rs:580 src/i18n.rs:270
 msgid "Pattern"
 msgstr "النمط"
 
@@ -10386,7 +10386,7 @@ msgstr "اختر مجموعة أو دردشة للمرحل…"
 msgid "Forward triggers:"
 msgstr "مشغلات التوجيه:"
 
-#: src/ui/mcp.rs:727 src/i18n.rs:954
+#: src/ui/mcp.rs:727 src/i18n.rs:297
 msgid "Timed out"
 msgstr "انتهت المهلة"
 
@@ -10700,7 +10700,7 @@ msgstr "وضع خصوصية المحتوى"
 msgid "Chat kinds"
 msgstr "أنواع الدردشات"
 
-#: src/ui/mcp.rs:2364 src/i18n.rs:888
+#: src/ui/mcp.rs:2364 src/i18n.rs:231
 msgid "Direct"
 msgstr "مباشر"
 
@@ -10791,7 +10791,7 @@ msgstr "تم تحديد {selected} من {total}"
 msgid "Global override"
 msgstr "تجاوز عام"
 
-#: src/ui/mcp_approval.rs:520 src/ui/mcp_queue.rs:875 src/i18n.rs:936
+#: src/ui/mcp_approval.rs:520 src/ui/mcp_queue.rs:875 src/i18n.rs:279
 msgid "Read-only"
 msgstr "للقراءة فقط"
 
@@ -10992,85 +10992,76 @@ msgstr "إعادة تعيين تعديلات الفيديو"
 msgid "{count} parts · {s}s"
 msgstr "{count} أجزاء · {s}ث"
 
-#: src/i18n.rs:646 src/i18n.rs:647
-msgctxt "verb"
-msgid "Chats"
-msgstr "الدردشات"
-
-#: src/i18n.rs:842
-msgid "None"
-msgstr "بلا"
-
-#: src/i18n.rs:851
+#: src/i18n.rs:194
 msgid "@Mention in group"
 msgstr "@إشارة في المجموعة"
 
-#: src/i18n.rs:852
+#: src/i18n.rs:195
 msgid "Access Log"
 msgstr "سجل الوصول"
 
-#: src/i18n.rs:853
+#: src/i18n.rs:196
 msgid "Access requests"
 msgstr "طلبات الوصول"
 
-#: src/i18n.rs:855
+#: src/i18n.rs:198
 msgid "Agents & Keys"
 msgstr "الوكلاء والمفاتيح"
 
-#: src/i18n.rs:856
+#: src/i18n.rs:199
 msgid "Alerts, sounds, privacy previews"
 msgstr "التنبيهات، الأصوات، معاينات الخصوصية"
 
-#: src/i18n.rs:858
+#: src/i18n.rs:201
 msgid "All except blocked"
 msgstr "الكل باستثناء المحظورين"
 
 # Files & PDF viewer
-#: src/i18n.rs:859
+#: src/i18n.rs:202
 msgid "All files"
 msgstr "جميع الملفات"
 
-#: src/i18n.rs:860
+#: src/i18n.rs:203
 msgid "All queued"
 msgstr "كل المنتظر"
 
-#: src/i18n.rs:861
+#: src/i18n.rs:204
 msgid "Allowed"
 msgstr "مسموح"
 
-#: src/i18n.rs:862
+#: src/i18n.rs:205
 msgid "Allowed / Delivered"
 msgstr "مسموح / تم التسليم"
 
-#: src/i18n.rs:863
+#: src/i18n.rs:206
 msgid "Allowlist only"
 msgstr "القائمة المسموحة فقط"
 
-#: src/i18n.rs:864
+#: src/i18n.rs:207
 msgid "Always allow"
 msgstr "السماح دائمًا"
 
-#: src/i18n.rs:865
+#: src/i18n.rs:208
 msgid "Always ask"
 msgstr "اسأل دائمًا"
 
-#: src/i18n.rs:866
+#: src/i18n.rs:209
 msgid "Always auto-download"
 msgstr "التنزيل التلقائي دائمًا"
 
-#: src/i18n.rs:867
+#: src/i18n.rs:210
 msgid "Always compress to fit inline"
 msgstr "الضغط دائمًا ليُرسل كفيديو مضمّن"
 
-#: src/i18n.rs:868
+#: src/i18n.rs:211
 msgid "Android (Baileys)"
 msgstr "أندرويد (Baileys)"
 
-#: src/i18n.rs:869
+#: src/i18n.rs:212
 msgid "Android (Chrome)"
 msgstr "أندرويد (Chrome)"
 
-#: src/i18n.rs:870
+#: src/i18n.rs:213
 msgid ""
 "Android + Chrome hybrid profile (Platform::ANDROID with web_info, "
 "passive_login=true, QR type 1). Alternative for personal WhatsApp."
@@ -11078,7 +11069,7 @@ msgstr ""
 "ملف Android + Chrome الهجين (Platform::ANDROID مع web_info). بديل لحساب "
 "واتساب الشخصي."
 
-#: src/i18n.rs:871
+#: src/i18n.rs:214
 msgid ""
 "Android 13 Baileys profile (Platform::ANDROID without web_info, "
 "passive_login=true, QR type 9). Recommended for personal WhatsApp."
@@ -11086,293 +11077,293 @@ msgstr ""
 "ملف Android 13 Baileys (Platform::ANDROID بدون web_info). موصى به لحساب "
 "واتساب الشخصي."
 
-#: src/i18n.rs:872
+#: src/i18n.rs:215
 msgid "Approved (agent)"
 msgstr "موافق عليه (وكيل)"
 
-#: src/i18n.rs:873
+#: src/i18n.rs:216
 msgid "Approved (chat)"
 msgstr "موافق عليه (محادثة)"
 
-#: src/i18n.rs:874
+#: src/i18n.rs:217
 msgid "Approved once"
 msgstr "موافق عليه مرة واحدة"
 
-#: src/i18n.rs:875
+#: src/i18n.rs:218
 msgid "Archives"
 msgstr "الملفات المضغوطة"
 
-#: src/i18n.rs:876
+#: src/i18n.rs:219
 msgid "Auth failed"
 msgstr "فشلت المصادقة"
 
-#: src/i18n.rs:877
+#: src/i18n.rs:220
 msgid "Auto-reply, schedule, status, translate"
 msgstr "الرد التلقائي، الجدولة، الحالة، الترجمة"
 
-#: src/i18n.rs:878
+#: src/i18n.rs:221
 msgid "Blocked"
 msgstr "محظور"
 
-#: src/i18n.rs:879
+#: src/i18n.rs:222
 msgid "Chat Access"
 msgstr "الوصول إلى المحادثات"
 
-#: src/i18n.rs:881
+#: src/i18n.rs:224
 msgid "Chipmunk"
 msgstr "سنجاب (صوت حاد)"
 
-#: src/i18n.rs:882
+#: src/i18n.rs:225
 msgid "Code & text"
 msgstr "النصوص والأكواد"
 
-#: src/i18n.rs:883
+#: src/i18n.rs:226
 msgid "Deep"
 msgstr "عميق"
 
-#: src/i18n.rs:885
+#: src/i18n.rs:228
 msgid "Denied"
 msgstr "مرفوض"
 
-#: src/i18n.rs:886
+#: src/i18n.rs:229
 msgid "Denied / Blocked"
 msgstr "مرفوض / محظور"
 
-#: src/i18n.rs:887
+#: src/i18n.rs:230
 msgid "Deny all"
 msgstr "رفض الكل"
 
-#: src/i18n.rs:890
+#: src/i18n.rs:233
 msgid "Downloaded on PC"
 msgstr "المنزّلة على الجهاز"
 
-#: src/i18n.rs:891
+#: src/i18n.rs:234
 msgid "Downloads, PDF viewer, FFmpeg, cache"
 msgstr "التنزيلات، عارض PDF، FFmpeg، الذاكرة المؤقتة"
 
-#: src/i18n.rs:892
+#: src/i18n.rs:235
 msgid "Echo"
 msgstr "صدى"
 
-#: src/i18n.rs:893
+#: src/i18n.rs:236
 msgid "Errors"
 msgstr "الأخطاء"
 
-#: src/i18n.rs:894
+#: src/i18n.rs:237
 msgid "Failed"
 msgstr "فشل"
 
-#: src/i18n.rs:895
+#: src/i18n.rs:238
 msgid "Fast"
 msgstr "سريع"
 
-#: src/i18n.rs:896
+#: src/i18n.rs:239
 msgid "Follow global rules"
 msgstr "اتباع القواعد العامة"
 
-#: src/i18n.rs:897
+#: src/i18n.rs:240
 msgid "Full"
 msgstr "كامل"
 
-#: src/i18n.rs:898
+#: src/i18n.rs:241
 msgid "Full payload"
 msgstr "الحمولة الكاملة"
 
-#: src/i18n.rs:901
+#: src/i18n.rs:244
 msgid "Helium"
 msgstr "هيليوم"
 
-#: src/i18n.rs:902
+#: src/i18n.rs:245
 msgid "Help & about"
 msgstr "المساعدة وحول"
 
-#: src/i18n.rs:903
+#: src/i18n.rs:246
 msgid "Incoming message"
 msgstr "رسالة واردة"
 
-#: src/i18n.rs:905
+#: src/i18n.rs:248
 msgid "Largest first"
 msgstr "الأكبر حجماً"
 
-#: src/i18n.rs:906
+#: src/i18n.rs:249
 msgid "Light (photos & audio only)"
 msgstr "خفيف (الصور والصوت فقط)"
 
-#: src/i18n.rs:907
+#: src/i18n.rs:250
 msgid "Linked accounts, backup & security"
 msgstr "الحسابات المرتبطة، النسخ الاحتياطي والأمان"
 
-#: src/i18n.rs:908
+#: src/i18n.rs:251
 msgid "Local AI agents, keys, chat rules, webhooks & logs"
 msgstr ""
 "وكلاء الذكاء الاصطناعي المحليون والمفاتيح وقواعد المحادثات والويب هوك "
 "والسجلات"
 
-#: src/i18n.rs:909
+#: src/i18n.rs:252
 msgid "Localhost only"
 msgstr "المضيف المحلي فقط"
 
-#: src/i18n.rs:910
+#: src/i18n.rs:253
 msgid "MCP & Webhooks"
 msgstr "MCP والويب هوك"
 
-#: src/i18n.rs:911
+#: src/i18n.rs:254
 msgid "Manual only"
 msgstr "يدوي فقط"
 
-#: src/i18n.rs:912
+#: src/i18n.rs:255
 msgid "Media downloaded"
 msgstr "تم تنزيل الوسائط"
 
-#: src/i18n.rs:913
+#: src/i18n.rs:256
 msgid "Message deleted"
 msgstr "تم حذف الرسالة"
 
-#: src/i18n.rs:914
+#: src/i18n.rs:257
 msgid "Message edited"
 msgstr "تم تعديل الرسالة"
 
-#: src/i18n.rs:916
+#: src/i18n.rs:259
 msgid "Metadata only (wake-up)"
 msgstr "البيانات الوصفية فقط (إيقاظ)"
 
-#: src/i18n.rs:917
+#: src/i18n.rs:260
 msgid "Name (A–Z)"
 msgstr "الاسم (أ–ي)"
 
-#: src/i18n.rs:918
+#: src/i18n.rs:261
 msgid "Navigation and message hotkeys"
 msgstr "اختصارات التنقل والرسائل"
 
-#: src/i18n.rs:919
+#: src/i18n.rs:262
 msgid "Newest first"
 msgstr "الأحدث أولاً"
 
-#: src/i18n.rs:920
+#: src/i18n.rs:263
 msgid "Normal"
 msgstr "عادي"
 
-#: src/i18n.rs:922
+#: src/i18n.rs:265
 msgid "Oldest first"
 msgstr "الأقدم أولاً"
 
-#: src/i18n.rs:923
+#: src/i18n.rs:266
 msgid "Outgoing message (self)"
 msgstr "رسالة صادرة (أنت)"
 
-#: src/i18n.rs:924
+#: src/i18n.rs:267
 msgid "PDF documents"
 msgstr "مستندات PDF"
 
-#: src/i18n.rs:928
+#: src/i18n.rs:271
 msgid "Plus tools"
 msgstr "أدوات بلس"
 
-#: src/i18n.rs:929
+#: src/i18n.rs:272
 msgid "Presentations"
 msgstr "العروض التقديمية"
 
-#: src/i18n.rs:931
+#: src/i18n.rs:274
 msgid "Queued for review"
 msgstr "في قائمة الانتظار للمراجعة"
 
-#: src/i18n.rs:932
+#: src/i18n.rs:275
 msgid "Queued while busy"
 msgstr "في الطابور أثناء الانشغال"
 
-#: src/i18n.rs:933
+#: src/i18n.rs:276
 msgid "Rate limited"
 msgstr "تم بلوغ حد المعدل"
 
-#: src/i18n.rs:934
+#: src/i18n.rs:277
 msgid "Reaction"
 msgstr "تفاعل"
 
-#: src/i18n.rs:935
+#: src/i18n.rs:278
 msgid "Reactions"
 msgstr "التفاعلات"
 
-#: src/i18n.rs:937
+#: src/i18n.rs:280
 msgid "Receipts, ghost mode, lock, call blocker"
 msgstr "مؤشرات القراءة، وضع الشبح، القفل، حظر المكالمات"
 
-#: src/i18n.rs:938
+#: src/i18n.rs:281
 msgid "Reject call"
 msgstr "رفض المكالمة"
 
-#: src/i18n.rs:939
+#: src/i18n.rs:282
 msgid "Remote HTTPS"
 msgstr "HTTPS عن بُعد"
 
-#: src/i18n.rs:940
+#: src/i18n.rs:283
 msgid "Restricted"
 msgstr "مقيّد"
 
-#: src/i18n.rs:941
+#: src/i18n.rs:284
 msgid "Robot"
 msgstr "روبوت"
 
-#: src/i18n.rs:942
+#: src/i18n.rs:285
 msgid "Saved as draft"
 msgstr "محفوظ كمسودة"
 
-#: src/i18n.rs:943
+#: src/i18n.rs:286
 msgid "Saved for later"
 msgstr "محفوظ للاحقاً"
 
-#: src/i18n.rs:944
+#: src/i18n.rs:287
 msgid "Send large videos as document"
 msgstr "إرسال الفيديوهات الكبيرة كمستند"
 
-#: src/i18n.rs:945
+#: src/i18n.rs:288
 msgid "Sent from queue"
 msgstr "أُرسل من قائمة الانتظار"
 
-#: src/i18n.rs:946
+#: src/i18n.rs:289
 msgid "Server"
 msgstr "الخادم"
 
-#: src/i18n.rs:947
+#: src/i18n.rs:290
 msgid "Silence (ignore)"
 msgstr "إسكات (تجاهل)"
 
-#: src/i18n.rs:948
+#: src/i18n.rs:291
 msgid "Slow"
 msgstr "بطيء"
 
-#: src/i18n.rs:949
+#: src/i18n.rs:292
 msgid "Smart (compress or send as document)"
 msgstr "ذكي (ضغط أو إرسال كمستند)"
 
-#: src/i18n.rs:950
+#: src/i18n.rs:293
 msgid "Spreadsheets"
 msgstr "جداول البيانات"
 
-#: src/i18n.rs:951
+#: src/i18n.rs:294
 msgid "Startup, language, zoom, updates"
 msgstr "بدء التشغيل، اللغة، التكبير، التحديثات"
 
-#: src/i18n.rs:953
+#: src/i18n.rs:296
 msgid "Theme, wallpaper, font, media rules"
 msgstr "السمة، الخلفية، الخط، قواعد الوسائط"
 
-#: src/i18n.rs:955
+#: src/i18n.rs:298
 msgid "Underwater"
 msgstr "تحت الماء"
 
-#: src/i18n.rs:956
+#: src/i18n.rs:299
 msgid "Version, signed releases, diagnostics"
 msgstr "الإصدار، التحديثات الموقّعة، التشخيص"
 
-#: src/i18n.rs:957
+#: src/i18n.rs:300
 msgid "Webhooks"
 msgstr "الويب هوك"
 
-#: src/i18n.rs:958
+#: src/i18n.rs:301
 msgid "WhatsApp Business"
 msgstr "WhatsApp Business"
 
-#: src/i18n.rs:959
+#: src/i18n.rs:302
 msgid ""
 "WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). "
 "Use when your primary phone runs WhatsApp Business."
@@ -11380,14 +11371,23 @@ msgstr ""
 "ملف WhatsApp Business (Platform::SMB_ANDROID). استخدمه إذا كان هاتفك الأساسي "
 "يعمل بواتساب للأعمال."
 
-#: src/i18n.rs:960
+#: src/i18n.rs:303
 msgid "iOS (iPhone)"
 msgstr "iOS (iPhone)"
 
-#: src/i18n.rs:961
+#: src/i18n.rs:304
 msgid ""
 "iOS + Chrome hybrid profile (Platform::IOS with web_info, "
 "passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
 msgstr ""
 "ملف iOS + Chrome الهجين (Platform::IOS مع web_info). بديل للحسابات الشخصية "
 "على iPhone."
+
+#: src/i18n.rs:766 src/i18n.rs:767
+msgctxt "verb"
+msgid "Chats"
+msgstr "الدردشات"
+
+#: src/i18n.rs:962
+msgid "None"
+msgstr "بلا"

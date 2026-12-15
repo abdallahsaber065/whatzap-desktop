@@ -99,9 +99,7 @@ pub fn connector() -> Result<Connector, anyhow::Error> {
     let config = match rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
     {
-        Ok(builder) => builder
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
+        Ok(builder) => builder.with_root_certificates(roots).with_no_client_auth(),
         Err(error) => {
             log::error!("{VAR}: could not build the TLS connector: {error}; using built-in roots");
             return Ok(default_tls_connector()?);
@@ -109,7 +107,9 @@ pub fn connector() -> Result<Connector, anyhow::Error> {
     };
     let mut config = config;
     config.resumption = rustls::client::Resumption::in_memory_sessions(RESUMPTION_TICKETS);
-    Ok(Connector::Rustls(tokio_rustls::TlsConnector::from(Arc::new(config))))
+    Ok(Connector::Rustls(tokio_rustls::TlsConnector::from(
+        Arc::new(config),
+    )))
 }
 
 #[cfg(test)]

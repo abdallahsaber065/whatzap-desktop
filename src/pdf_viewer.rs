@@ -147,8 +147,10 @@ impl FileCategory {
         {
             return Self::Document;
         }
-        if matches!(ext.as_str(), "xls" | "xlsx" | "ods" | "csv" | "tsv" | "numbers")
-            || mime.contains("spreadsheet")
+        if matches!(
+            ext.as_str(),
+            "xls" | "xlsx" | "ods" | "csv" | "tsv" | "numbers"
+        ) || mime.contains("spreadsheet")
             || mime.contains("ms-excel")
         {
             return Self::Spreadsheet;
@@ -671,12 +673,7 @@ impl PdfDocState {
     /// Recomputes all substring search matches across extracted page text with
     /// exact per-character highlight boxes (matching browser PDF viewers).
     pub fn recompute_search(&mut self) {
-        let needle: Vec<char> = self
-            .search_query
-            .trim()
-            .to_lowercase()
-            .chars()
-            .collect();
+        let needle: Vec<char> = self.search_query.trim().to_lowercase().chars().collect();
         self.last_searched_query = self.search_query.clone();
         self.search_hits.clear();
         self.active_hit = 0;
@@ -918,17 +915,12 @@ impl PdfDocState {
                     if rgba.len() == width * height * 4 && width > 0 && height > 0 {
                         let image = ColorImage::from_rgba_unmultiplied([width, height], &rgba);
                         let texture = ctx.load_texture(
-                            format!(
-                                "pdf-page-{}-{}-{}",
-                                key.page, key.scale_pct, key.rotation
-                            ),
+                            format!("pdf-page-{}-{}-{}", key.page, key.scale_pct, key.rotation),
                             image,
                             TextureOptions::LINEAR,
                         );
-                        self.page_textures.insert(
-                            key.page,
-                            CachedPageTexture { key, texture },
-                        );
+                        self.page_textures
+                            .insert(key.page, CachedPageTexture { key, texture });
                         self.page_lru.retain(|&p| p != key.page);
                         self.page_lru.push_back(key.page);
                         while self.page_lru.len() > MAX_PAGE_TEXTURES {
@@ -1216,10 +1208,7 @@ fn pdf_worker_loop(
         } else if let Some(p_idx) = next_text_page {
             if let Some(pdf_page) = pages.get(p_idx) {
                 let spans = extract_page_text(pdf_page, &interp_settings);
-                let _ = event_tx.send(WorkerEvent::PageTextReady {
-                    page: p_idx,
-                    spans,
-                });
+                let _ = event_tx.send(WorkerEvent::PageTextReady { page: p_idx, spans });
                 ctx.request_repaint();
             }
             if p_idx + 1 < pages.len() {
@@ -1461,7 +1450,12 @@ impl TextExtractor {
             line.sort_by(|a, b| a.rect_norm[0].total_cmp(&b.rect_norm[0]));
             let mut text = String::new();
             let mut char_rects: Vec<[f32; 4]> = Vec::new();
-            let mut line_rect = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+            let mut line_rect = [
+                f32::INFINITY,
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+                f32::NEG_INFINITY,
+            ];
 
             for g in line {
                 let gw = (g.rect_norm[2] - g.rect_norm[0]).max(0.002);
@@ -1470,10 +1464,7 @@ impl TextExtractor {
                     let gap = g.rect_norm[0] - prev_r[2];
                     // Insert a word space when horizontal gap exceeds ~28% of line height.
                     let space_thresh = (gh * 0.24).clamp(0.0025, 0.018);
-                    if gap > space_thresh
-                        && !text.ends_with(' ')
-                        && !g.text.starts_with(' ')
-                    {
+                    if gap > space_thresh && !text.ends_with(' ') && !g.text.starts_with(' ') {
                         text.push(' ');
                         char_rects.push([
                             prev_r[2],
@@ -1518,12 +1509,7 @@ impl<'a> Device<'a> for TextExtractor {
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
 
-    fn draw_glyph_run(
-        &mut self,
-        glyph_run: &GlyphRun<'_, 'a>,
-        props: DrawProps<'a>,
-        _: &DrawMode,
-    ) {
+    fn draw_glyph_run(&mut self, glyph_run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, _: &DrawMode) {
         for glyph in glyph_run.glyphs() {
             let text = if let Some(u) = glyph.as_unicode() {
                 match u {
@@ -1851,7 +1837,9 @@ mod tests {
             pdf.extend_from_slice(obj);
         }
         let xref_pos = pdf.len();
-        pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+        pdf.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes(),
+        );
         for off in offsets {
             pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
         }
@@ -1901,7 +1889,11 @@ mod tests {
         let page = &pdf.pages()[0];
         let spans = extract_page_text(page, &InterpreterSettings::default());
         assert!(!spans.is_empty(), "expected extracted spans");
-        let joined: String = spans.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
+        let joined: String = spans
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(
             joined.contains("Hello") && joined.contains("WhatZap Desktop"),
             "unexpected extracted text: {joined:?}"
@@ -1914,7 +1906,10 @@ mod tests {
         assert!(w > 0.05, "span width too small: {w}");
         assert!(h > 0.01, "span height too small: {h}");
         // Verify exact word match box is strictly narrower than the whole line.
-        let z_start = span.text.find("WhatZap Desktop").expect("WhatZap Desktop in span");
+        let z_start = span
+            .text
+            .find("WhatZap Desktop")
+            .expect("WhatZap Desktop in span");
         let z_end = z_start + "WhatZap Desktop".len() - 1;
         let word_rect = union_char_rects(&span.char_rects, z_start, z_end).unwrap();
         assert!(word_rect[2] - word_rect[0] < w);

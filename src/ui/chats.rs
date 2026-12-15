@@ -2002,12 +2002,7 @@ fn community_drilldown_list(app: &mut App, ui: &mut egui::Ui, parent_id: &str) {
                             theme::medium(12.5),
                             palette.accent,
                         );
-                        if join_clicked {
-                            app.actions.push(Action::JoinCommunitySubgroup {
-                                community: parent_id.to_owned(),
-                                subgroup: subgroup.id.clone(),
-                            });
-                        } else if response.clicked() {
+                        if join_clicked || response.clicked() {
                             app.actions.push(Action::JoinCommunitySubgroup {
                                 community: parent_id.to_owned(),
                                 subgroup: subgroup.id.clone(),
@@ -3982,8 +3977,8 @@ mod tests {
         assert!(egui::Popup::is_id_open(&ctx, popup));
         let menu = ctx.read_response(popup).expect("chat context menu").rect;
         // Click the label the reader sees, rather than guessing its row offset.
-        fn find_text<'a>(
-            shape: &'a egui::Shape,
+        fn find_text(
+            shape: &egui::Shape,
             label: &str,
             clip: Rect,
             menu: Rect,

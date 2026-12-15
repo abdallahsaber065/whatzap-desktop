@@ -622,8 +622,10 @@ impl Session {
             State::Paused => {
                 self.state = State::Playing;
                 self.clock.resume(now);
-                self.clock_ms
-                    .store(self.clock.position(now).as_millis() as u64, Ordering::Relaxed);
+                self.clock_ms.store(
+                    self.clock.position(now).as_millis() as u64,
+                    Ordering::Relaxed,
+                );
                 if let Some(sound) = &self.sound {
                     sound.sink.play();
                 }
@@ -724,7 +726,11 @@ impl Player {
     }
 
     pub fn effective_volume(&self) -> f32 {
-        if self.muted { 0.0 } else { self.volume.clamp(0.0, 1.0) }
+        if self.muted {
+            0.0
+        } else {
+            self.volume.clamp(0.0, 1.0)
+        }
     }
 
     pub fn volume(&self) -> f32 {
@@ -1797,8 +1803,7 @@ fn is_non_reference_avcc(bytes: &[u8]) -> bool {
     let mut i = 0;
     let mut saw_vcl = false;
     while i + 4 <= bytes.len() {
-        let len =
-            u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]) as usize;
+        let len = u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]) as usize;
         i += 4;
         if len == 0 || i + len > bytes.len() {
             return false;
@@ -1873,7 +1878,8 @@ impl Output<'_> {
         // at least ~4 fps even on very slow CPUs.
         if self.shown_any && self.last_sent.elapsed() < Duration::from_millis(250) {
             let now_ms = self.clock_ms.load(Ordering::Relaxed);
-            if now_ms != CLOCK_PAUSED && (at.as_millis() as u64).saturating_add(LATE_SKIP_MS) < now_ms
+            if now_ms != CLOCK_PAUSED
+                && (at.as_millis() as u64).saturating_add(LATE_SKIP_MS) < now_ms
             {
                 return true;
             }
@@ -2005,7 +2011,11 @@ fn convert(planes: &Planes<'_>, out: (usize, usize), turns: u8) -> ColorImage {
             let row = &mut pixels[oy * out_width..(oy + 1) * out_width];
             for ox in 0..out_width {
                 let c_idx = ox >> 1;
-                row[ox] = rgb(i32::from(luma[ox]), i32::from(u[c_idx]), i32::from(v[c_idx]));
+                row[ox] = rgb(
+                    i32::from(luma[ox]),
+                    i32::from(u[c_idx]),
+                    i32::from(v[c_idx]),
+                );
             }
         }
         return ColorImage::new(turned, pixels);

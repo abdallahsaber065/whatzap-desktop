@@ -66,7 +66,8 @@ fn content_key() -> Result<Zeroizing<[u8; 32]>> {
             }
             Err(keyring_core::Error::NoEntry) => create_key(&entry)?,
             Err(error) => {
-                return Err(keyring_error(error)).context("Unlock your OS keyring and restart WhatZap Desktop");
+                return Err(keyring_error(error))
+                    .context("Unlock your OS keyring and restart WhatZap Desktop");
             }
         };
         let _ = CACHED_KEY.set(*key);
@@ -125,13 +126,20 @@ pub fn decrypt_sensitive_text(encoded: &str) -> Result<String> {
         .map_err(|_| anyhow::anyhow!("Invalid content encryption key"))?;
     let aead = LessSafeKey::new(unbound);
     let plaintext = aead
-        .open_in_place(Nonce::assume_unique_for_key(nonce_bytes), Aad::empty(), ciphertext)
+        .open_in_place(
+            Nonce::assume_unique_for_key(nonce_bytes),
+            Aad::empty(),
+            ciphertext,
+        )
         .map_err(|_| anyhow::anyhow!("Could not decrypt sensitive content"))?;
     String::from_utf8(plaintext.to_vec()).context("Decrypted content is not valid UTF-8")
 }
 
 /// Retrieves (or creates on first use) a named 32-byte secret key from the OS keyring.
-fn named_keyring_secret(identity: &str, context_label: &'static str) -> Result<Zeroizing<[u8; 32]>> {
+fn named_keyring_secret(
+    identity: &str,
+    context_label: &'static str,
+) -> Result<Zeroizing<[u8; 32]>> {
     #[cfg(test)]
     {
         use std::collections::HashMap;
@@ -270,7 +278,8 @@ fn copy_archive_key_in(
             return Ok(());
         }
         Err(error) => {
-            return Err(keyring_error(error)).context("Unlock your OS keyring and restart WhatZap Desktop");
+            return Err(keyring_error(error))
+                .context("Unlock your OS keyring and restart WhatZap Desktop");
         }
     };
     let new_entry = store

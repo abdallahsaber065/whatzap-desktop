@@ -205,7 +205,10 @@ fn status_hero_card(
     let calls_24h = app.mcp.calls_last_24h();
 
     let (dot_color, status_text) = if locked_paused && config.enabled {
-        (palette.warning, gettext(locale, "Paused while locked").into_owned())
+        (
+            palette.warning,
+            gettext(locale, "Paused while locked").into_owned(),
+        )
     } else {
         match status {
             McpServerStatus::Listening { port } => (
@@ -245,7 +248,8 @@ fn status_hero_card(
                         dot_color.gamma_multiply(0.26),
                     );
                 }
-                ui.painter().circle_filled(dot_rect.center(), 4.2, dot_color);
+                ui.painter()
+                    .circle_filled(dot_rect.center(), 4.2, dot_color);
 
                 ui.vertical(|ui| {
                     theme::text(
@@ -302,7 +306,8 @@ fn status_hero_card(
                 );
                 if ep_btn.clicked() {
                     ui.ctx().copy_text(endpoint);
-                    app.mcp_ui.copied_feedback_until = Some(Instant::now() + Duration::from_secs(2));
+                    app.mcp_ui.copied_feedback_until =
+                        Some(Instant::now() + Duration::from_secs(2));
                 }
 
                 stat_chip(
@@ -425,7 +430,10 @@ fn show_server_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 );
                 theme::text(
                     ui,
-                    gettext(locale, "Blocks MCP calls and pauses webhook deliveries while locked"),
+                    gettext(
+                        locale,
+                        "Blocks MCP calls and pauses webhook deliveries while locked",
+                    ),
                     theme::regular(11.5),
                     palette.secondary,
                 );
@@ -451,7 +459,10 @@ fn show_server_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 );
                 theme::text(
                     ui,
-                    gettext(locale, "Automatically denies unconfirmed sends after countdown"),
+                    gettext(
+                        locale,
+                        "Automatically denies unconfirmed sends after countdown",
+                    ),
                     theme::regular(11.5),
                     palette.secondary,
                 );
@@ -493,7 +504,10 @@ fn show_server_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 );
                 theme::text(
                     ui,
-                    gettext(locale, "When off, previews are stored as [redacted] in mcp_audit.db"),
+                    gettext(
+                        locale,
+                        "When off, previews are stored as [redacted] in mcp_audit.db",
+                    ),
                     theme::regular(11.5),
                     palette.secondary,
                 );
@@ -843,8 +857,12 @@ fn show_server_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
         ui.add_space(8.0);
         let endpoint = config.endpoint_url();
         let snippet = match app.mcp_ui.snippet_mode {
-            McpSnippetMode::Http => McpManager::http_client_snippet(&endpoint, "<YOUR_AGENT_API_KEY>"),
-            McpSnippetMode::Stdio => McpManager::stdio_client_snippet(&endpoint, "<YOUR_AGENT_API_KEY>"),
+            McpSnippetMode::Http => {
+                McpManager::http_client_snippet(&endpoint, "<YOUR_AGENT_API_KEY>")
+            }
+            McpSnippetMode::Stdio => {
+                McpManager::stdio_client_snippet(&endpoint, "<YOUR_AGENT_API_KEY>")
+            }
         };
         Frame::new()
             .fill(palette.panel)
@@ -879,7 +897,10 @@ fn show_server_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
             }
             theme::text(
                 ui,
-                gettext(locale, "Create an agent in Agents & Keys to obtain your bearer key."),
+                gettext(
+                    locale,
+                    "Create an agent in Agents & Keys to obtain your bearer key.",
+                ),
                 theme::regular(11.5),
                 palette.dim,
             );
@@ -976,27 +997,26 @@ fn show_agents_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                                 palette.accent,
                             );
                         }
-                        let (wp_bg, wp_fg, wp_text) = if !agent.allow_write
-                            || agent.write_policy == WritePolicy::DenyAll
-                        {
-                            (
-                                palette.panel,
-                                palette.secondary,
-                                gettext(locale, "Write: Off").into_owned(),
-                            )
-                        } else if agent.write_policy == WritePolicy::AllowAlways {
-                            (
-                                palette.warning.gamma_multiply(0.20),
-                                palette.warning,
-                                gettext(locale, "Write: Always allow").into_owned(),
-                            )
-                        } else {
-                            (
-                                palette.accent.gamma_multiply(0.16),
-                                palette.accent,
-                                gettext(locale, "Write: Ask popup").into_owned(),
-                            )
-                        };
+                        let (wp_bg, wp_fg, wp_text) =
+                            if !agent.allow_write || agent.write_policy == WritePolicy::DenyAll {
+                                (
+                                    palette.panel,
+                                    palette.secondary,
+                                    gettext(locale, "Write: Off").into_owned(),
+                                )
+                            } else if agent.write_policy == WritePolicy::AllowAlways {
+                                (
+                                    palette.warning.gamma_multiply(0.20),
+                                    palette.warning,
+                                    gettext(locale, "Write: Always allow").into_owned(),
+                                )
+                            } else {
+                                (
+                                    palette.accent.gamma_multiply(0.16),
+                                    palette.accent,
+                                    gettext(locale, "Write: Ask popup").into_owned(),
+                                )
+                            };
                         pill_badge(ui, &wp_text, wp_bg, wp_fg);
 
                         if agent.chat_scope == ChatScopeMode::AllowlistOnly {
@@ -1051,7 +1071,8 @@ fn show_agents_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     )
                     .clicked()
                     {
-                        app.actions.push(Action::McpRotateAgentKey(agent.id.clone()));
+                        app.actions
+                            .push(Action::McpRotateAgentKey(agent.id.clone()));
                     }
                     if theme::icon_button(
                         ui,
@@ -1090,7 +1111,11 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
             if seg_pill_btn(
                 ui,
                 gettext(locale, "Global (All Agents & Webhooks)").as_ref(),
-                if is_global { palette.accent } else { palette.panel },
+                if is_global {
+                    palette.accent
+                } else {
+                    palette.panel
+                },
                 if is_global {
                     palette.on_accent
                 } else {
@@ -1108,7 +1133,11 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 if seg_pill_btn(
                     ui,
                     &agent.name,
-                    if selected { palette.accent } else { palette.panel },
+                    if selected {
+                        palette.accent
+                    } else {
+                        palette.panel
+                    },
                     if selected {
                         palette.on_accent
                     } else {
@@ -1149,7 +1178,11 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     } else {
                         palette.panel
                     },
-                    if active { palette.accent } else { palette.secondary },
+                    if active {
+                        palette.accent
+                    } else {
+                        palette.secondary
+                    },
                     palette.surface_hover,
                     active,
                 )
@@ -1179,7 +1212,11 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     } else {
                         palette.panel
                     },
-                    if active { palette.accent } else { palette.secondary },
+                    if active {
+                        palette.accent
+                    } else {
+                        palette.secondary
+                    },
                     palette.surface_hover,
                     active,
                 )
@@ -1331,7 +1368,11 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     paint_monogram_circle(
                         ui,
                         &row.name,
-                        if is_group { palette.accent } else { palette.secondary },
+                        if is_group {
+                            palette.accent
+                        } else {
+                            palette.secondary
+                        },
                         28.0,
                     );
                     ui.vertical(|ui| {
@@ -1345,7 +1386,12 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                                     palette.accent,
                                 );
                             } else if is_group {
-                                pill_badge(ui, &gettext(locale, "Group"), palette.panel, palette.dim);
+                                pill_badge(
+                                    ui,
+                                    &gettext(locale, "Group"),
+                                    palette.panel,
+                                    palette.dim,
+                                );
                             }
                         });
                         if let Some(agent) = scope_agent
@@ -1498,12 +1544,7 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     paint_monogram_circle(ui, &row.name, palette.accent, 28.0);
                     ui.horizontal(|ui| {
                         theme::text(ui, &row.name, theme::medium(13.5), palette.text);
-                        pill_badge(
-                            ui,
-                            &gettext(locale, "Channel"),
-                            palette.panel,
-                            palette.dim,
-                        );
+                        pill_badge(ui, &gettext(locale, "Channel"), palette.panel, palette.dim);
                     });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1881,7 +1922,11 @@ fn show_audit_log_tab(app: &mut App, ui: &mut egui::Ui, _config: &McpConfig) {
                 if seg_pill_btn(
                     ui,
                     gettext(locale, label).as_ref(),
-                    if active { palette.accent } else { palette.panel },
+                    if active {
+                        palette.accent
+                    } else {
+                        palette.panel
+                    },
                     if active {
                         palette.on_accent
                     } else {
@@ -1913,7 +1958,11 @@ fn show_audit_log_tab(app: &mut App, ui: &mut egui::Ui, _config: &McpConfig) {
                     } else {
                         palette.panel
                     },
-                    if active { palette.accent } else { palette.secondary },
+                    if active {
+                        palette.accent
+                    } else {
+                        palette.secondary
+                    },
                     palette.surface_hover,
                     active,
                 )
@@ -2032,7 +2081,12 @@ fn show_audit_log_tab(app: &mut App, ui: &mut egui::Ui, _config: &McpConfig) {
                 theme::text(ui, &row.actor_name, theme::semibold(13.0), palette.text);
                 theme::text(ui, &row.action, theme::medium(12.5), palette.accent);
                 if let Some(ref title) = row.chat_title {
-                    theme::text(ui, format!("· {title}"), theme::regular(12.0), palette.secondary);
+                    theme::text(
+                        ui,
+                        format!("· {title}"),
+                        theme::regular(12.0),
+                        palette.secondary,
+                    );
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2089,7 +2143,12 @@ pub fn draw_agent_dialog(app: &mut App, ui: &mut egui::Ui) {
     );
     ui.add_space(10.0);
 
-    theme::text(ui, gettext(locale, "Agent name"), theme::medium(12.5), palette.secondary);
+    theme::text(
+        ui,
+        gettext(locale, "Agent name"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
     let name_hint = theme::hint_text(
         ui,
         "e.g. Claude Desktop, Cursor, Local Assistant",
@@ -2104,7 +2163,12 @@ pub fn draw_agent_dialog(app: &mut App, ui: &mut egui::Ui) {
 
     if app.accounts.len() > 1 {
         ui.add_space(10.0);
-        theme::text(ui, gettext(locale, "Bound WhatsApp account"), theme::medium(12.5), palette.secondary);
+        theme::text(
+            ui,
+            gettext(locale, "Bound WhatsApp account"),
+            theme::medium(12.5),
+            palette.secondary,
+        );
         ui.horizontal_wrapped(|ui| {
             for acct in &app.accounts {
                 let label = acct
@@ -2116,8 +2180,16 @@ pub fn draw_agent_dialog(app: &mut App, ui: &mut egui::Ui) {
                 if seg_pill_btn(
                     ui,
                     label,
-                    if active { palette.accent } else { palette.panel },
-                    if active { palette.on_accent } else { palette.secondary },
+                    if active {
+                        palette.accent
+                    } else {
+                        palette.panel
+                    },
+                    if active {
+                        palette.on_accent
+                    } else {
+                        palette.secondary
+                    },
                     palette.surface_hover,
                     active,
                 )
@@ -2130,7 +2202,12 @@ pub fn draw_agent_dialog(app: &mut App, ui: &mut egui::Ui) {
     }
 
     ui.add_space(10.0);
-    theme::text(ui, gettext(locale, "Capabilities"), theme::medium(12.5), palette.secondary);
+    theme::text(
+        ui,
+        gettext(locale, "Capabilities"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
     ui.checkbox(
         &mut app.mcp_ui.agent_draft.allow_read,
         gettext(locale, "Read chats, messages, contacts & search").as_ref(),
@@ -2162,8 +2239,16 @@ pub fn draw_agent_dialog(app: &mut App, ui: &mut egui::Ui) {
                 if seg_pill_btn(
                     ui,
                     crate::i18n::localized(locale, policy.label()).as_ref(),
-                    if active { palette.accent } else { palette.panel },
-                    if active { palette.on_accent } else { palette.secondary },
+                    if active {
+                        palette.accent
+                    } else {
+                        palette.panel
+                    },
+                    if active {
+                        palette.on_accent
+                    } else {
+                        palette.secondary
+                    },
                     palette.surface_hover,
                     active,
                 )
@@ -2176,15 +2261,31 @@ pub fn draw_agent_dialog(app: &mut App, ui: &mut egui::Ui) {
     }
 
     ui.add_space(8.0);
-    theme::text(ui, gettext(locale, "Chat scope"), theme::medium(12.5), palette.secondary);
+    theme::text(
+        ui,
+        gettext(locale, "Chat scope"),
+        theme::medium(12.5),
+        palette.secondary,
+    );
     ui.horizontal_wrapped(|ui| {
-        for scope in [ChatScopeMode::AllExceptBlocked, ChatScopeMode::AllowlistOnly] {
+        for scope in [
+            ChatScopeMode::AllExceptBlocked,
+            ChatScopeMode::AllowlistOnly,
+        ] {
             let active = app.mcp_ui.agent_draft.chat_scope == scope;
             if seg_pill_btn(
                 ui,
                 crate::i18n::localized(locale, scope.label()).as_ref(),
-                if active { palette.accent } else { palette.panel },
-                if active { palette.on_accent } else { palette.secondary },
+                if active {
+                    palette.accent
+                } else {
+                    palette.panel
+                },
+                if active {
+                    palette.on_accent
+                } else {
+                    palette.secondary
+                },
                 palette.surface_hover,
                 active,
             )

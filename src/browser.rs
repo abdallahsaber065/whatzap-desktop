@@ -441,7 +441,11 @@ impl reqwest::dns::Resolve for BrowserDnsResolver {
                 .to_socket_addrs()
                 .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send + Sync>)?
                 .collect();
-            if addrs.is_empty() || addrs.iter().any(|addr| crate::safety::is_local_ip(addr.ip())) {
+            if addrs.is_empty()
+                || addrs
+                    .iter()
+                    .any(|addr| crate::safety::is_local_ip(addr.ip()))
+            {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::PermissionDenied,
                     "Blocked connection to local or private network address.",

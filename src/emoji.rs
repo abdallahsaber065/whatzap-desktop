@@ -1114,7 +1114,8 @@ impl egui::Plugin for StyleEmojiPlugin {
             self.seen.clear();
         }
         let mut lookup = |cluster: &str| {
-            texture(ctx, cluster).map(|ready| ready.map(|handle| (handle.id(), handle.resolution_vec2())))
+            texture(ctx, cluster)
+                .map(|ready| ready.map(|handle| (handle.id(), handle.resolution_vec2())))
         };
         self.colour(&mut output.shapes, &mut lookup);
         let after_version = cache.lock().version;

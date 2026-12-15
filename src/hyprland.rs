@@ -187,15 +187,11 @@ mod tests {
             None
         );
         assert_eq!(
-            popout_window_address(
-                "openwindow>>0xZZZ,2,org.zapfast.App,Call — WhatZap Desktop"
-            ),
+            popout_window_address("openwindow>>0xZZZ,2,org.zapfast.App,Call — WhatZap Desktop"),
             None
         );
         assert_eq!(
-            popout_window_address(
-                "activewindow>>0x123,2,org.zapfast.App,Call — WhatZap Desktop"
-            ),
+            popout_window_address("activewindow>>0x123,2,org.zapfast.App,Call — WhatZap Desktop"),
             None
         );
     }

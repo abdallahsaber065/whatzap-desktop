@@ -227,13 +227,9 @@ fn apply_strokes(picture: &mut image::RgbaImage, strokes: &[PictureStroke]) {
 
         let mut paint_segment = |a: [f32; 2], b: [f32; 2]| {
             let min_x = (a[0].min(b[0]) - outer).floor().max(0.0) as u32;
-            let max_x = (a[0].max(b[0]) + outer)
-                .ceil()
-                .min((w - 1) as f32) as u32;
+            let max_x = (a[0].max(b[0]) + outer).ceil().min((w - 1) as f32) as u32;
             let min_y = (a[1].min(b[1]) - outer).floor().max(0.0) as u32;
-            let max_y = (a[1].max(b[1]) + outer)
-                .ceil()
-                .min((h - 1) as f32) as u32;
+            let max_y = (a[1].max(b[1]) + outer).ceil().min((h - 1) as f32) as u32;
             for py in min_y..=max_y {
                 let fy = py as f32 + 0.5;
                 for px in min_x..=max_x {
@@ -516,29 +512,13 @@ mod tests {
         assert_eq!(read(&written).dimensions(), (200, 120));
         // The same crop of the same picture lands on the same name, so a
         // second look at it writes nothing new.
-        let again = write(
-            &PictureSource::File(source),
-            800,
-            600,
-            crop,
-            0,
-            &[],
-            &dir,
-        )
-        .expect("writes it again");
+        let again = write(&PictureSource::File(source), 800, 600, crop, 0, &[], &dir)
+            .expect("writes it again");
         assert_eq!(again, written);
         // A pasted picture goes the same way, from the pixels it was given.
         let pasted = std::sync::Arc::new([0u8, 0, 255, 255].repeat(800 * 600));
-        let pasted = write(
-            &PictureSource::Pasted(pasted),
-            800,
-            600,
-            crop,
-            0,
-            &[],
-            &dir,
-        )
-        .expect("writes the pasted crop");
+        let pasted = write(&PictureSource::Pasted(pasted), 800, 600, crop, 0, &[], &dir)
+            .expect("writes the pasted crop");
         assert_eq!(read(&pasted).dimensions(), (200, 120));
     }
 
@@ -597,7 +577,10 @@ mod tests {
 
         // Painted region turns red.
         let painted = out.get_pixel(34, 24).0;
-        assert!(painted[0] > 220 && painted[1] < 90 && painted[2] < 90, "painted={painted:?}");
+        assert!(
+            painted[0] > 220 && painted[1] < 90 && painted[2] < 90,
+            "painted={painted:?}"
+        );
 
         // Blurred region blends black (0) & white (255) stripes into mid-grey.
         let blurred_px = out.get_pixel(96, 96).0;

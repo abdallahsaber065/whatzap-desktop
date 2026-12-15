@@ -703,7 +703,7 @@ pub(super) fn write_encrypted_bytes_to_zip<W: Write + io::Seek>(
     key: &[u8; 32],
     method: zip::CompressionMethod,
 ) -> Result<(), String> {
-    use ring::aead::{Aad, AES_256_GCM, LessSafeKey, Nonce, UnboundKey};
+    use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
     zip.start_file(
         entry_name,
         SimpleFileOptions::default()
@@ -757,7 +757,7 @@ pub(super) fn write_encrypted_file_to_zip<W: Write + io::Seek>(
     key: &[u8; 32],
     method: zip::CompressionMethod,
 ) -> Result<(), String> {
-    use ring::aead::{Aad, AES_256_GCM, LessSafeKey, Nonce, UnboundKey};
+    use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
     let mut file = fs::File::open(source)
         .map_err(|e| format!("Could not open {} for packing: {e}", source.display()))?;
     zip.start_file(
@@ -832,7 +832,7 @@ pub(super) fn decrypt_zip_entry_to_file(
     key: &[u8; 32],
     entry_name: &str,
 ) -> Result<(), String> {
-    use ring::aead::{Aad, AES_256_GCM, LessSafeKey, Nonce, UnboundKey};
+    use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
     if let Some(parent) = dest.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -878,9 +878,7 @@ pub(super) fn decrypt_zip_entry_to_file(
                 &mut ciphertext,
             )
             .map_err(|_| {
-                format!(
-                    "Could not decrypt {entry_name} (wrong passphrase or corrupted bundle)"
-                )
+                format!("Could not decrypt {entry_name} (wrong passphrase or corrupted bundle)")
             })?;
         if len == 0 {
             break;

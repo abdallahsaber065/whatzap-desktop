@@ -2801,7 +2801,10 @@ impl App {
                 TRAY_SHOW,
                 crate::i18n::gettext(locale, "Show or hide WhatZap Desktop"),
             );
-            tray.set_label(TRAY_LOCK, crate::i18n::gettext(locale, "Lock WhatZap Desktop"));
+            tray.set_label(
+                TRAY_LOCK,
+                crate::i18n::gettext(locale, "Lock WhatZap Desktop"),
+            );
             tray.set_label(TRAY_QUIT, crate::i18n::gettext(locale, "Quit"));
         }
         self.tray_locale = locale;
@@ -3965,7 +3968,8 @@ impl App {
         entries
             .into_iter()
             .map(|(_, _, _, _, id, name)| (id, name))
-            .collect()    }
+            .collect()
+    }
 
     /// Group members matching the active composer mention query.
     ///
@@ -9124,7 +9128,8 @@ impl App {
                 paths.len() as u32,
             )
             .replace("{}", &paths.len().to_string()),
-        );        self.backend.send(Command::SendFiles {
+        );
+        self.backend.send(Command::SendFiles {
             chat,
             paths,
             documents: false,
@@ -10141,7 +10146,8 @@ impl App {
                                 .insert(message.clone(), MediaState::Downloading);
                             return;
                         }
-                        media.state = MediaState::Downloading;                    }
+                        media.state = MediaState::Downloading;
+                    }
                 }
                 if let Some(listing) = self
                     .info_media
@@ -10543,11 +10549,8 @@ impl App {
                 if path.is_dir() {
                     if let Err(error) = open::that_detached(&path) {
                         self.toast_error(
-                            crate::i18n::gettext(
-                                self.locale,
-                                "Could not open the folder: {error}",
-                            )
-                            .replace("{error}", &error.to_string()),
+                            crate::i18n::gettext(self.locale, "Could not open the folder: {error}")
+                                .replace("{error}", &error.to_string()),
                         );
                     }
                 } else {
@@ -12345,8 +12348,11 @@ impl App {
                         {
                             let event = match std::fs::write(&path, csv.as_bytes()) {
                                 Ok(()) => crate::gb::GbBgEvent::ToastOk(
-                                    crate::i18n::gettext(locale, "Group members exported to {path}")
-                                        .replace("{path}", &path.display().to_string()),
+                                    crate::i18n::gettext(
+                                        locale,
+                                        "Group members exported to {path}",
+                                    )
+                                    .replace("{path}", &path.display().to_string()),
                                 ),
                                 Err(err) => crate::gb::GbBgEvent::ToastErr(
                                     crate::i18n::gettext(locale, "Could not export CSV: {error}")
@@ -13116,7 +13122,8 @@ impl App {
             Action::SendGif(gif) => {
                 if let Some(chat) = self.open_chat.clone() {
                     self.flush_deferred_receipts(&chat);
-                    self.toast(crate::i18n::gettext(self.locale, "Sending GIF…"));                    let quoting = self.reply_to.take();
+                    self.toast(crate::i18n::gettext(self.locale, "Sending GIF…"));
+                    let quoting = self.reply_to.take();
                     self.backend.send(Command::SendGif { chat, gif, quoting });
                     self.picker = None;
                     self.follow_outgoing();
@@ -13951,12 +13958,13 @@ impl App {
                     account.backend.send(Command::SetLocale(self.locale));
                 }
                 // So do the names a group's member list was built with.
-                self.info_members = None;                // The worker's own words follow the interface's language.
+                self.info_members = None; // The worker's own words follow the interface's language.
                 for account in &self.accounts {
                     account.backend.send(Command::SetLocale(self.locale));
                 }
                 // So do the names a group's member list was built with.
-                self.info_members = None;                self.mark_settings_dirty();
+                self.info_members = None;
+                self.mark_settings_dirty();
             }
             Action::SetCustomTheme(filename) => {
                 if let Some(theme) = self.custom_themes.find(&filename) {
@@ -17368,9 +17376,9 @@ impl App {
                             Some(self.dirs.cache.clone()),
                         );
                         self.toast(
-                    crate::i18n::gettext(self.locale, "Custom emoji folder set: {path}")
-                        .replace("{path}", &path.display().to_string()),
-                );
+                            crate::i18n::gettext(self.locale, "Custom emoji folder set: {path}")
+                                .replace("{path}", &path.display().to_string()),
+                        );
                     }
                     crate::gb::GbBgEvent::StatusMediaPicked {
                         path,
@@ -25041,7 +25049,10 @@ mod tests {
             assert_eq!(
                 super::tray_config(lockable, crate::i18n::Locale::default()).menu,
                 [
-                    fastframe_tray::MenuItem::action(super::TRAY_SHOW, "Show or hide WhatZap Desktop"),
+                    fastframe_tray::MenuItem::action(
+                        super::TRAY_SHOW,
+                        "Show or hide WhatZap Desktop"
+                    ),
                     fastframe_tray::MenuItem::action(super::TRAY_LOCK, "Lock WhatZap Desktop")
                         .visible(lockable),
                     fastframe_tray::MenuItem::Separator,
@@ -34223,7 +34234,10 @@ mod app_lock_tests {
         app.recording = Some(Recorder::rehearsal());
         advance(&now, Duration::from_secs(61));
         app.background_frame(&ctx);
-        assert!(!app.app_lock.is_locked(), "recording is using WhatZap Desktop");
+        assert!(
+            !app.app_lock.is_locked(),
+            "recording is using WhatZap Desktop"
+        );
         app.recording = Some(Recorder::paused_rehearsal());
         advance(&now, Duration::from_secs(61));
         app.background_frame(&ctx);

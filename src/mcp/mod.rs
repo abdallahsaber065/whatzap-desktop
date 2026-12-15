@@ -25,9 +25,7 @@ use crate::backend::{Command, Waker};
 use crate::model::{AccountId, ChatId};
 use crate::paths::AppDirs;
 
-use self::approval::{
-    PendingWriteApproval, QueuedWriteItem, load_review_queue, save_review_queue,
-};
+use self::approval::{PendingWriteApproval, QueuedWriteItem, load_review_queue, save_review_queue};
 use self::audit::{AuditEntry, AuditFilter, AuditLog};
 use self::auth::RateLimiter;
 use self::config::McpConfig;
@@ -59,7 +57,12 @@ pub enum McpReadRequest {
     },
     /// Resolves `(chat_id?, query?)` items for `request_chat_access` while strictly omitting locked chats.
     ResolveAccessCandidates {
-        items: Vec<(Option<ChatId>, Option<String>, config::ChatAccessLevel, String)>,
+        items: Vec<(
+            Option<ChatId>,
+            Option<String>,
+            config::ChatAccessLevel,
+            String,
+        )>,
         global_rules: std::collections::BTreeMap<ChatId, config::ChatAccessLevel>,
         blocked_chats: HashSet<ChatId>,
         allowed_only: Option<HashSet<ChatId>>,
@@ -193,7 +196,10 @@ pub enum McpServerStatus {
 }
 
 enum RuntimeControl {
-    SyncServer { enabled: bool, port: u16 },
+    SyncServer {
+        enabled: bool,
+        port: u16,
+    },
     TestWebhook(Box<config::WebhookConfig>),
     SendRelayConfirmation {
         account_id: AccountId,
@@ -258,7 +264,9 @@ impl McpManager {
                 Arc::new(db)
             }
             Err(err) => {
-                log::warn!("mcp: failed to open encrypted audit db, falling back to memory: {err:#}");
+                log::warn!(
+                    "mcp: failed to open encrypted audit db, falling back to memory: {err:#}"
+                );
                 Arc::new(AuditLog::in_memory().expect("in-memory sqlite"))
             }
         };
@@ -275,7 +283,14 @@ impl McpManager {
     /// Creates an in-memory manager for tests and `--demo` mode (never touches
     /// the OS keyring or real user files).
     pub fn in_memory(initial_config: McpConfig, audit: AuditLog, waker: Waker) -> Self {
-        Self::spawn_with(None, None, initial_config, Vec::new(), Arc::new(audit), waker)
+        Self::spawn_with(
+            None,
+            None,
+            initial_config,
+            Vec::new(),
+            Arc::new(audit),
+            waker,
+        )
     }
 
     fn spawn_with(
@@ -478,9 +493,8 @@ impl McpManager {
                                             reply: reply_tx,
                                         });
                                         if let Ok(Ok((_, msg_id))) = reply_rx.await {
-                                            let mut guard = sent_ids
-                                                .write()
-                                                .unwrap_or_else(|p| p.into_inner());
+                                            let mut guard =
+                                                sent_ids.write().unwrap_or_else(|p| p.into_inner());
                                             guard.insert(msg_id);
                                         }
                                     });

@@ -77,22 +77,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 &mut actions,
             );
 
-            let body_rect = Rect::from_min_max(
-                pos2(window.left(), header_rect.bottom()),
-                window.max,
-            );
+            let body_rect =
+                Rect::from_min_max(pos2(window.left(), header_rect.bottom()), window.max);
             let mut body_ui = ui.new_child(UiBuilder::new().max_rect(body_rect));
             body_ui.set_clip_rect(body_rect);
 
             match &mut viewer.content {
                 ViewerContent::Pdf(pdf) => {
-                    draw_pdf_body(
-                        &mut body_ui,
-                        pdf,
-                        &viewer.path,
-                        &palette,
-                        &mut actions,
-                    );
+                    draw_pdf_body(&mut body_ui, pdf, &viewer.path, &palette, &mut actions);
                 }
                 ViewerContent::Text {
                     text,
@@ -285,7 +277,12 @@ fn draw_header(
                 ));
             }
             if !meta_parts.is_empty() {
-                theme::text(ui, meta_parts.join(" · "), theme::regular(11.5), palette.secondary);
+                theme::text(
+                    ui,
+                    meta_parts.join(" · "),
+                    theme::regular(11.5),
+                    palette.secondary,
+                );
             }
         });
 
@@ -380,9 +377,7 @@ fn draw_header(
                     .show_ui(ui, |ui| {
                         for doc in &viewer.chat_docs {
                             let is_current = doc.message == viewer.message;
-                            if ui
-                                .selectable_label(is_current, &doc.file_name)
-                                .clicked()
+                            if ui.selectable_label(is_current, &doc.file_name).clicked()
                                 && !is_current
                                 && let Some(path) = &doc.path
                             {
@@ -448,14 +443,16 @@ fn draw_pdf_body(
 
     // Optional Find-in-PDF bar (Ctrl+F).
     if pdf.search_open {
-        let find_rect = Rect::from_min_size(pos2(full.left(), content_top), vec2(full.width(), 42.0));
+        let find_rect =
+            Rect::from_min_size(pos2(full.left(), content_top), vec2(full.width(), 42.0));
         ui.painter().rect_filled(find_rect, 0.0, palette.panel);
         ui.painter().hline(
             find_rect.x_range(),
             find_rect.bottom() - 0.5,
             Stroke::new(1.0, palette.outline),
         );
-        let mut find_ui = ui.new_child(UiBuilder::new().max_rect(find_rect.shrink2(vec2(14.0, 0.0))));
+        let mut find_ui =
+            ui.new_child(UiBuilder::new().max_rect(find_rect.shrink2(vec2(14.0, 0.0))));
         find_ui.set_clip_rect(find_rect);
         draw_pdf_search_bar(&mut find_ui, pdf, palette);
         content_top = find_rect.bottom();
@@ -652,13 +649,23 @@ fn draw_pdf_toolbar(ui: &mut egui::Ui, pdf: &mut PdfDocState, palette: &Palette)
         {
             pdf.zoom_in();
         }
-        if widgets::chip_button(ui, palette, "Fit width", matches!(pdf.fit_mode, FitMode::FitWidth))
-            .clicked()
+        if widgets::chip_button(
+            ui,
+            palette,
+            "Fit width",
+            matches!(pdf.fit_mode, FitMode::FitWidth),
+        )
+        .clicked()
         {
             pdf.fit_mode = FitMode::FitWidth;
         }
-        if widgets::chip_button(ui, palette, "Fit page", matches!(pdf.fit_mode, FitMode::FitPage))
-            .clicked()
+        if widgets::chip_button(
+            ui,
+            palette,
+            "Fit page",
+            matches!(pdf.fit_mode, FitMode::FitPage),
+        )
+        .clicked()
         {
             pdf.fit_mode = FitMode::FitPage;
         }
@@ -710,7 +717,11 @@ fn draw_pdf_toolbar(ui: &mut egui::Ui, pdf: &mut PdfDocState, palette: &Palette)
 
         if theme::icon_button(
             ui,
-            if pdf.dark_paper { Icon::Sun } else { Icon::Moon },
+            if pdf.dark_paper {
+                Icon::Sun
+            } else {
+                Icon::Moon
+            },
             16.0,
             if pdf.dark_paper {
                 palette.accent
@@ -798,19 +809,40 @@ fn draw_pdf_search_bar(ui: &mut egui::Ui, pdf: &mut PdfDocState, palette: &Palet
         if !status.is_empty() {
             theme::text(ui, status, theme::regular(12.0), palette.secondary);
         }
-        if theme::icon_button(ui, Icon::ChevronUp, 15.0, palette.secondary, palette.text, "Previous match")
-            .clicked()
+        if theme::icon_button(
+            ui,
+            Icon::ChevronUp,
+            15.0,
+            palette.secondary,
+            palette.text,
+            "Previous match",
+        )
+        .clicked()
         {
             pdf.prev_search_hit();
         }
-        if theme::icon_button(ui, Icon::ChevronDown, 15.0, palette.secondary, palette.text, "Next match")
-            .clicked()
+        if theme::icon_button(
+            ui,
+            Icon::ChevronDown,
+            15.0,
+            palette.secondary,
+            palette.text,
+            "Next match",
+        )
+        .clicked()
         {
             pdf.next_search_hit();
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if theme::icon_button(ui, Icon::X, 15.0, palette.secondary, palette.text, "Close search")
-                .clicked()
+            if theme::icon_button(
+                ui,
+                Icon::X,
+                15.0,
+                palette.secondary,
+                palette.text,
+                "Close search",
+            )
+            .clicked()
             {
                 pdf.search_open = false;
                 pdf.search_query.clear();
@@ -919,7 +951,11 @@ fn draw_pdf_sidebar(ui: &mut egui::Ui, pdf: &mut PdfDocState, palette: &Palette)
                                 } else {
                                     theme::regular(12.0)
                                 },
-                                if selected { palette.accent } else { palette.secondary },
+                                if selected {
+                                    palette.accent
+                                } else {
+                                    palette.secondary
+                                },
                             );
                             if resp
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1061,11 +1097,8 @@ fn draw_pdf_stage(
                         } else {
                             Color32::WHITE
                         };
-                        ui.painter().rect_filled(
-                            page_rect,
-                            CornerRadius::same(3),
-                            paper_tint,
-                        );
+                        ui.painter()
+                            .rect_filled(page_rect, CornerRadius::same(3), paper_tint);
                         if let Some(cached) = pdf.page_textures.get(&page) {
                             ui.painter().image(
                                 cached.texture.id(),
@@ -1240,7 +1273,11 @@ fn draw_text_body(
     let full = ui.max_rect();
     let bar = Rect::from_min_size(full.min, vec2(full.width(), 40.0));
     ui.painter().rect_filled(bar, 0.0, palette.surface);
-    ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, palette.outline));
+    ui.painter().hline(
+        bar.x_range(),
+        bar.bottom() - 0.5,
+        Stroke::new(1.0, palette.outline),
+    );
 
     let mut bar_ui = ui.new_child(UiBuilder::new().max_rect(bar.shrink2(vec2(14.0, 0.0))));
     bar_ui.horizontal_centered(|ui| {
@@ -1265,8 +1302,15 @@ fn draw_text_body(
                         .desired_width(220.0),
                 );
             }
-            if theme::icon_button(ui, Icon::Search, 15.0, palette.secondary, palette.text, "Search")
-                .clicked()
+            if theme::icon_button(
+                ui,
+                Icon::Search,
+                15.0,
+                palette.secondary,
+                palette.text,
+                "Search",
+            )
+            .clicked()
             {
                 *search_open = !*search_open;
             }
@@ -1275,31 +1319,33 @@ fn draw_text_body(
 
     let body = Rect::from_min_max(pos2(full.left(), bar.bottom()), full.max);
     let mut body_ui = ui.new_child(UiBuilder::new().max_rect(body));
-    Frame::new().inner_margin(Margin::same(18)).show(&mut body_ui, |ui| {
-        egui::ScrollArea::both()
-            .id_salt("text-preview-scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let needle = search_query.trim().to_lowercase();
-                let shown: String = if needle.is_empty() {
-                    text.to_owned()
-                } else {
-                    text.lines()
-                        .enumerate()
-                        .filter(|(_, line)| line.to_lowercase().contains(&needle))
-                        .map(|(i, line)| format!("{:>5} | {line}", i + 1))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                };
-                let mut ro = shown;
-                ui.add(
-                    egui::TextEdit::multiline(&mut ro)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(f32::INFINITY)
-                        .interactive(true),
-                );
-            });
-    });
+    Frame::new()
+        .inner_margin(Margin::same(18))
+        .show(&mut body_ui, |ui| {
+            egui::ScrollArea::both()
+                .id_salt("text-preview-scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let needle = search_query.trim().to_lowercase();
+                    let shown: String = if needle.is_empty() {
+                        text.to_owned()
+                    } else {
+                        text.lines()
+                            .enumerate()
+                            .filter(|(_, line)| line.to_lowercase().contains(&needle))
+                            .map(|(i, line)| format!("{:>5} | {line}", i + 1))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    };
+                    let mut ro = shown;
+                    ui.add(
+                        egui::TextEdit::multiline(&mut ro)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(f32::INFINITY)
+                            .interactive(true),
+                    );
+                });
+        });
 }
 
 fn draw_zip_body(
@@ -1313,7 +1359,11 @@ fn draw_zip_body(
     let full = ui.max_rect();
     let bar = Rect::from_min_size(full.min, vec2(full.width(), 44.0));
     ui.painter().rect_filled(bar, 0.0, palette.surface);
-    ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, palette.outline));
+    ui.painter().hline(
+        bar.x_range(),
+        bar.bottom() - 0.5,
+        Stroke::new(1.0, palette.outline),
+    );
 
     let mut bar_ui = ui.new_child(UiBuilder::new().max_rect(bar.shrink2(vec2(14.0, 0.0))));
     bar_ui.horizontal_centered(|ui| {
@@ -1345,45 +1395,47 @@ fn draw_zip_body(
         .filter(|e| needle.is_empty() || e.name.to_lowercase().contains(&needle))
         .collect();
 
-    Frame::new().inner_margin(Margin::same(16)).show(&mut body_ui, |ui| {
-        egui::ScrollArea::vertical()
-            .id_salt("zip-preview-scroll")
-            .auto_shrink([false, false])
-            .show_rows(ui, 30.0, filtered.len(), |ui, range| {
-                for entry in &filtered[range] {
-                    ui.horizontal(|ui| {
-                        theme::icon(
-                            ui,
-                            if entry.is_dir {
-                                Icon::Archive
-                            } else {
-                                Icon::FileText
-                            },
-                            15.0,
-                            palette.secondary,
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(&entry.name)
-                                    .font(theme::regular(13.0))
-                                    .color(palette.text),
-                            )
-                            .truncate(),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if !entry.is_dir {
-                                theme::text(
-                                    ui,
-                                    crate::util::bytes(entry.size),
-                                    theme::regular(12.0),
-                                    palette.dim,
-                                );
-                            }
+    Frame::new()
+        .inner_margin(Margin::same(16))
+        .show(&mut body_ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("zip-preview-scroll")
+                .auto_shrink([false, false])
+                .show_rows(ui, 30.0, filtered.len(), |ui, range| {
+                    for entry in &filtered[range] {
+                        ui.horizontal(|ui| {
+                            theme::icon(
+                                ui,
+                                if entry.is_dir {
+                                    Icon::Archive
+                                } else {
+                                    Icon::FileText
+                                },
+                                15.0,
+                                palette.secondary,
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&entry.name)
+                                        .font(theme::regular(13.0))
+                                        .color(palette.text),
+                                )
+                                .truncate(),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if !entry.is_dir {
+                                    theme::text(
+                                        ui,
+                                        crate::util::bytes(entry.size),
+                                        theme::regular(12.0),
+                                        palette.dim,
+                                    );
+                                }
+                            });
                         });
-                    });
-                }
-            });
-    });
+                    }
+                });
+        });
 }
 
 fn draw_error_body(
