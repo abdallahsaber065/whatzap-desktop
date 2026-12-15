@@ -241,7 +241,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
                             let selected = current == profile;
                             let resp =
                                 theme::soft_button(ui, &palette, None, profile.label(), selected)
-                                    .on_hover_text(crate::i18n::gettext(locale, profile.hint()));
+                                    .on_hover_text(crate::i18n::localized(locale, profile.hint()));
                             if resp.clicked() && !selected {
                                 app.settings.gb.set_view_once_pairing_profile(profile);
                                 app.actions.push(Action::GbSyncSettings);

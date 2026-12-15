@@ -1420,7 +1420,7 @@ fn gb_chat_controls(app: &mut App, ui: &mut egui::Ui, shown: &Shown) {
                     palette.text,
                 );
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    let current = crate::i18n::gettext(locale, dl_policy.label());
+                    let current = crate::i18n::localized(locale, dl_policy.label());
                     egui::ComboBox::from_id_salt(("gb-chat-dl-policy", id))
                         .selected_text(theme::hint_text(
                             ui,
@@ -1431,7 +1431,7 @@ fn gb_chat_controls(app: &mut App, ui: &mut egui::Ui, shown: &Shown) {
                         .width(164.0)
                         .show_ui(ui, |ui| {
                             for policy in crate::gb::ChatDownloadPolicy::ALL {
-                                let label = crate::i18n::gettext(locale, policy.label());
+                                let label = crate::i18n::localized(locale, policy.label());
                                 let item = theme::hint_text(
                                     ui,
                                     label.as_ref(),
@@ -1473,7 +1473,7 @@ fn gb_chat_controls(app: &mut App, ui: &mut egui::Ui, shown: &Shown) {
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         let selected_label = match call_block {
                             None => crate::i18n::gettext(locale, "Allow"),
-                            Some(action) => crate::i18n::gettext(locale, action.label()),
+                            Some(action) => crate::i18n::localized(locale, action.label()),
                         };
                         egui::ComboBox::from_id_salt(("gb-chat-call-block", id))
                             .selected_text(theme::hint_text(
@@ -1500,7 +1500,7 @@ fn gb_chat_controls(app: &mut App, ui: &mut egui::Ui, shown: &Shown) {
                                         .push(Action::GbSetCallBlock(id.to_owned(), None));
                                 }
                                 for action in crate::gb::CallBlockAction::ALL {
-                                    let label = crate::i18n::gettext(locale, action.label());
+                                    let label = crate::i18n::localized(locale, action.label());
                                     let item = theme::hint_text(
                                         ui,
                                         label.as_ref(),

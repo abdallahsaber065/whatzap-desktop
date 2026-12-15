@@ -221,16 +221,16 @@ fn privacy_section(app: &App) -> Section {
             move |ui, app| {
                 let current = app.settings.gb.effective_view_once_pairing_profile();
                 egui::ComboBox::from_id_salt("gb-view-once-pairing-profile")
-                    .selected_text(gettext(locale, current.label()))
+                    .selected_text(crate::i18n::localized(locale, current.label()))
                     .width(180.0)
                     .show_ui(ui, |ui| {
                         for profile in crate::gb::ViewOncePairingProfile::ALL {
                             let resp = ui
                                 .selectable_label(
                                     current == profile,
-                                    gettext(locale, profile.label()),
+                                    crate::i18n::localized(locale, profile.label()),
                                 )
-                                .on_hover_text(gettext(locale, profile.hint()));
+                                .on_hover_text(crate::i18n::localized(locale, profile.hint()));
                             if resp.clicked() && current != profile {
                                 app.settings.gb.set_view_once_pairing_profile(profile);
                                 app.actions.push(Action::GbSyncSettings);
@@ -437,7 +437,7 @@ fn privacy_section(app: &App) -> Section {
     let app_lock_status = if app.settings.app_lock_hash.is_some() {
         gettext(locale, "App lock: {method}").replace(
             "{method}",
-            &gettext(locale, app.settings.app_lock_method.label()),
+            &crate::i18n::localized(locale, app.settings.app_lock_method.label()),
         )
     } else {
         gettext(locale, "App lock: Off").into_owned()
@@ -445,7 +445,7 @@ fn privacy_section(app: &App) -> Section {
     let chat_lock_status = if app.settings.chat_lock_code_hash.is_some() {
         gettext(locale, "Locked chats: {method}").replace(
             "{method}",
-            &gettext(locale, app.settings.chat_lock_method.label()),
+            &crate::i18n::localized(locale, app.settings.chat_lock_method.label()),
         )
     } else {
         gettext(locale, "Locked chats: Off").into_owned()
@@ -1263,12 +1263,12 @@ fn media_status_section(app: &App) -> Section {
             let current = app.settings.gb.voice_changer;
             let locale = app.locale;
             egui::ComboBox::from_id_salt("gb-voice-changer")
-                .selected_text(gettext(locale, current.label()))
+                .selected_text(crate::i18n::localized(locale, current.label()))
                 .width(150.0)
                 .show_ui(ui, |ui| {
                     for &effect in VoiceEffect::all() {
                         if ui
-                            .selectable_label(current == effect, gettext(locale, effect.label()))
+                            .selectable_label(current == effect, crate::i18n::localized(locale, effect.label()))
                             .clicked()
                         {
                             app.actions.push(Action::GbSetVoiceEffect(effect));
@@ -1289,12 +1289,12 @@ fn media_status_section(app: &App) -> Section {
             let current = app.settings.gb.video_send_mode;
             let locale = app.locale;
             egui::ComboBox::from_id_salt("gb-video-send-mode")
-                .selected_text(gettext(locale, current.label()))
+                .selected_text(crate::i18n::localized(locale, current.label()))
                 .width(210.0)
                 .show_ui(ui, |ui| {
                     for mode in VideoSendMode::ALL {
                         if ui
-                            .selectable_label(current == mode, gettext(locale, mode.label()))
+                            .selectable_label(current == mode, crate::i18n::localized(locale, mode.label()))
                             .clicked()
                             && current != mode
                         {
@@ -1680,12 +1680,12 @@ fn interface_section(app: &App) -> Section {
             let current = app.settings.gb.emoji_style;
             let locale = app.locale;
             egui::ComboBox::from_id_salt("gb-emoji-style")
-                .selected_text(gettext(locale, current.label()))
+                .selected_text(crate::i18n::localized(locale, current.label()))
                 .width(175.0)
                 .show_ui(ui, |ui| {
                     for &style in EmojiStyle::all() {
                         if ui
-                            .selectable_label(current == style, gettext(locale, style.label()))
+                            .selectable_label(current == style, crate::i18n::localized(locale, style.label()))
                             .clicked()
                             && current != style
                         {
@@ -2007,14 +2007,14 @@ pub fn show_dialog(app: &mut App, ui: &mut egui::Ui, dialog: &Dialog) -> bool {
                     palette.secondary,
                 );
                 egui::ComboBox::from_id_salt("gb-confirm-voice-effect")
-                    .selected_text(gettext(locale, current_effect.label()))
+                    .selected_text(crate::i18n::localized(locale, current_effect.label()))
                     .width(145.0)
                     .show_ui(ui, |ui| {
                         for &effect in VoiceEffect::all() {
                             if ui
                                 .selectable_label(
                                     current_effect == effect,
-                                    gettext(locale, effect.label()),
+                                    crate::i18n::localized(locale, effect.label()),
                                 )
                                 .clicked()
                             {
@@ -6847,14 +6847,14 @@ fn show_call_blocker_dialog(app: &mut App, ui: &mut egui::Ui) {
                                 app.actions.push(Action::GbSetCallBlock(jid.clone(), None));
                             }
                             egui::ComboBox::from_id_salt(("gb-call-rule-existing", jid))
-                                .selected_text(gettext(locale, action.label()))
+                                .selected_text(crate::i18n::localized(locale, action.label()))
                                 .width(130.0)
                                 .show_ui(ui, |ui| {
                                     for opt in CallBlockAction::ALL {
                                         if ui
                                             .selectable_label(
                                                 *action == opt,
-                                                gettext(locale, opt.label()),
+                                                crate::i18n::localized(locale, opt.label()),
                                             )
                                             .clicked()
                                         {
@@ -6902,7 +6902,7 @@ fn show_call_blocker_dialog(app: &mut App, ui: &mut egui::Ui) {
                 let current = app.settings.gb.blocked_callers.get(jid).copied();
                 let current_lbl = match current {
                     None => gettext(locale, "Allow"),
-                    Some(act) => gettext(locale, act.label()),
+                    Some(act) => crate::i18n::localized(locale, act.label()),
                 };
                 ui.horizontal(|ui| {
                     theme::text(ui, name, theme::regular(12.5), palette.text);
@@ -6921,7 +6921,7 @@ fn show_call_blocker_dialog(app: &mut App, ui: &mut egui::Ui) {
                                     if ui
                                         .selectable_label(
                                             current == Some(opt),
-                                            gettext(locale, opt.label()),
+                                            crate::i18n::localized(locale, opt.label()),
                                         )
                                         .clicked()
                                     {

@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: WhatZap Desktop\n"
 "Report-Msgid-Bugs-To: https://github.com/abdallahsaber065/whatzap-desktop/"
 "issues\n"
-"POT-Creation-Date: 2026-12-15 13:04+0000\n"
+"POT-Creation-Date: 2026-12-15 13:15+0000\n"
 "PO-Revision-Date: 2026-09-22 00:00-0300\n"
 "Last-Translator: ZapFast contributors\n"
 "Language-Team: Indonesian\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #. Translators: one word, no spaces. The word after @ that mentions everyone.
-#: src/mentions.rs:95
+#: src/mentions.rs:95 src/i18n.rs:229 src/i18n.rs:268
 msgctxt "mention"
 msgid "all"
 msgstr "semua"
@@ -73,10 +73,12 @@ msgstr ""
 "tidak mengizinkannya."
 
 #: src/model.rs:234 src/model.rs:271 src/ui/info.rs:1666 src/ui/gb.rs:7052
+#: src/i18n.rs:857
 msgid "All"
 msgstr "Semua"
 
-#: src/model.rs:235 src/a11y.rs:112 src/a11y.rs:752
+#: src/model.rs:235 src/a11y.rs:112 src/a11y.rs:752 src/i18n.rs:581
+#: src/i18n.rs:613
 msgid "Unread"
 msgstr "Belum dibaca"
 
@@ -88,7 +90,8 @@ msgstr "Pribadi"
 msgid "Favorites"
 msgstr "Favorit"
 
-#: src/model.rs:238 src/settings.rs:425 src/ui/mcp.rs:2368
+#: src/model.rs:238 src/settings.rs:425 src/ui/mcp.rs:2368 src/i18n.rs:687
+#: src/i18n.rs:723 src/i18n.rs:840 src/i18n.rs:900
 msgid "Groups"
 msgstr "Grup"
 
@@ -272,7 +275,8 @@ msgstr ""
 msgid "edited message"
 msgstr ""
 
-#: src/util.rs:335 src/util.rs:476
+#: src/util.rs:335 src/util.rs:476 src/i18n.rs:661 src/i18n.rs:701
+#: src/i18n.rs:763 src/i18n.rs:783 src/i18n.rs:803 src/i18n.rs:823
 msgid "Yesterday"
 msgstr "Kemarin"
 
@@ -337,11 +341,12 @@ msgstr "terakhir dilihat {weekday} pukul {time}"
 msgid "last seen {date}"
 msgstr "terakhir dilihat tanggal {date}"
 
-#: src/util.rs:475
+#: src/util.rs:475 src/i18n.rs:619
 msgid "Today"
 msgstr "Hari ini"
 
-#: src/util.rs:515
+#: src/util.rs:515 src/i18n.rs:587 src/i18n.rs:660 src/i18n.rs:700
+#: src/i18n.rs:762 src/i18n.rs:782 src/i18n.rs:802 src/i18n.rs:822
 msgid "Monday"
 msgstr "Senin"
 
@@ -530,7 +535,10 @@ msgid "Calls"
 msgstr "Panggilan"
 
 #: src/ui/chats.rs:323 src/ui/chats.rs:2244 src/ui/settings.rs:759
-#: src/ui/rail.rs:541 src/ui/keys.rs:1346
+#: src/ui/rail.rs:541 src/ui/keys.rs:1346 src/i18n.rs:203 src/i18n.rs:428
+#: src/i18n.rs:429 src/i18n.rs:548 src/i18n.rs:579 src/i18n.rs:648
+#: src/i18n.rs:653 src/i18n.rs:693 src/i18n.rs:755 src/i18n.rs:778
+#: src/i18n.rs:798 src/i18n.rs:818 src/i18n.rs:880
 msgid "Chats"
 msgstr "Pesan"
 
@@ -546,7 +554,10 @@ msgstr "Panggilan baru"
 msgid "Search name or number"
 msgstr "Cari nama atau nomor"
 
-#: src/ui/chats.rs:395 src/ui/pane.rs:261
+#: src/ui/chats.rs:395 src/ui/pane.rs:261 src/i18n.rs:225 src/i18n.rs:264
+#: src/i18n.rs:550 src/i18n.rs:580 src/i18n.rs:609 src/i18n.rs:610
+#: src/i18n.rs:611 src/i18n.rs:612 src/i18n.rs:654 src/i18n.rs:694
+#: src/i18n.rs:756 src/i18n.rs:779 src/i18n.rs:799 src/i18n.rs:819
 msgid "Search"
 msgstr "Cari"
 
@@ -695,7 +706,7 @@ msgstr ""
 msgid "Try another name, number, or message text."
 msgstr ""
 
-#: src/ui/chats.rs:2288
+#: src/ui/chats.rs:2288 src/i18n.rs:915
 msgid "Messages"
 msgstr ""
 
@@ -944,7 +955,7 @@ msgstr "Ctrl+K untuk mencari · ? untuk pintasan"
 msgid "View photo"
 msgstr "Lihat foto"
 
-#: src/ui/conversation.rs:690
+#: src/ui/conversation.rs:690 src/i18n.rs:518
 msgid "Select messages"
 msgstr "Pilih pesan"
 
@@ -1044,7 +1055,7 @@ msgstr ""
 msgid "admins"
 msgstr ""
 
-#: src/ui/conversation.rs:1861
+#: src/ui/conversation.rs:1861 src/i18n.rs:508
 msgid "Original group message unavailable"
 msgstr "Pesan grup asli tidak tersedia"
 
@@ -1072,7 +1083,9 @@ msgstr ""
 msgid "Mention admins (@admins)"
 msgstr ""
 
-#: src/ui/conversation.rs:2154
+#: src/ui/conversation.rs:2154 src/i18n.rs:551 src/i18n.rs:583 src/i18n.rs:616
+#: src/i18n.rs:657 src/i18n.rs:697 src/i18n.rs:759 src/i18n.rs:781
+#: src/i18n.rs:801 src/i18n.rs:821
 msgid "Type a message"
 msgstr "Ketik pesan"
 
@@ -1239,7 +1252,7 @@ msgstr "Sebuah pesan disematkan"
 msgid "{} pinned a message"
 msgstr "{} menyematkan pesan"
 
-#: src/ui/conversation.rs:4519
+#: src/ui/conversation.rs:4519 src/i18n.rs:524
 #, rust-format
 msgid "Select message from {sender}, {time}: {summary}"
 msgstr "Pilih pesan dari {sender}, {time}: {summary}"
@@ -1355,7 +1368,7 @@ msgstr "Sematkan pesan"
 msgid "30 days"
 msgstr ""
 
-#: src/ui/conversation.rs:8412 src/ui/conversation.rs:8791
+#: src/ui/conversation.rs:8412 src/ui/conversation.rs:8791 src/i18n.rs:506
 msgid "Reply privately"
 msgstr "Balas secara pribadi"
 
@@ -2139,7 +2152,7 @@ msgstr[0] "Anda dapat meneruskan hingga ke {count} chat"
 msgstr[1] "Anda dapat meneruskan hingga ke {count} chat"
 
 #: src/ui/dialogs.rs:1488 src/ui/settings.rs:1508 src/ui/settings.rs:1516
-#: src/ui/settings.rs:3056
+#: src/ui/settings.rs:3056 src/i18n.rs:904
 msgid "Keyboard shortcuts"
 msgstr "Pintasan keyboard"
 
@@ -2148,6 +2161,8 @@ msgid "Show shortcut hints under the message box"
 msgstr "Tampilkan tips pintasan di bawah kotak pesan"
 
 #: src/ui/dialogs.rs:1556 src/ui/settings.rs:1502 src/ui/settings.rs:3067
+#: src/i18n.rs:227 src/i18n.rs:266 src/i18n.rs:678 src/i18n.rs:718
+#: src/i18n.rs:838
 msgid "About"
 msgstr "Info"
 
@@ -2228,7 +2243,12 @@ msgstr "Undangan grup"
 msgid "Looking up the group…"
 msgstr "Mencari informasi grup…"
 
-#: src/ui/dialogs.rs:1697 src/ui/info.rs:672
+#: src/ui/dialogs.rs:1697 src/ui/info.rs:672 src/i18n.rs:239 src/i18n.rs:278
+#: src/i18n.rs:571 src/i18n.rs:593 src/i18n.rs:597 src/i18n.rs:602
+#: src/i18n.rs:625 src/i18n.rs:629 src/i18n.rs:633 src/i18n.rs:637
+#: src/i18n.rs:669 src/i18n.rs:709 src/i18n.rs:738 src/i18n.rs:744
+#: src/i18n.rs:748 src/i18n.rs:770 src/i18n.rs:790 src/i18n.rs:810
+#: src/i18n.rs:830
 #, rust-format
 msgid "{} member"
 msgid_plural "{} members"
@@ -2788,7 +2808,10 @@ msgstr "Itu bukan lokasi."
 msgid "Back to chats (Esc)"
 msgstr ""
 
-#: src/ui/settings.rs:269 src/ui/keys.rs:1407
+#: src/ui/settings.rs:269 src/ui/keys.rs:1407 src/i18n.rs:204 src/i18n.rs:226
+#: src/i18n.rs:265 src/i18n.rs:549 src/i18n.rs:554 src/i18n.rs:555
+#: src/i18n.rs:586 src/i18n.rs:614 src/i18n.rs:655 src/i18n.rs:695
+#: src/i18n.rs:757 src/i18n.rs:780 src/i18n.rs:800 src/i18n.rs:820
 msgid "Settings"
 msgstr "Pengaturan"
 
@@ -2863,7 +2886,7 @@ msgstr "Tampilan"
 msgid "Follow system uses your Omarchy colours."
 msgstr "Ikuti sistem dengan warna Omarchy Anda."
 
-#: src/ui/settings.rs:682 src/ui/settings.rs:2066
+#: src/ui/settings.rs:682 src/ui/settings.rs:2066 src/i18n.rs:727
 msgid "Theme"
 msgstr "Tema"
 
@@ -3010,7 +3033,7 @@ msgstr ""
 msgid "Secret code"
 msgstr "Kode rahasia"
 
-#: src/ui/settings.rs:1088 src/ui/settings.rs:3344
+#: src/ui/settings.rs:1088 src/ui/settings.rs:3344 src/i18n.rs:921
 msgid "Notifications"
 msgstr "Notifikasi"
 
@@ -3051,7 +3074,7 @@ msgstr "Putar suara untuk pesan grup"
 msgid "When off, only mentions and replies to you make a sound."
 msgstr "Saat nonaktif, hanya mention dan balasan kepada Anda yang berdering."
 
-#: src/ui/settings.rs:1149
+#: src/ui/settings.rs:1149 src/i18n.rs:930
 msgid "Privacy"
 msgstr "Privasi"
 
@@ -3099,7 +3122,7 @@ msgstr "Memuat privasi akun Anda…"
 msgid "Change who is excluded on your phone."
 msgstr "Ubah siapa saja yang dikecualikan di telepon Anda."
 
-#: src/ui/settings.rs:1245
+#: src/ui/settings.rs:1245 src/i18n.rs:899
 msgid "General"
 msgstr ""
 
@@ -3182,6 +3205,7 @@ msgid "For GIF search. Get a free key at developers.giphy.com."
 msgstr "Untuk pencarian GIF. Dapatkan kunci gratis di developers.giphy.com."
 
 #: src/ui/settings.rs:1379 src/ui/settings.rs:3423 src/ui/settings.rs:3429
+#: src/i18n.rs:854
 msgid "Account"
 msgstr "Akun"
 
@@ -3189,7 +3213,8 @@ msgstr "Akun"
 msgid "Your name"
 msgstr "Nama Anda"
 
-#: src/ui/settings.rs:1385 src/ui/settings.rs:2660
+#: src/ui/settings.rs:1385 src/ui/settings.rs:2660 src/i18n.rs:228
+#: src/i18n.rs:267 src/i18n.rs:684
 msgctxt "profile"
 msgid "About"
 msgstr "Info"
@@ -3210,7 +3235,7 @@ msgstr "Tambah akun"
 msgid "Remove this account"
 msgstr "Hapus akun ini"
 
-#: src/ui/settings.rs:1398
+#: src/ui/settings.rs:1398 src/i18n.rs:952
 msgid "Storage & files"
 msgstr ""
 
@@ -3254,12 +3279,12 @@ msgstr ""
 msgid "Videos"
 msgstr ""
 
-#: src/ui/settings.rs:1464
+#: src/ui/settings.rs:1464 src/i18n.rs:889
 msgid "Documents"
 msgstr ""
 
 #: src/ui/settings.rs:1465 src/ui/settings.rs:1475 src/ui/settings.rs:2468
-#: src/ui/picker.rs:151
+#: src/ui/picker.rs:151 src/i18n.rs:552
 msgid "Stickers"
 msgstr "Stiker"
 
@@ -3431,7 +3456,7 @@ msgstr "Pilih gambar…"
 msgid "Remove image"
 msgstr "Hapus gambar"
 
-#: src/ui/settings.rs:2344
+#: src/ui/settings.rs:2344 src/i18n.rs:729
 msgctxt "wallpaper colour"
 msgid "Theme"
 msgstr "Tema"
@@ -3537,7 +3562,7 @@ msgid "System default"
 msgstr "Default sistem"
 
 #. Translators: no notification sound.
-#: src/ui/settings.rs:3188
+#: src/ui/settings.rs:3188 src/i18n.rs:688 src/i18n.rs:724 src/i18n.rs:841
 msgctxt "sound"
 msgid "None"
 msgstr "Tidak ada"
@@ -3877,7 +3902,7 @@ msgstr "Diputar"
 msgid "Read"
 msgstr "Dibaca"
 
-#: src/ui/message_info.rs:208
+#: src/ui/message_info.rs:208 src/i18n.rs:884
 msgid "Delivered"
 msgstr "Tersampaikan"
 
@@ -4747,7 +4772,7 @@ msgstr ""
 msgid "Next colour"
 msgstr "Warna berikutnya"
 
-#: src/ui/labels.rs:392
+#: src/ui/labels.rs:392 src/i18n.rs:296
 #, rust-format
 msgid "{} chat"
 msgid_plural "{} chats"
@@ -5020,7 +5045,7 @@ msgctxt "privacy"
 msgid "Profile photo"
 msgstr "Foto profil"
 
-#: src/privacy.rs:45
+#: src/privacy.rs:45 src/i18n.rs:680 src/i18n.rs:720 src/i18n.rs:839
 msgctxt "privacy"
 msgid "About"
 msgstr "Info"
@@ -5182,7 +5207,7 @@ msgstr "Memutuskan tautan komputer ini…"
 msgid "Enter your password to unlock."
 msgstr "Masukkan kata sandi untuk membuka kunci."
 
-#: src/ui/lock.rs:78
+#: src/ui/lock.rs:78 src/i18n.rs:926
 msgid "Password"
 msgstr "Kata sandi"
 
@@ -7071,7 +7096,7 @@ msgid "All Plus settings…"
 msgstr ""
 
 #: src/ui/rail.rs:558 src/ui/rail.rs:562 src/ui/gb.rs:2304 src/ui/gb.rs:3166
-#: src/ui/gb.rs:4946
+#: src/ui/gb.rs:4946 src/i18n.rs:205
 msgid "Status"
 msgstr ""
 
@@ -9298,7 +9323,7 @@ msgstr "Gambar saat ini: {path}"
 msgid "Or choose a color:"
 msgstr "Atau pilih warna:"
 
-#: src/ui/lock_widgets.rs:130
+#: src/ui/lock_widgets.rs:130 src/i18n.rs:925
 msgid "PIN"
 msgstr ""
 
@@ -9306,7 +9331,7 @@ msgstr ""
 msgid "Backspace"
 msgstr ""
 
-#: src/ui/lock_widgets.rs:580
+#: src/ui/lock_widgets.rs:580 src/i18n.rs:927
 msgid "Pattern"
 msgstr ""
 
@@ -10158,7 +10183,7 @@ msgstr ""
 msgid "Forward triggers:"
 msgstr ""
 
-#: src/ui/mcp.rs:727
+#: src/ui/mcp.rs:727 src/i18n.rs:954
 msgid "Timed out"
 msgstr ""
 
@@ -10456,7 +10481,7 @@ msgstr ""
 msgid "Chat kinds"
 msgstr ""
 
-#: src/ui/mcp.rs:2364
+#: src/ui/mcp.rs:2364 src/i18n.rs:888
 msgid "Direct"
 msgstr ""
 
@@ -10547,7 +10572,7 @@ msgstr ""
 msgid "Global override"
 msgstr ""
 
-#: src/ui/mcp_approval.rs:520 src/ui/mcp_queue.rs:875
+#: src/ui/mcp_approval.rs:520 src/ui/mcp_queue.rs:875 src/i18n.rs:936
 msgid "Read-only"
 msgstr ""
 
@@ -10740,3 +10765,400 @@ msgstr ""
 #, rust-format
 msgid "{count} parts · {s}s"
 msgstr ""
+
+#: src/i18n.rs:646 src/i18n.rs:647
+msgctxt "verb"
+msgid "Chats"
+msgstr ""
+
+#: src/i18n.rs:842
+msgid "None"
+msgstr ""
+
+#: src/i18n.rs:851
+msgid "@Mention in group"
+msgstr ""
+
+#: src/i18n.rs:852
+msgid "Access Log"
+msgstr ""
+
+#: src/i18n.rs:853
+msgid "Access requests"
+msgstr ""
+
+#: src/i18n.rs:855
+msgid "Agents & Keys"
+msgstr ""
+
+#: src/i18n.rs:856
+msgid "Alerts, sounds, privacy previews"
+msgstr ""
+
+#: src/i18n.rs:858
+msgid "All except blocked"
+msgstr ""
+
+#: src/i18n.rs:859
+msgid "All files"
+msgstr ""
+
+#: src/i18n.rs:860
+msgid "All queued"
+msgstr ""
+
+#: src/i18n.rs:861
+msgid "Allowed"
+msgstr ""
+
+#: src/i18n.rs:862
+msgid "Allowed / Delivered"
+msgstr ""
+
+#: src/i18n.rs:863
+msgid "Allowlist only"
+msgstr ""
+
+#: src/i18n.rs:864
+msgid "Always allow"
+msgstr ""
+
+#: src/i18n.rs:865
+msgid "Always ask"
+msgstr ""
+
+#: src/i18n.rs:866
+msgid "Always auto-download"
+msgstr ""
+
+#: src/i18n.rs:867
+msgid "Always compress to fit inline"
+msgstr ""
+
+#: src/i18n.rs:868
+msgid "Android (Baileys)"
+msgstr ""
+
+#: src/i18n.rs:869
+msgid "Android (Chrome)"
+msgstr ""
+
+#: src/i18n.rs:870
+msgid ""
+"Android + Chrome hybrid profile (Platform::ANDROID with web_info, "
+"passive_login=true, QR type 1). Alternative for personal WhatsApp."
+msgstr ""
+"Profil hibrid Android + Chrome (Platform::ANDROID dengan web_info, "
+"passive_login=true, QR tipe 1). Alternatif untuk WhatsApp pribadi."
+
+#: src/i18n.rs:871
+msgid ""
+"Android 13 Baileys profile (Platform::ANDROID without web_info, "
+"passive_login=true, QR type 9). Recommended for personal WhatsApp."
+msgstr ""
+"Profil Baileys Android 13 (Platform::ANDROID tanpa web_info, "
+"passive_login=true, QR tipe 9). Direkomendasikan untuk WhatsApp pribadi."
+
+#: src/i18n.rs:872
+msgid "Approved (agent)"
+msgstr ""
+
+#: src/i18n.rs:873
+msgid "Approved (chat)"
+msgstr ""
+
+#: src/i18n.rs:874
+msgid "Approved once"
+msgstr ""
+
+#: src/i18n.rs:875
+msgid "Archives"
+msgstr ""
+
+#: src/i18n.rs:876
+msgid "Auth failed"
+msgstr ""
+
+#: src/i18n.rs:877
+msgid "Auto-reply, schedule, status, translate"
+msgstr ""
+
+#: src/i18n.rs:878
+msgid "Blocked"
+msgstr ""
+
+#: src/i18n.rs:879
+msgid "Chat Access"
+msgstr ""
+
+#: src/i18n.rs:881
+msgid "Chipmunk"
+msgstr ""
+
+#: src/i18n.rs:882
+msgid "Code & text"
+msgstr ""
+
+#: src/i18n.rs:883
+msgid "Deep"
+msgstr ""
+
+#: src/i18n.rs:885
+msgid "Denied"
+msgstr ""
+
+#: src/i18n.rs:886
+msgid "Denied / Blocked"
+msgstr ""
+
+#: src/i18n.rs:887
+msgid "Deny all"
+msgstr ""
+
+#: src/i18n.rs:890
+msgid "Downloaded on PC"
+msgstr ""
+
+#: src/i18n.rs:891
+msgid "Downloads, PDF viewer, FFmpeg, cache"
+msgstr ""
+
+#: src/i18n.rs:892
+msgid "Echo"
+msgstr ""
+
+#: src/i18n.rs:893
+msgid "Errors"
+msgstr ""
+
+#: src/i18n.rs:894
+msgid "Failed"
+msgstr ""
+
+#: src/i18n.rs:895
+msgid "Fast"
+msgstr ""
+
+#: src/i18n.rs:896
+msgid "Follow global rules"
+msgstr ""
+
+#: src/i18n.rs:897
+msgid "Full"
+msgstr ""
+
+#: src/i18n.rs:898
+msgid "Full payload"
+msgstr ""
+
+#: src/i18n.rs:901
+msgid "Helium"
+msgstr ""
+
+#: src/i18n.rs:902
+msgid "Help & about"
+msgstr ""
+
+#: src/i18n.rs:903
+msgid "Incoming message"
+msgstr ""
+
+#: src/i18n.rs:905
+msgid "Largest first"
+msgstr ""
+
+#: src/i18n.rs:906
+msgid "Light (photos & audio only)"
+msgstr ""
+
+#: src/i18n.rs:907
+msgid "Linked accounts, backup & security"
+msgstr ""
+
+#: src/i18n.rs:908
+msgid "Local AI agents, keys, chat rules, webhooks & logs"
+msgstr ""
+
+#: src/i18n.rs:909
+msgid "Localhost only"
+msgstr ""
+
+#: src/i18n.rs:910
+msgid "MCP & Webhooks"
+msgstr ""
+
+#: src/i18n.rs:911
+msgid "Manual only"
+msgstr ""
+
+#: src/i18n.rs:912
+msgid "Media downloaded"
+msgstr ""
+
+#: src/i18n.rs:913
+msgid "Message deleted"
+msgstr ""
+
+#: src/i18n.rs:914
+msgid "Message edited"
+msgstr ""
+
+#: src/i18n.rs:916
+msgid "Metadata only (wake-up)"
+msgstr ""
+
+#: src/i18n.rs:917
+msgid "Name (A–Z)"
+msgstr ""
+
+#: src/i18n.rs:918
+msgid "Navigation and message hotkeys"
+msgstr ""
+
+#: src/i18n.rs:919
+msgid "Newest first"
+msgstr ""
+
+#: src/i18n.rs:920
+msgid "Normal"
+msgstr ""
+
+#: src/i18n.rs:922
+msgid "Oldest first"
+msgstr ""
+
+#: src/i18n.rs:923
+msgid "Outgoing message (self)"
+msgstr ""
+
+#: src/i18n.rs:924
+msgid "PDF documents"
+msgstr ""
+
+#: src/i18n.rs:928
+msgid "Plus tools"
+msgstr ""
+
+#: src/i18n.rs:929
+msgid "Presentations"
+msgstr ""
+
+#: src/i18n.rs:931
+msgid "Queued for review"
+msgstr ""
+
+#: src/i18n.rs:932
+msgid "Queued while busy"
+msgstr ""
+
+#: src/i18n.rs:933
+msgid "Rate limited"
+msgstr ""
+
+#: src/i18n.rs:934
+msgid "Reaction"
+msgstr ""
+
+#: src/i18n.rs:935
+msgid "Reactions"
+msgstr ""
+
+#: src/i18n.rs:937
+msgid "Receipts, ghost mode, lock, call blocker"
+msgstr ""
+
+#: src/i18n.rs:938
+msgid "Reject call"
+msgstr ""
+
+#: src/i18n.rs:939
+msgid "Remote HTTPS"
+msgstr ""
+
+#: src/i18n.rs:940
+msgid "Restricted"
+msgstr ""
+
+#: src/i18n.rs:941
+msgid "Robot"
+msgstr ""
+
+#: src/i18n.rs:942
+msgid "Saved as draft"
+msgstr ""
+
+#: src/i18n.rs:943
+msgid "Saved for later"
+msgstr ""
+
+#: src/i18n.rs:944
+msgid "Send large videos as document"
+msgstr ""
+
+#: src/i18n.rs:945
+msgid "Sent from queue"
+msgstr ""
+
+#: src/i18n.rs:946
+msgid "Server"
+msgstr ""
+
+#: src/i18n.rs:947
+msgid "Silence (ignore)"
+msgstr ""
+
+#: src/i18n.rs:948
+msgid "Slow"
+msgstr ""
+
+#: src/i18n.rs:949
+msgid "Smart (compress or send as document)"
+msgstr ""
+
+#: src/i18n.rs:950
+msgid "Spreadsheets"
+msgstr ""
+
+#: src/i18n.rs:951
+msgid "Startup, language, zoom, updates"
+msgstr ""
+
+#: src/i18n.rs:953
+msgid "Theme, wallpaper, font, media rules"
+msgstr ""
+
+#: src/i18n.rs:955
+msgid "Underwater"
+msgstr ""
+
+#: src/i18n.rs:956
+msgid "Version, signed releases, diagnostics"
+msgstr ""
+
+#: src/i18n.rs:957
+msgid "Webhooks"
+msgstr ""
+
+#: src/i18n.rs:958
+msgid "WhatsApp Business"
+msgstr ""
+
+#: src/i18n.rs:959
+msgid ""
+"WhatsApp Business profile (Platform::SMB_ANDROID with web_info, QR type 1). "
+"Use when your primary phone runs WhatsApp Business."
+msgstr ""
+"Profil WhatsApp Business (Platform::SMB_ANDROID dengan web_info, QR tipe 1). "
+"Gunakan saat ponsel utama Anda menjalankan WhatsApp Business."
+
+#: src/i18n.rs:960
+msgid "iOS (iPhone)"
+msgstr ""
+
+#: src/i18n.rs:961
+msgid ""
+"iOS + Chrome hybrid profile (Platform::IOS with web_info, "
+"passive_login=true, QR type 1). Alternative for personal accounts on iPhone."
+msgstr ""
+"Profil hibrid iOS + Chrome (Platform::IOS dengan web_info, "
+"passive_login=true, QR tipe 1). Alternatif untuk akun pribadi di iPhone."

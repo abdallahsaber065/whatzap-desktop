@@ -14822,7 +14822,7 @@ fn recording_strip(app: &mut App, ui: &mut egui::Ui) {
             let time = theme::tabular(fastframe_fonts::Weight::Medium, 14.0);
             let spacing = ui.spacing().item_spacing.x;
             let effect = app.settings.gb.voice_changer;
-            let effect_label = crate::i18n::gettext(app.locale, effect.label());
+            let effect_label = crate::i18n::localized(app.locale, effect.label());
             let pill_galley = theme::button_label(
                 ui,
                 effect_label.as_ref(),
@@ -15060,7 +15060,7 @@ fn recording_strip(app: &mut App, ui: &mut egui::Ui) {
                 }
                 let effect_labels: Vec<_> = crate::voice::VoiceEffect::all()
                     .iter()
-                    .map(|preset| crate::i18n::gettext(app.locale, preset.label()))
+                    .map(|preset| crate::i18n::localized(app.locale, preset.label()))
                     .collect();
                 let effect_refs: Vec<&str> = effect_labels.iter().map(|s| s.as_ref()).collect();
                 let effect_width = widgets::menu_width(ui, &effect_refs, true);

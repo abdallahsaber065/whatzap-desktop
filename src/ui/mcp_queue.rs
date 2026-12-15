@@ -132,7 +132,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                                     (Icon::Clock, palette.warning, timed_out_count)
                                 }
                             };
-                            let label = gettext(locale, filter.label());
+                            let label = crate::i18n::localized(locale, filter.label());
                             if category_row(
                                 ui,
                                 &palette,
@@ -550,7 +550,7 @@ fn draw_queue_card(
                     };
                     pill_badge(
                         ui,
-                        gettext(locale, item.reason.label()).as_ref(),
+                        crate::i18n::localized(locale, item.reason.label()).as_ref(),
                         reason_bg,
                         reason_fg,
                     );

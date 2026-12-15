@@ -98,7 +98,7 @@ pub fn access_level_pills(
                     } else {
                         (Color32::TRANSPARENT, palette.secondary)
                     };
-                    let label = gettext(locale, level.label());
+                    let label = crate::i18n::localized(locale, level.label());
                     let resp =
                         seg_pill_btn(ui, label.as_ref(), bg, fg, palette.surface_hover, active);
                     if resp.clicked() && !active {
@@ -150,7 +150,7 @@ fn channel_access_level_pills(
                     } else {
                         (Color32::TRANSPARENT, palette.secondary)
                     };
-                    let label = gettext(locale, level.label());
+                    let label = crate::i18n::localized(locale, level.label());
                     if seg_pill_btn(ui, label.as_ref(), bg, fg, palette.surface_hover, active)
                         .clicked()
                         && !active
@@ -345,7 +345,7 @@ fn sub_tab_bar(app: &mut App, ui: &mut egui::Ui) {
                     };
                     let resp = seg_pill_btn(
                         ui,
-                        gettext(locale, tab.label()).as_ref(),
+                        crate::i18n::localized(locale, tab.label()).as_ref(),
                         bg,
                         fg,
                         palette.surface_hover,
@@ -1143,7 +1143,7 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 let active = app.mcp_ui.chat_filter == flt;
                 if seg_pill_btn(
                     ui,
-                    gettext(locale, flt.label()).as_ref(),
+                    crate::i18n::localized(locale, flt.label()).as_ref(),
                     if active {
                         palette.accent.gamma_multiply(0.22)
                     } else {
@@ -1173,7 +1173,7 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 let active = app.mcp_ui.chat_kind_filter == kind_flt;
                 if seg_pill_btn(
                     ui,
-                    gettext(locale, kind_flt.label()).as_ref(),
+                    crate::i18n::localized(locale, kind_flt.label()).as_ref(),
                     if active {
                         palette.accent.gamma_multiply(0.22)
                     } else {
@@ -1789,7 +1789,7 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 theme::text(ui, &wh.url, theme::regular(12.0), palette.secondary);
                 pill_badge(
                     ui,
-                    gettext(locale, wh.network_mode.label()).as_ref(),
+                    crate::i18n::localized(locale, wh.network_mode.label()).as_ref(),
                     palette.panel,
                     if wh.network_mode == WebhookNetworkMode::LocalhostOnly {
                         palette.accent
@@ -1799,7 +1799,7 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 );
                 pill_badge(
                     ui,
-                    gettext(locale, wh.payload_mode.label()).as_ref(),
+                    crate::i18n::localized(locale, wh.payload_mode.label()).as_ref(),
                     palette.panel,
                     palette.secondary,
                 );
@@ -1907,7 +1907,7 @@ fn show_audit_log_tab(app: &mut App, ui: &mut egui::Ui, _config: &McpConfig) {
                 let active = app.mcp_ui.audit_filter.decision_group == grp;
                 if seg_pill_btn(
                     ui,
-                    gettext(locale, grp.label()).as_ref(),
+                    crate::i18n::localized(locale, grp.label()).as_ref(),
                     if active {
                         palette.accent.gamma_multiply(0.22)
                     } else {
@@ -2044,7 +2044,7 @@ fn show_audit_log_tab(app: &mut App, ui: &mut egui::Ui, _config: &McpConfig) {
                     );
                     pill_badge(
                         ui,
-                        gettext(locale, row.decision.label()).as_ref(),
+                        crate::i18n::localized(locale, row.decision.label()).as_ref(),
                         badge_bg,
                         badge_fg,
                     );
@@ -2161,7 +2161,7 @@ pub fn draw_agent_dialog(app: &mut App, ui: &mut egui::Ui) {
                 let active = app.mcp_ui.agent_draft.write_policy == policy;
                 if seg_pill_btn(
                     ui,
-                    gettext(locale, policy.label()).as_ref(),
+                    crate::i18n::localized(locale, policy.label()).as_ref(),
                     if active { palette.accent } else { palette.panel },
                     if active { palette.on_accent } else { palette.secondary },
                     palette.surface_hover,
@@ -2182,7 +2182,7 @@ pub fn draw_agent_dialog(app: &mut App, ui: &mut egui::Ui) {
             let active = app.mcp_ui.agent_draft.chat_scope == scope;
             if seg_pill_btn(
                 ui,
-                gettext(locale, scope.label()).as_ref(),
+                crate::i18n::localized(locale, scope.label()).as_ref(),
                 if active { palette.accent } else { palette.panel },
                 if active { palette.on_accent } else { palette.secondary },
                 palette.surface_hover,
@@ -2277,7 +2277,7 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                     let active = app.mcp_ui.webhook_draft.network_mode == mode;
                     if seg_pill_btn(
                         ui,
-                        gettext(locale, mode.label()).as_ref(),
+                        crate::i18n::localized(locale, mode.label()).as_ref(),
                         if active { palette.accent } else { palette.panel },
                         if active { palette.on_accent } else { palette.secondary },
                         palette.surface_hover,
@@ -2325,7 +2325,7 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
             for ev in WebhookEventKind::ALL {
                 let mut checked = app.mcp_ui.webhook_draft.events.contains(&ev);
                 if ui
-                    .checkbox(&mut checked, gettext(locale, ev.label()).as_ref())
+                    .checkbox(&mut checked, crate::i18n::localized(locale, ev.label()).as_ref())
                     .changed()
                 {
                     if checked {
@@ -2343,7 +2343,7 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                     let active = app.mcp_ui.webhook_draft.payload_mode == mode;
                     if seg_pill_btn(
                         ui,
-                        gettext(locale, mode.label()).as_ref(),
+                        crate::i18n::localized(locale, mode.label()).as_ref(),
                         if active { palette.accent } else { palette.panel },
                         if active { palette.on_accent } else { palette.secondary },
                         palette.surface_hover,

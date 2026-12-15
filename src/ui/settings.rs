@@ -385,7 +385,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                                 let text_w = (rect.right() - text_left - 10.0).max(40.0);
                                 let title = widgets::line(
                                     ui,
-                                    crate::i18n::gettext(locale, tab.title()).as_ref(),
+                                    crate::i18n::localized(locale, tab.title()).as_ref(),
                                     if selected {
                                         theme::semibold(13.5)
                                     } else {
@@ -398,7 +398,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                                 title.paint(ui, pos2(text_left, rect.top() + 8.0), palette.text);
                                 let sub = widgets::line(
                                     ui,
-                                    crate::i18n::gettext(locale, tab.subtitle()).as_ref(),
+                                    crate::i18n::localized(locale, tab.subtitle()).as_ref(),
                                     theme::regular(11.5),
                                     palette.dim,
                                     text_w,
@@ -507,7 +507,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             ui.add_space(4.0);
                             theme::text(
                                 ui,
-                                crate::i18n::gettext(locale, app.settings_tab.title()),
+                                crate::i18n::localized(locale, app.settings_tab.title()),
                                 theme::bold(22.0),
                                 palette.text,
                             );
@@ -525,7 +525,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         ui.add_space(2.0);
                         theme::text(
                             ui,
-                            crate::i18n::gettext(locale, app.settings_tab.subtitle()),
+                            crate::i18n::localized(locale, app.settings_tab.subtitle()),
                             theme::regular(13.0),
                             palette.secondary,
                         );
@@ -540,7 +540,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                     if widgets::chip_button(
                                         ui,
                                         &palette,
-                                        crate::i18n::gettext(locale, tab.title()).as_ref(),
+                                        crate::i18n::localized(locale, tab.title()).as_ref(),
                                         filter.is_empty() && app.settings_tab == tab,
                                     )
                                     .clicked()
@@ -837,7 +837,7 @@ fn sections(app: &App) -> Vec<Section> {
     );
     let chat_lock_enabled = app.settings.chat_lock_code_hash.is_some();
     let chat_lock_method_label =
-        crate::i18n::gettext(locale, app.settings.chat_lock_method.label());
+        crate::i18n::localized(locale, app.settings.chat_lock_method.label());
     let chat_lock_desc = if chat_lock_enabled {
         Text {
             shown: crate::i18n::gettext(
@@ -1613,7 +1613,7 @@ fn app_lock_rows(app: &App, privacy: &mut Section) {
     let locale = app.locale;
     let palette = app.palette;
     let enabled = app.settings.app_lock_hash.is_some();
-    let active_method = gettext(locale, app.settings.app_lock_method.label());
+    let active_method = crate::i18n::localized(locale, app.settings.app_lock_method.label());
     let description = if enabled {
         Text {
             shown: gettext(

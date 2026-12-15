@@ -47,7 +47,7 @@ pub fn show_method_selector(
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             for method in LockMethod::ALL {
                 let active = *selected == method;
-                let label = gettext(locale, method.label());
+                let label = crate::i18n::localized(locale, method.label());
                 let font = theme::medium(13.0);
                 let color = if active { palette.accent } else { palette.text };
                 let galley = theme::button_label(ui, &label, font, color);

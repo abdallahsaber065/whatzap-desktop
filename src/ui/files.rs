@@ -114,7 +114,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                                 FilesFilter::CodeText => FileCategory::CodeText.badge_color(),
                                 _ => palette.accent,
                             };
-                            let label = crate::i18n::gettext(locale, filter.label());
+                            let label = crate::i18n::localized(locale, filter.label());
                             if category_row(
                                 ui,
                                 &palette,
@@ -215,7 +215,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 theme::text(
                     ui,
-                    crate::i18n::gettext(locale, app.files_filter.label()),
+                    crate::i18n::localized(locale, app.files_filter.label()),
                     theme::bold(18.0),
                     palette.text,
                 );
@@ -247,14 +247,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     app.files_grid_mode = true;
                 }
                 egui::ComboBox::from_id_salt("files-sort-combo")
-                    .selected_text(crate::i18n::gettext(locale, app.files_sort.label()).as_ref())
+                    .selected_text(crate::i18n::localized(locale, app.files_sort.label()).as_ref())
                     .width(136.0)
                     .show_ui(ui, |ui| {
                         for sort in FilesSort::ALL {
                             ui.selectable_value(
                                 &mut app.files_sort,
                                 sort,
-                                crate::i18n::gettext(locale, sort.label()).as_ref(),
+                                crate::i18n::localized(locale, sort.label()).as_ref(),
                             );
                         }
                     });
