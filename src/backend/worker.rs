@@ -483,7 +483,45 @@ async fn publish_attachment(temporary: &Path, path: &Path) -> Result<(), String>
     }
     tokio::fs::rename(temporary, path)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    mark_downloaded_from_internet(path);
+    Ok(())
+}
+
+/// Marks a published download as coming from the internet, so the operating
+/// system warns before opening it: Windows Mark of the Web, or macOS quarantine.
+fn mark_downloaded_from_internet(path: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let mut stream = path.as_os_str().to_os_string().into_vec();
+        stream.extend(":Zone.Identifier".encode_utf16());
+        let stream = std::ffi::OsString::from_wide(&stream);
+        if let Err(error) = std::fs::write(
+            std::path::PathBuf::from(stream),
+            "[ZoneTransfer]\r\nZoneId=3\r\n",
+        ) {
+            log::debug!("could not mark a downloaded file: {error}");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0);
+        let value = format!("0081;{stamp:x};WhatZap Desktop;");
+        if let Err(error) = std::process::Command::new("xattr")
+            .args(["-w", "com.apple.quarantine", &value])
+            .arg(path)
+            .status()
+            && !error.kind().eq(&std::io::ErrorKind::NotFound)
+        {
+            log::debug!("could not mark a downloaded file: {error}");
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = path;
 }
 
 /// Publishes a complete attachment at `path`, or at the first free
@@ -498,6 +536,7 @@ async fn publish_beside(temporary: &Path, path: &Path) -> io::Result<PathBuf> {
             match std::fs::hard_link(&temporary, &candidate) {
                 Ok(()) => {
                     let _ = std::fs::remove_file(&temporary);
+                    mark_downloaded_from_internet(&candidate);
                     return Ok(candidate);
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -515,7 +554,10 @@ async fn publish_beside(temporary: &Path, path: &Path) -> io::Result<PathBuf> {
                     #[cfg(windows)]
                     std::fs::remove_file(&candidate)?;
                     return match std::fs::rename(&temporary, &candidate) {
-                        Ok(()) => Ok(candidate),
+                        Ok(()) => {
+                            mark_downloaded_from_internet(&candidate);
+                            Ok(candidate)
+                        }
                         Err(error) => {
                             let _ = std::fs::remove_file(&candidate);
                             Err(error)
@@ -10413,13 +10455,16 @@ impl Worker {
                         note_save_dir(&save_dir, parent);
                     }
                     let event = match copy_unless_same_file(&source, &target) {
-                        Ok(()) => Event::Info(format!(
-                            "Saved {}",
-                            target.file_name().map_or_else(
-                                || name.clone(),
-                                |name| name.to_string_lossy().into_owned()
-                            )
-                        )),
+                        Ok(()) => {
+                            mark_downloaded_from_internet(&target);
+                            Event::Info(format!(
+                                "Saved {}",
+                                target.file_name().map_or_else(
+                                    || name.clone(),
+                                    |name| name.to_string_lossy().into_owned()
+                                )
+                            ))
+                        }
                         Err(error) => {
                             Event::Error(format!("Could not save the attachment: {error}"))
                         }
