@@ -113,19 +113,25 @@ impl Worker {
                 from_timestamp,
                 until_timestamp,
                 sender_id,
+                phone,
                 has_media,
                 limit,
+                before_timestamp,
+                before_id,
                 blocked_chats,
                 allowed_only,
                 expose_local_path,
             } => self.mcp_search_messages(
-                &query,
+                query.as_deref(),
                 chat_id.as_deref(),
                 from_timestamp,
                 until_timestamp,
                 sender_id.as_deref(),
+                phone.as_deref(),
                 has_media,
                 limit,
+                before_timestamp,
+                before_id.as_deref(),
                 &blocked_chats,
                 allowed_only.as_ref(),
                 expose_local_path,
@@ -203,12 +209,18 @@ impl Worker {
             McpReadRequest::ResolvePreview {
                 chat_id,
                 reply_to_message_id,
+                reply_to_chat_id,
                 reaction_target_id,
             } => self.mcp_resolve_preview(
                 &chat_id,
                 reply_to_message_id.as_deref(),
+                reply_to_chat_id.as_deref(),
                 reaction_target_id.as_deref(),
             ),
+            McpReadRequest::ForwardLimit {
+                from_chat_id,
+                message_ids,
+            } => self.mcp_forward_limit(&from_chat_id, &message_ids),
         };
         let _ = reply.send(result);
     }
@@ -709,20 +721,65 @@ impl Worker {
         }))
     }
 
+    /// Resolves a typed phone number to its canonical aliases and direct chat.
+    pub(super) fn phone_search_aliases(&self, raw: &str) -> Option<(Vec<String>, String, String)> {
+        let trimmed = raw.trim();
+        let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+        if digits.len() < 7
+            || digits.len() > 16
+            || !trimmed
+                .chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '(' | ')' | ' ' | '.'))
+        {
+            return None;
+        }
+        let direct = format!("{digits}@s.whatsapp.net");
+        let mut aliases = vec![direct.clone()];
+        for (lid, pn) in &self.lid_to_pn {
+            let pn_bare = pn.split('@').next().unwrap_or(pn);
+            if pn_bare == digits {
+                aliases.push(format!("{lid}@lid"));
+            }
+        }
+        // Also include the LID when the archive mapping has not been loaded yet.
+        if let Ok(lids) = self.archive.lids() {
+            for (lid, pn) in lids {
+                if pn == digits && !aliases.contains(&format!("{lid}@lid")) {
+                    aliases.push(format!("{lid}@lid"));
+                }
+            }
+        }
+        Some((aliases, direct, digits))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn mcp_search_messages(
         &self,
-        query: &str,
+        query: Option<&str>,
         chat_id: Option<&str>,
         from_timestamp: Option<i64>,
         until_timestamp: Option<i64>,
         sender_id: Option<&str>,
+        phone: Option<&str>,
         has_media: Option<bool>,
         limit: usize,
+        before_timestamp: Option<i64>,
+        before_id: Option<&str>,
         blocked_chats: &HashSet<ChatId>,
         allowed_only: Option<&HashSet<ChatId>>,
         expose_local_path: bool,
     ) -> Result<Value, String> {
+        if query.is_none()
+            && sender_id.is_none()
+            && phone.is_none()
+            && from_timestamp.is_none()
+            && until_timestamp.is_none()
+            && has_media.is_none()
+        {
+            return Err(
+                "Provide a search query, phone number, sender, date range, or media filter".into(),
+            );
+        }
         let locked_chats: HashSet<ChatId> = self
             .archive
             .chats()
@@ -731,91 +788,128 @@ impl Worker {
             .filter(|c| c.locked)
             .map(|c| c.id)
             .collect();
-
-        let extra_filters = from_timestamp.is_some()
-            || until_timestamp.is_some()
-            || sender_id.is_some()
-            || has_media.is_some();
-        let per_chat_cap = if extra_filters {
-            limit.saturating_mul(4).min(300)
-        } else {
-            limit
+        if let Some(cid) = chat_id
+            && !Self::chat_allowed(cid, locked_chats.contains(cid), blocked_chats, allowed_only)
+        {
+            return Err("Access to this chat is blocked".to_string());
+        }
+        let phone_info = match phone {
+            Some(raw) => Some(
+                self.phone_search_aliases(raw)
+                    .ok_or_else(|| "Invalid phone number filter".to_string())?,
+            ),
+            None => None,
         };
-
-        let raw_hits: Vec<Message> = if let Some(cid) = chat_id {
-            if !Self::chat_allowed(cid, locked_chats.contains(cid), blocked_chats, allowed_only) {
-                return Err("Access to this chat is blocked".to_string());
+        let mut senders = Vec::new();
+        if let Some((aliases, _, _)) = &phone_info {
+            senders.extend(aliases.iter().cloned());
+        }
+        if let Some(sender) = sender_id {
+            let canonical = self.canonical_str(sender);
+            if !senders.contains(&canonical) {
+                senders.push(canonical);
             }
-            self.archive
-                .search_chat_messages(cid, query, None, None, per_chat_cap)
-                .map_err(|e| format!("Archive error: {e}"))?
-        } else if let Some(allowed) = allowed_only {
-            // Query strictly inside each allowed chat so hits from disallowed chats
-            // can never crowd out allowed results.
-            let mut merged = Vec::new();
-            for cid in allowed {
-                if locked_chats.contains(cid) || blocked_chats.contains(cid) {
-                    continue;
-                }
-                if let Ok(hits) =
-                    self.archive
-                        .search_chat_messages(cid, query, None, None, per_chat_cap)
-                {
-                    merged.extend(hits);
-                }
-            }
-            merged.sort_by_key(|a| std::cmp::Reverse(a.timestamp));
-            merged
-        } else {
-            let cap = limit.saturating_mul(8).max(200);
-            self.archive
-                .search_messages(query, cap)
-                .map_err(|e| format!("Archive error: {e}"))?
+        }
+        let direct_chat = phone_info.as_ref().map(|(_, direct, _)| direct.clone());
+        let phone_digits = phone_info.as_ref().map(|(_, _, digits)| digits.clone());
+        let sender_only = phone_info.is_none() && sender_id.is_some();
+        let mut excluded: HashSet<String> = locked_chats.iter().cloned().collect();
+        excluded.extend(blocked_chats.iter().cloned());
+        let mut excluded: Vec<String> = excluded.into_iter().collect();
+        excluded.sort();
+        let allowed_chats = allowed_only.map(|set| set.iter().cloned().collect::<Vec<_>>());
+        let search = crate::archive::MessageSearchQuery {
+            text: query.map(String::from),
+            chat_id: chat_id.map(String::from),
+            senders,
+            sender_only,
+            direct_chat,
+            phone_digits,
+            excluded_chats: excluded,
+            allowed_chats,
+            from_timestamp,
+            until_timestamp,
+            has_media,
+            before_timestamp,
+            before_id: before_id.map(String::from),
+            limit,
         };
-
-        let items: Vec<Value> = raw_hits
+        let page = self
+            .archive
+            .search_messages_filtered(&search)
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let kept = page.messages;
+        let has_more = page.has_more;
+        let next_cursor = if has_more {
+            kept.last().map(|m| format!("{}:{}", m.timestamp, m.id))
+        } else {
+            None
+        };
+        let chats: HashMap<ChatId, (String, String)> = self
+            .archive
+            .chats()
+            .unwrap_or_default()
             .into_iter()
-            .filter(|m| {
-                if !Self::chat_allowed(
-                    &m.chat,
-                    locked_chats.contains(&m.chat),
-                    blocked_chats,
-                    allowed_only,
-                ) {
-                    return false;
-                }
-                if let Some(from_ts) = from_timestamp
-                    && m.timestamp < from_ts
-                {
-                    return false;
-                }
-                if let Some(until_ts) = until_timestamp
-                    && m.timestamp > until_ts
-                {
-                    return false;
-                }
-                if let Some(sender) = sender_id
-                    && m.sender != sender
-                {
-                    return false;
-                }
-                if let Some(want_media) = has_media
-                    && m.content.media().is_some() != want_media
-                {
-                    return false;
-                }
-                true
-            })
-            .take(limit)
-            .map(|m| {
-                let dl = self.is_media_downloading(&m.chat, &m.id, None);
-                serialize_message(&m, dl, expose_local_path)
+            .map(|chat| {
+                (
+                    chat.id,
+                    (
+                        if chat.name.is_empty() {
+                            String::new()
+                        } else {
+                            chat.name
+                        },
+                        Self::kind_str(chat.kind).to_string(),
+                    ),
+                )
             })
             .collect();
-
+        let contact_names: HashMap<String, String> = self
+            .archive
+            .contacts()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|c| {
+                c.display_name()
+                    .map(|name| (c.id.clone(), name.to_string()))
+            })
+            .collect();
+        let items: Vec<Value> = kept
+            .into_iter()
+            .map(|m| {
+                let dl = self.is_media_downloading(&m.chat, &m.id, None);
+                let mut value = serialize_message(&m, dl, expose_local_path);
+                if let Some(obj) = value.as_object_mut() {
+                    let (title, kind) = chats
+                        .get(&m.chat)
+                        .cloned()
+                        .unwrap_or_else(|| (String::new(), String::from("direct")));
+                    obj.insert(
+                        "chat_title".to_string(),
+                        json!(if title.is_empty() { &m.chat } else { &title }),
+                    );
+                    obj.insert(
+                        "chat_kind".to_string(),
+                        json!(if kind.is_empty() { "direct" } else { &kind }),
+                    );
+                    if m.sender_name
+                        .as_deref()
+                        .map(str::trim)
+                        .is_none_or(str::is_empty)
+                        && let Some(name) = contact_names.get(&m.sender)
+                    {
+                        obj.insert("sender_name".to_string(), json!(name));
+                    }
+                }
+                value
+            })
+            .collect();
         Ok(json!({
             "query": query,
+            "phone": phone,
             "count": items.len(),
+            "has_more": has_more,
+            "next_cursor": next_cursor,
             "messages": items,
         }))
     }
@@ -1390,6 +1484,7 @@ impl Worker {
         &self,
         chat_id: &str,
         reply_to_message_id: Option<&str>,
+        reply_to_chat_id: Option<&str>,
         reaction_target_id: Option<&str>,
     ) -> Result<Value, String> {
         let chat = self.archive.chat(chat_id).ok().flatten();
@@ -1400,20 +1495,61 @@ impl Worker {
             .unwrap_or_else(|| chat_id.to_string());
         let is_locked = chat.as_ref().is_some_and(|c| c.locked);
 
+        let source_chat_id = reply_to_chat_id.unwrap_or(chat_id);
+        let source = self.archive.chat(source_chat_id).ok().flatten();
+        let source_chat_title = source
+            .as_ref()
+            .map(|c| c.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| source_chat_id.to_string());
+        let source_is_locked = source.as_ref().is_some_and(|c| c.locked);
+        let cross_chat = source_chat_id != chat_id;
+        let mut private_reply_valid = !cross_chat;
+
         let quoted_preview = reply_to_message_id.and_then(|mid| {
-            let msg = self.archive.message(chat_id, mid).ok().flatten()?;
+            let msg = self.archive.message(source_chat_id, mid).ok().flatten()?;
+            let forwardable = !matches!(
+                msg.content,
+                Content::Revoked
+                    | Content::Unsupported { .. }
+                    | Content::GroupInvitation { .. }
+                    | Content::PhoneOnly { .. }
+                    | Content::Poll { .. }
+                    | Content::Interactive { .. }
+                    | Content::DisappearingTimer { .. }
+            ) && !msg.unsent_media()
+                && self
+                    .archive
+                    .raw(source_chat_id, mid)
+                    .ok()
+                    .flatten()
+                    .is_some();
+            if cross_chat {
+                let target_ok = self
+                    .archive
+                    .chat(chat_id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|c| c.kind == ChatKind::Direct);
+                private_reply_valid = target_ok
+                    && msg.private_reply_recipient().is_some()
+                    && self.canonical_str(&msg.sender) == self.canonical_str(chat_id);
+            }
             let sender_name = if msg.from_me {
                 "You".to_string()
             } else {
                 msg.sender_name
                     .clone()
                     .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| chat_title.clone())
+                    .unwrap_or_else(|| source_chat_title.clone())
             };
             Some(json!({
                 "message_id": msg.id,
                 "sender_name": sender_name,
                 "summary": msg.summary(),
+                "chat_id": if cross_chat { Some(source_chat_id.to_string()) } else { None },
+                "timestamp": msg.timestamp,
+                "forwardable": forwardable,
             }))
         });
 
@@ -1429,7 +1565,31 @@ impl Worker {
             "chat_title": chat_title,
             "is_locked": is_locked,
             "quoted_preview": quoted_preview,
+            "private_reply_valid": private_reply_valid,
+            "source_chat_title": source_chat_title,
+            "source_is_locked": source_is_locked,
             "target_message_summary": target_message_summary,
+            "target_message_exists": target_message_summary.is_some(),
+        }))
+    }
+
+    fn mcp_forward_limit(
+        &self,
+        from_chat_id: &str,
+        message_ids: &[String],
+    ) -> Result<Value, String> {
+        let chat = self.archive.chat(from_chat_id).ok().flatten();
+        let chat_title = chat
+            .as_ref()
+            .map(|c| c.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| from_chat_id.to_string());
+        let is_locked = chat.as_ref().is_some_and(|c| c.locked);
+        let limit = self.forward_limit(from_chat_id, message_ids);
+        Ok(json!({
+            "chat_title": chat_title,
+            "is_locked": is_locked,
+            "forward_limit": limit,
         }))
     }
 
@@ -1557,6 +1717,148 @@ impl Worker {
         })
     }
 
+    fn mcp_reply_target(
+        &self,
+        chat_id: &str,
+        reply: &Option<crate::mcp::McpReplyRef>,
+    ) -> Result<Option<ReplyTarget>, String> {
+        let Some(reply) = reply else {
+            return Ok(None);
+        };
+        if reply.message_id.trim().is_empty() {
+            return Err("Reply message id cannot be empty".into());
+        }
+        let target = ReplyTarget {
+            id: reply.message_id.clone(),
+            chat: reply.chat_id.clone(),
+        };
+        let source_id = reply.chat_id.as_deref().unwrap_or(chat_id);
+        if self
+            .archive
+            .chat(source_id)
+            .ok()
+            .flatten()
+            .is_some_and(|source| source.locked)
+        {
+            return Err("Blocked: source chat is locked".into());
+        }
+        if self
+            .archive
+            .message(source_id, &reply.message_id)
+            .ok()
+            .flatten()
+            .is_none()
+        {
+            return Err(format!(
+                "Cannot reply: message {} was not found in the source chat",
+                reply.message_id
+            ));
+        }
+        self.quote_target(chat_id, Some(&target))
+            .map_err(|_| "Cannot reply to that message in this chat".to_string())?;
+        Ok(Some(target))
+    }
+
+    fn validate_mcp_media_files(
+        files: &[crate::mcp::McpMediaFile],
+        view_once: bool,
+    ) -> Result<(), String> {
+        if files.is_empty() || files.len() > 20 {
+            return Err("Media request must contain between 1 and 20 files".into());
+        }
+        let mut previews = Vec::with_capacity(files.len());
+        for file in files {
+            if !file.path.is_absolute() {
+                return Err(format!(
+                    "Attachment path must be absolute: {}",
+                    file.path.display()
+                ));
+            }
+            let meta = std::fs::metadata(&file.path).map_err(|error| {
+                format!(
+                    "Attachment is not readable ({}): {error}",
+                    file.path.display()
+                )
+            })?;
+            std::fs::File::open(&file.path).map_err(|error| {
+                format!(
+                    "Attachment is not readable ({}): {error}",
+                    file.path.display()
+                )
+            })?;
+            if !meta.is_file() {
+                return Err(format!(
+                    "Attachment is not a regular file: {}",
+                    file.path.display()
+                ));
+            }
+            if meta.len() > crate::model::WHATSAPP_MAX_DOCUMENT_BYTES {
+                return Err(format!(
+                    "Attachment exceeds WhatsApp's 2 GB limit: {}",
+                    file.path.display()
+                ));
+            }
+            let mime = mime_guess2::from_path(&file.path)
+                .first_or_octet_stream()
+                .to_string();
+            previews.push(mime);
+        }
+        if view_once
+            && (files.len() != 1
+                || files.first().is_some_and(|file| file.as_document)
+                || !previews
+                    .first()
+                    .is_some_and(|m| m.starts_with("image/") || m.starts_with("video/")))
+        {
+            return Err("'view_once' requires a single image or video file".into());
+        }
+        Ok(())
+    }
+
+    fn send_mcp_media(
+        &mut self,
+        chat_id: ChatId,
+        files: Vec<crate::mcp::McpMediaFile>,
+        caption: Option<String>,
+        quoting: Option<ReplyTarget>,
+        view_once: bool,
+    ) -> Result<Value, String> {
+        Self::validate_mcp_media_files(&files, view_once)?;
+        let count = files.len();
+        let mut groups: Vec<(bool, Vec<std::path::PathBuf>)> = Vec::new();
+        for file in files {
+            match groups.last_mut() {
+                Some((as_doc, paths)) if *as_doc == file.as_document => {
+                    paths.push(file.path);
+                }
+                _ => groups.push((file.as_document, vec![file.path])),
+            }
+        }
+        let mut first = true;
+        for (documents, paths) in groups {
+            let group_caption = if first { caption.clone() } else { None };
+            let group_quote = if first { quoting.clone() } else { None };
+            self.send_files(
+                chat_id.clone(),
+                paths,
+                super::FileSendOptions {
+                    documents,
+                    view_once: view_once && first,
+                },
+                group_caption,
+                Vec::new(),
+                group_quote,
+            );
+            first = false;
+        }
+        Ok(json!({
+            "status": "queued_for_send",
+            "chat_id": chat_id,
+            "files": count,
+            "view_once": view_once,
+        }))
+    }
+
     /// Executes an approved write command via the standard WhatsApp send/react/draft paths.
     pub(super) fn handle_mcp_write(
         &mut self,
@@ -1590,33 +1892,73 @@ impl Worker {
             ));
             return;
         }
+        let locked_check = match &request {
+            McpWriteRequest::ForwardMessages { from_chat_id, .. } => {
+                Some((from_chat_id.as_str(), "Blocked: source chat is locked"))
+            }
+            McpWriteRequest::SendMessage { chat_id, .. }
+            | McpWriteRequest::SendMedia { chat_id, .. }
+            | McpWriteRequest::SendReaction { chat_id, .. }
+            | McpWriteRequest::SendBatch { chat_id, .. } => {
+                Some((chat_id.as_str(), "Blocked: target chat is locked"))
+            }
+            McpWriteRequest::SaveDraft { .. } => None,
+        };
+        if let Some((chat_id, error)) = locked_check
+            && self
+                .archive
+                .chat(chat_id)
+                .ok()
+                .flatten()
+                .is_some_and(|chat| chat.locked)
+        {
+            let _ = reply.send(Err(error.to_string()));
+            return;
+        }
         match request {
             McpWriteRequest::SendMessage {
                 chat_id,
                 text,
-                reply_to_message_id,
+                reply_to,
             } => {
-                if let Some(ref reply_id) = reply_to_message_id
-                    && self
-                        .archive
-                        .message(&chat_id, reply_id)
-                        .ok()
-                        .flatten()
-                        .is_none()
-                {
-                    let _ = reply.send(Err(format!(
-                        "Cannot reply: message {reply_id} was not found in this chat"
-                    )));
-                    return;
+                let quoting = match self.mcp_reply_target(&chat_id, &reply_to) {
+                    Ok(quoting) => quoting,
+                    Err(error) => {
+                        let _ = reply.send(Err(error));
+                        return;
+                    }
+                };
+                let reply_to_message_id = reply_to.as_ref().map(|r| r.message_id.clone());
+                match self.send_text(chat_id.clone(), text, quoting, Vec::new(), None) {
+                    Some(msg_id) => {
+                        let _ = reply.send(Ok(json!({
+                            "status": "queued_for_send",
+                            "chat_id": chat_id,
+                            "message_id": msg_id,
+                            "reply_to_message_id": reply_to_message_id,
+                        })));
+                    }
+                    None => {
+                        let _ = reply.send(Err("Could not queue the message for sending".into()));
+                    }
                 }
-                let quoting = reply_to_message_id.clone().map(ReplyTarget::from);
-                let msg_id = self.send_text(chat_id.clone(), text, quoting, Vec::new(), None);
-                let _ = reply.send(Ok(json!({
-                    "status": "queued_for_send",
-                    "chat_id": chat_id,
-                    "message_id": msg_id,
-                    "reply_to_message_id": reply_to_message_id,
-                })));
+            }
+            McpWriteRequest::SendMedia {
+                chat_id,
+                files,
+                caption,
+                reply_to,
+                view_once,
+            } => {
+                let quoting = match self.mcp_reply_target(&chat_id, &reply_to) {
+                    Ok(quoting) => quoting,
+                    Err(error) => {
+                        let _ = reply.send(Err(error));
+                        return;
+                    }
+                };
+                let result = self.send_mcp_media(chat_id, files, caption, quoting, view_once);
+                let _ = reply.send(result);
             }
             McpWriteRequest::SendReaction {
                 chat_id,
@@ -1641,6 +1983,171 @@ impl Worker {
                     "chat_id": chat_id,
                     "message_id": message_id,
                     "emoji": emoji,
+                })));
+            }
+            McpWriteRequest::ForwardMessages {
+                from_chat_id,
+                message_ids,
+                to_chats,
+                strip_forward_tag,
+            } => {
+                if to_chats.is_empty() {
+                    let _ = reply.send(Err("No forwarding destinations given".into()));
+                    return;
+                }
+                let limit = self.forward_limit(&from_chat_id, &message_ids);
+                if to_chats.len() > limit {
+                    let _ = reply.send(Err(format!(
+                        "Messages can be forwarded to at most {limit} chat(s)"
+                    )));
+                    return;
+                }
+                for message_id in &message_ids {
+                    if self
+                        .archive
+                        .message(&from_chat_id, message_id)
+                        .ok()
+                        .flatten()
+                        .is_none()
+                    {
+                        let _ = reply.send(Err(format!(
+                            "Cannot forward: message {message_id} was not found in the source chat"
+                        )));
+                        return;
+                    }
+                }
+                for target in &to_chats {
+                    if !self.forward_writable(target) {
+                        let _ = reply.send(Err(format!(
+                            "Blocked: destination chat {target} is locked or read-only"
+                        )));
+                        return;
+                    }
+                }
+                let strip = strip_forward_tag.unwrap_or(self.gb.strip_forward_tag);
+                for target in &to_chats {
+                    self.forward_messages_with_options(
+                        from_chat_id.clone(),
+                        message_ids.clone(),
+                        target.clone(),
+                        strip,
+                    );
+                }
+                let _ = reply.send(Ok(json!({
+                    "status": "queued_for_send",
+                    "from_chat_id": from_chat_id,
+                    "message_ids": message_ids,
+                    "to_chat_ids": to_chats,
+                    "strip_forward_tag": strip,
+                })));
+            }
+            McpWriteRequest::SendBatch { chat_id, actions } => {
+                // Validate every action before sending anything.
+                let mut prepared = Vec::with_capacity(actions.len());
+                for action in &actions {
+                    match action {
+                        crate::mcp::McpBatchAction::SendMessage { text, reply_to } => {
+                            if text.trim().is_empty() {
+                                let _ =
+                                    reply.send(Err("Batch message text cannot be empty".into()));
+                                return;
+                            }
+                            let quoting = match self.mcp_reply_target(&chat_id, reply_to) {
+                                Ok(quoting) => quoting,
+                                Err(error) => {
+                                    let _ = reply.send(Err(error));
+                                    return;
+                                }
+                            };
+                            prepared.push((action.clone(), quoting));
+                        }
+                        crate::mcp::McpBatchAction::SendMedia {
+                            files,
+                            reply_to,
+                            view_once,
+                            ..
+                        } => {
+                            if let Err(error) = Self::validate_mcp_media_files(files, *view_once) {
+                                let _ = reply.send(Err(error));
+                                return;
+                            }
+                            let quoting = match self.mcp_reply_target(&chat_id, reply_to) {
+                                Ok(quoting) => quoting,
+                                Err(error) => {
+                                    let _ = reply.send(Err(error));
+                                    return;
+                                }
+                            };
+                            prepared.push((action.clone(), quoting));
+                        }
+                        crate::mcp::McpBatchAction::SendReaction { message_id, .. } => {
+                            if self
+                                .archive
+                                .message(&chat_id, message_id)
+                                .ok()
+                                .flatten()
+                                .is_none()
+                            {
+                                let _ = reply.send(Err(format!(
+                                    "Cannot react: message {message_id} was not found in this chat"
+                                )));
+                                return;
+                            }
+                            prepared.push((action.clone(), None));
+                        }
+                    }
+                }
+                let mut results = Vec::with_capacity(prepared.len());
+                for (action, quoting) in prepared {
+                    let outcome: Result<Value, String> = match action {
+                        crate::mcp::McpBatchAction::SendMessage { text, .. } => {
+                            match self.send_text(chat_id.clone(), text, quoting, Vec::new(), None) {
+                                Some(id) => Ok(json!({
+                                    "kind": "send_message",
+                                    "status": "queued_for_send",
+                                    "message_id": id,
+                                })),
+                                None => Err("Could not queue the message for sending".into()),
+                            }
+                        }
+                        crate::mcp::McpBatchAction::SendMedia {
+                            files,
+                            caption,
+                            view_once,
+                            ..
+                        } => self
+                            .send_mcp_media(chat_id.clone(), files, caption, quoting, view_once)
+                            .map(|mut value| {
+                                value["kind"] = json!("send_media");
+                                value
+                            }),
+                        crate::mcp::McpBatchAction::SendReaction { message_id, emoji } => {
+                            self.react(chat_id.clone(), message_id.clone(), emoji.clone());
+                            Ok(json!({
+                                "kind": "send_reaction",
+                                "status": "sent",
+                                "message_id": message_id,
+                                "emoji": emoji,
+                            }))
+                        }
+                    };
+                    match outcome {
+                        Ok(value) => results.push(value),
+                        Err(error) => {
+                            let _ = reply.send(Ok(json!({
+                                "status": "partial_failure",
+                                "chat_id": chat_id,
+                                "results": results,
+                                "error": error,
+                            })));
+                            return;
+                        }
+                    }
+                }
+                let _ = reply.send(Ok(json!({
+                    "status": "queued_for_send",
+                    "chat_id": chat_id,
+                    "results": results,
                 })));
             }
             McpWriteRequest::SaveDraft { .. } => unreachable!(),

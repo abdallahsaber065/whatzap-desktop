@@ -2636,8 +2636,17 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.page = Page::Settings;
                 app.settings_tab = crate::model::SettingsTab::StorageFiles;
             }
-            mcp_choice @ ("mcp" | "mcp-agents" | "mcp-chats" | "mcp-webhooks" | "mcp-log"
-            | "mcp-popup" | "mcp-access-popup" | "mcp-queue" | "mcp-info") => {
+            mcp_choice @ ("mcp"
+            | "mcp-agents"
+            | "mcp-chats"
+            | "mcp-webhooks"
+            | "mcp-log"
+            | "mcp-popup"
+            | "mcp-countdown"
+            | "mcp-access-popup"
+            | "mcp-queue"
+            | "mcp-queue-countdown"
+            | "mcp-info") => {
                 let mut cfg = crate::mcp::config::McpConfig {
                     enabled: true,
                     port: crate::mcp::config::DEFAULT_MCP_PORT,
@@ -2907,6 +2916,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                             message_id: "msg_1".into(),
                             sender_name: SAMPLES[0].name.to_string(),
                             summary: "Document · contract_v2.pdf".into(),
+                            chat_id: None,
                         }),
                     },
                     reason: crate::mcp::approval::QueueReason::PopupTimedOut,
@@ -2945,8 +2955,20 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         app.settings_tab = crate::model::SettingsTab::Mcp;
                         app.mcp_ui.sub_tab = crate::model::McpSubTab::AccessLog;
                     }
-                    "mcp-queue" => {
+                    "mcp-queue" | "mcp-queue-countdown" => {
                         app.page = Page::McpQueue;
+                        if mcp_choice == "mcp-queue-countdown" {
+                            app.mcp_ui.queue_schedule_seq = 1;
+                            app.mcp_ui
+                                .queue_schedules
+                                .push(crate::app::mcp::QueueSendSchedule {
+                                    id: 1,
+                                    item_ids: vec!["q_demo_2".into()],
+                                    started: std::time::Instant::now(),
+                                    duration: std::time::Duration::from_secs(10),
+                                    trust: None,
+                                });
+                        }
                     }
                     "mcp-info" => {
                         app.page = Page::Chats;
@@ -2955,8 +2977,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                             view: crate::model::InfoView::Overview,
                         });
                     }
-                    "mcp-popup" => {
-                        let (tx, _rx) = tokio::sync::oneshot::channel();
+                    "mcp-popup" | "mcp-countdown" => {
+                        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
                         let demo_text = if is_ar {
                             "مرحباً! راجعت ملف العقد contract_v2.pdf وكل شيء جاهز للتوقيع غداً الساعة 10:00 صباحاً."
                         } else {
@@ -2978,15 +3000,25 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                                         message_id: "msg_1".into(),
                                         sender_name: SAMPLES[0].name.to_string(),
                                         summary: "Document · contract_v2.pdf".into(),
+                                        chat_id: None,
                                     }),
                                 },
                                 created_at: std::time::Instant::now(),
                                 timeout: std::time::Duration::from_secs(60),
+                                send_countdown_secs: 10,
                                 responder: Some(tx),
                             });
+                        if matches!(mcp_choice, "mcp-countdown") {
+                            app.mcp_ui.inline_countdown = Some(crate::app::mcp::InlineCountdown {
+                                request_id: "req_demo_1".into(),
+                                started: std::time::Instant::now(),
+                                duration: std::time::Duration::from_secs(10),
+                                decision: crate::mcp::approval::ApprovalDecision::AllowOnce,
+                            });
+                        }
                     }
                     "mcp-access-popup" => {
-                        let (tx, _rx) = tokio::sync::oneshot::channel();
+                        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
                         let req_chats = vec![
                             crate::mcp::approval::AccessChatItem {
                                 chat_id: SAMPLES[0].id.to_string(),
@@ -3040,6 +3072,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                             .iter()
                             .map(|c| (c.chat_id.clone(), true, c.requested_level))
                             .collect();
+                        app.mcp_ui.access_draft_request = Some("req_demo_access".into());
                         app.mcp_ui.active_approval = Some(
                             crate::mcp::approval::PendingWriteApproval {
                                 request_id: "req_demo_access".into(),
@@ -3060,12 +3093,57 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                                 },
                                 created_at: std::time::Instant::now(),
                                 timeout: std::time::Duration::from_secs(60),
+                                send_countdown_secs: 10,
                                 responder: Some(tx),
                             },
                         );
                     }
                     _ => {}
                 }
+            }
+            "search-phone" => {
+                let now = crate::util::now();
+                let sender = "491701111111@s.whatsapp.net";
+                let arabic = app.locale == crate::i18n::Locale::Arabic;
+                let hit = |id: &str, ago: i64, text: &str| {
+                    let mut row = message(SAMPLES[1].id, id, false, now - ago, Content::text(text));
+                    row.sender = sender.into();
+                    row.sender_name = Some(if arabic { "جوناس" } else { "Jonas" }.into());
+                    row
+                };
+                app.search = "491701111111".into();
+                app.search_hits = vec![
+                    hit(
+                        "search-phone-1",
+                        90,
+                        if arabic {
+                            "سأحضر عرض egui الليلة، هل نحتاج مقبساً إضافياً؟"
+                        } else {
+                            "I am bringing the egui demo tonight, do we need an extra adapter?"
+                        },
+                    ),
+                    hit(
+                        "search-phone-2",
+                        420,
+                        if arabic {
+                            "أرسلت رقمي 491701111111 إلى المجموعة للتنسيق."
+                        } else {
+                            "I shared my number 491701111111 in the group for coordinating."
+                        },
+                    ),
+                    hit(
+                        "search-phone-3",
+                        3600,
+                        if arabic {
+                            "الموعد غداً في السابعة، أراك هناك."
+                        } else {
+                            "Meetup is tomorrow at seven, see you there."
+                        },
+                    ),
+                ];
+                app.search_hits_has_more = true;
+                app.search_hits_loading = false;
+                app.page = Page::Chats;
             }
             "downloads" => {
                 app.gb.active_downloads = vec![

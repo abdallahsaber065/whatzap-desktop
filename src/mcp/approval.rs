@@ -7,12 +7,23 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use tokio::sync::oneshot;
+use tokio::sync::mpsc;
 
 use crate::mcp::config::ChatAccessLevel;
 use crate::model::{AccountId, ChatId};
 
-/// User or timeout decision on the single active write/access confirmation popup.
+/// Phase signal sent from the interface to a waiting MCP server call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApprovalSignal {
+    /// Final decision; the server completes the request.
+    Decision(ApprovalDecision),
+    /// The reader started a delayed-send countdown.
+    CountdownStarted,
+    /// The reader clicked Undo; the proposal is pending again with a fresh timeout.
+    ReturnedToPending,
+}
+
+/// User or timeout decision on a live write/access confirmation proposal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApprovalDecision {
     /// Reject this call permanently.
@@ -70,6 +81,63 @@ pub struct QuotedPreview {
     pub message_id: String,
     pub sender_name: String,
     pub summary: String,
+    /// Source chat for a cross-chat private reply; `None` means the target chat.
+    #[serde(default)]
+    pub chat_id: Option<ChatId>,
+}
+
+/// One local attachment shown in an MCP media proposal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaPreviewItem {
+    pub path: String,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    #[serde(default)]
+    pub as_document: bool,
+}
+
+/// One destination shown in a forwarding proposal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSummary {
+    pub chat_id: ChatId,
+    pub title: String,
+}
+
+/// One source message shown in a forwarding proposal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForwardMessagePreview {
+    pub chat_id: ChatId,
+    pub message_id: String,
+    pub sender_name: String,
+    pub summary: String,
+    pub timestamp: i64,
+}
+
+/// One ordered action in a single-chat MCP batch proposal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum McpBatchPreviewItem {
+    SendMessage {
+        text: String,
+        #[serde(default)]
+        reply_to: Option<QuotedPreview>,
+    },
+    SendMedia {
+        files: Vec<MediaPreviewItem>,
+        #[serde(default)]
+        caption: Option<String>,
+        #[serde(default)]
+        reply_to: Option<QuotedPreview>,
+        #[serde(default)]
+        view_once: bool,
+    },
+    SendReaction {
+        message_id: String,
+        emoji: String,
+        #[serde(default)]
+        target_summary: Option<String>,
+    },
 }
 
 /// One chat requested by an agent in a bulk `request_chat_access` call.
@@ -108,6 +176,26 @@ pub enum McpWritePreview {
         #[serde(default)]
         reply_to: Option<QuotedPreview>,
     },
+    SendMedia {
+        files: Vec<MediaPreviewItem>,
+        #[serde(default)]
+        caption: Option<String>,
+        #[serde(default)]
+        reply_to: Option<QuotedPreview>,
+        #[serde(default)]
+        view_once: bool,
+    },
+    ForwardMessages {
+        from_chat_id: ChatId,
+        from_chat_title: String,
+        messages: Vec<ForwardMessagePreview>,
+        to_chats: Vec<ChatSummary>,
+        #[serde(default)]
+        strip_forward_tag: Option<bool>,
+    },
+    SendBatch {
+        actions: Vec<McpBatchPreviewItem>,
+    },
     SendReaction {
         message_id: String,
         emoji: String,
@@ -125,17 +213,48 @@ impl McpWritePreview {
     pub const fn tool_name(&self) -> &'static str {
         match self {
             Self::SendMessage { .. } => "send_message",
+            Self::SendMedia { .. } => "send_media",
+            Self::ForwardMessages { .. } => "forward_messages",
+            Self::SendBatch { .. } => "send_batch",
             Self::SendReaction { .. } => "send_reaction",
             Self::AccessRequest { .. } => "request_chat_access",
         }
     }
 
     pub const fn is_message(&self) -> bool {
-        matches!(self, Self::SendMessage { .. })
+        matches!(
+            self,
+            Self::SendMessage { .. }
+                | Self::SendMedia { .. }
+                | Self::ForwardMessages { .. }
+                | Self::SendBatch { .. }
+        )
     }
 
     pub const fn is_access_request(&self) -> bool {
         matches!(self, Self::AccessRequest { .. })
+    }
+
+    pub const fn is_reaction(&self) -> bool {
+        matches!(self, Self::SendReaction { .. })
+    }
+
+    /// Whether approving this proposal starts a delayed-send countdown.
+    pub const fn requires_send_countdown(&self) -> bool {
+        !matches!(self, Self::SendReaction { .. } | Self::AccessRequest { .. })
+    }
+
+    /// Chats that should show a waiting-approval indicator for this proposal.
+    pub fn target_chat_ids(&self, primary_chat: &str) -> Vec<ChatId> {
+        match self {
+            Self::ForwardMessages { to_chats, .. } => {
+                to_chats.iter().map(|chat| chat.chat_id.clone()).collect()
+            }
+            Self::AccessRequest { chats, .. } => {
+                chats.iter().map(|chat| chat.chat_id.clone()).collect()
+            }
+            _ => vec![primary_chat.to_owned()],
+        }
     }
 
     /// Short preview for notifications and audit logs.
@@ -149,6 +268,23 @@ impl McpWritePreview {
                 }
                 preview
             }
+            Self::SendMedia { files, caption, .. } => {
+                let mut preview = format!("{} attachment(s)", files.len());
+                if let Some(text) = caption.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    let short: String = text.chars().take(80).collect();
+                    preview.push_str(": ");
+                    preview.push_str(&short);
+                }
+                preview
+            }
+            Self::ForwardMessages {
+                messages, to_chats, ..
+            } => format!(
+                "Forward {} message(s) to {} chat(s)",
+                messages.len(),
+                to_chats.len()
+            ),
+            Self::SendBatch { actions } => format!("{} action(s) in one chat", actions.len()),
             Self::SendReaction { emoji, .. } => {
                 if emoji.is_empty() {
                     "Remove reaction".to_string()
@@ -171,7 +307,7 @@ impl McpWritePreview {
     }
 }
 
-/// One live pending write/access call displayed in the custom WhatsApp-themed popup.
+/// One live pending write/access call rendered inline in the interface.
 pub struct PendingWriteApproval {
     pub request_id: String,
     pub agent_id: String,
@@ -184,7 +320,8 @@ pub struct PendingWriteApproval {
     pub preview: McpWritePreview,
     pub created_at: Instant,
     pub timeout: Duration,
-    pub responder: Option<oneshot::Sender<ApprovalDecision>>,
+    pub send_countdown_secs: u64,
+    pub responder: Option<mpsc::UnboundedSender<ApprovalSignal>>,
 }
 
 impl PendingWriteApproval {
@@ -194,7 +331,7 @@ impl PendingWriteApproval {
         self.timeout.saturating_sub(elapsed).as_secs_f32().max(0.0)
     }
 
-    /// Fraction in `[0.0, 1.0]` remaining for the animated countdown bar.
+    /// Fraction in `[0.0, 1.0]` remaining for the animated timeout bar.
     pub fn remaining_fraction(&self, now: Instant) -> f32 {
         let total = self.timeout.as_secs_f32().max(1.0);
         (self.remaining_secs(now) / total).clamp(0.0, 1.0)
@@ -204,10 +341,25 @@ impl PendingWriteApproval {
         now.saturating_duration_since(self.created_at) >= self.timeout
     }
 
+    /// Tells the server that a delayed-send countdown began.
+    pub fn countdown_started(&self) {
+        if let Some(tx) = &self.responder {
+            let _ = tx.send(ApprovalSignal::CountdownStarted);
+        }
+    }
+
+    /// Cancels a countdown, restores pending state, and tells the server to reset its idle timer.
+    pub fn return_to_pending(&mut self, now: Instant) {
+        self.created_at = now;
+        if let Some(tx) = &self.responder {
+            let _ = tx.send(ApprovalSignal::ReturnedToPending);
+        }
+    }
+
     /// Resolves the awaiting MCP server call if not already answered.
     pub fn resolve(&mut self, decision: ApprovalDecision) {
         if let Some(tx) = self.responder.take() {
-            let _ = tx.send(decision);
+            let _ = tx.send(ApprovalSignal::Decision(decision));
         }
     }
 }
@@ -215,7 +367,7 @@ impl PendingWriteApproval {
 impl Drop for PendingWriteApproval {
     fn drop(&mut self) {
         if let Some(tx) = self.responder.take() {
-            let _ = tx.send(ApprovalDecision::Deny);
+            let _ = tx.send(ApprovalSignal::Decision(ApprovalDecision::Deny));
         }
     }
 }
@@ -286,6 +438,82 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pending_approval_phase_signals_and_drop_deny() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut pending = PendingWriteApproval {
+            request_id: "req_phase".into(),
+            agent_id: "ag_1".into(),
+            agent_name: "Agent".into(),
+            agent_prefix: "wzmcp_12345678".into(),
+            agent_color_index: 0,
+            account_id: AccountId::first(),
+            chat_id: "1@s.whatsapp.net".into(),
+            chat_title: "Ada".into(),
+            preview: McpWritePreview::SendMessage {
+                text: "hello".into(),
+                reply_to: None,
+            },
+            created_at: Instant::now(),
+            timeout: Duration::from_secs(60),
+            send_countdown_secs: 10,
+            responder: Some(tx),
+        };
+        pending.countdown_started();
+        assert_eq!(rx.try_recv().unwrap(), ApprovalSignal::CountdownStarted);
+        let before = pending.created_at;
+        pending.return_to_pending(before + Duration::from_secs(3));
+        assert_eq!(rx.try_recv().unwrap(), ApprovalSignal::ReturnedToPending);
+        assert!(pending.created_at > before);
+        pending.resolve(ApprovalDecision::AllowOnce);
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            ApprovalSignal::Decision(ApprovalDecision::AllowOnce)
+        );
+        assert!(rx.try_recv().is_err());
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let pending = PendingWriteApproval {
+            request_id: "req_drop".into(),
+            agent_id: "ag_1".into(),
+            agent_name: "Agent".into(),
+            agent_prefix: "wzmcp_12345678".into(),
+            agent_color_index: 0,
+            account_id: AccountId::first(),
+            chat_id: "1@s.whatsapp.net".into(),
+            chat_title: "Ada".into(),
+            preview: McpWritePreview::SendReaction {
+                message_id: "m1".into(),
+                emoji: "👍".into(),
+                target_summary: None,
+            },
+            created_at: Instant::now(),
+            timeout: Duration::from_secs(60),
+            send_countdown_secs: 10,
+            responder: Some(tx),
+        };
+        drop(pending);
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            ApprovalSignal::Decision(ApprovalDecision::Deny)
+        );
+        assert!(
+            !McpWritePreview::SendReaction {
+                message_id: "m1".into(),
+                emoji: "👍".into(),
+                target_summary: None,
+            }
+            .requires_send_countdown()
+        );
+        assert!(
+            McpWritePreview::SendMessage {
+                text: "hi".into(),
+                reply_to: None,
+            }
+            .requires_send_countdown()
+        );
+    }
+
+    #[test]
     fn encrypted_review_queue_round_trip_hides_message_bodies_on_disk() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mcp_review_queue.enc");
@@ -304,6 +532,7 @@ mod tests {
                     message_id: "m1".into(),
                     sender_name: "Ahmed".into(),
                     summary: "Let me know!".into(),
+                    chat_id: None,
                 }),
             },
             reason: QueueReason::PopupTimedOut,

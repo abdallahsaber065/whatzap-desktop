@@ -3486,6 +3486,11 @@ struct TextSelectionRows {
 /// beneath the header, which a vibrant window lays over it.
 fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     let palette = app.palette;
+    let inline_account = app.account().id.clone();
+    let inline_proposal = app
+        .mcp_inline_proposal(&inline_account, &chat.id)
+        .map(|(proposal, _)| proposal);
+    let inline_locale = app.locale;
     // Taken up front: `names_or` below borrows the rest of `app` for the
     // whole function, so a pending scroll must come out before that.
     let pending_scroll = app.scroll_page.take();
@@ -3541,6 +3546,13 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     let mut reveal = std::mem::take(&mut app.reveal_cursor);
     // Check out the conversation while drawing rows and collecting actions.
     let mut conversation = app.conversations.remove(&chat.id).unwrap_or_default();
+    let inline_reaction_attached = inline_proposal.as_ref().is_some_and(|proposal| {
+        matches!(
+            &proposal.preview,
+            crate::mcp::approval::McpWritePreview::SendReaction { message_id, .. }
+                if conversation.messages.iter().any(|m| &m.id == message_id)
+        )
+    });
     // The row the reader was looking at when older history was asked for, and
     // whether that page is still on its way.
     let keep_place = conversation.keep_place.clone();
@@ -4351,6 +4363,22 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                         &mut actions,
                                     )
                                 };
+                                if inline_reaction_attached
+                                    && let Some(proposal) = &inline_proposal
+                                    && matches!(
+                                        &proposal.preview,
+                                        crate::mcp::approval::McpWritePreview::SendReaction { message_id, .. }
+                                            if message_id == &message.id
+                                    )
+                                {
+                                    super::mcp_inline::reaction_proposal_inline(
+                                        ui,
+                                        &palette,
+                                        inline_locale,
+                                        proposal,
+                                        &mut actions,
+                                    );
+                                }
                                 if keep_place.as_deref() == Some(message.id.as_str())
                                     && let Some(rect) = ui.ctx().data(|data| {
                                         data.get_temp::<egui::Rect>(
@@ -4839,6 +4867,24 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                         let rect = view_rect(ui);
                         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                             typing_bubble(ui, &view, &typing);
+                        });
+                    }
+                    if let Some(proposal) = &inline_proposal
+                        && !(inline_reaction_attached
+                            && matches!(
+                                &proposal.preview,
+                                crate::mcp::approval::McpWritePreview::SendReaction { .. }
+                            ))
+                    {
+                        let rect = view_rect(ui);
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                            super::mcp_inline::transcript_proposal(
+                                ui,
+                                &palette,
+                                inline_locale,
+                                proposal,
+                                &mut actions,
+                            );
                         });
                     }
                     ui.add_space(4.0);

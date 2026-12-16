@@ -138,7 +138,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     egui::StrokeKind::Inside,
                 );
                 let header_icon = match preview {
-                    McpWritePreview::SendMessage { .. } => Icon::Send,
+                    McpWritePreview::SendMessage { .. }
+                    | McpWritePreview::SendMedia { .. }
+                    | McpWritePreview::ForwardMessages { .. }
+                    | McpWritePreview::SendBatch { .. } => Icon::Send,
                     McpWritePreview::SendReaction { .. } => Icon::Smile,
                     McpWritePreview::AccessRequest { .. } => Icon::Shield,
                 };
@@ -158,6 +161,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         McpWritePreview::AccessRequest { .. } => (
                             gettext(locale, "Agent requests access to chats"),
                             gettext(locale, "Select which chats to allow for this agent"),
+                        ),
+                        _ => (
+                            gettext(locale, "Agent wants to send a message"),
+                            gettext(locale, "Review before WhatZap Desktop sends this to WhatsApp"),
                         ),
                     };
                     theme::text(ui, heading, theme::bold(17.0), palette.text);
@@ -331,6 +338,16 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                         });
                                     });
                             });
+                        }
+                        McpWritePreview::SendMedia { .. }
+                        | McpWritePreview::ForwardMessages { .. }
+                        | McpWritePreview::SendBatch { .. } => {
+                            theme::paragraph(
+                                ui,
+                                preview.short_summary(),
+                                theme::regular(13.5),
+                                palette.text,
+                            );
                         }
                         McpWritePreview::SendReaction {
                             message_id,

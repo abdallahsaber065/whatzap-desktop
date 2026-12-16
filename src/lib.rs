@@ -1,5 +1,7 @@
 //! ZapFast internals exposed for diagnostics and tests.
 
+#![recursion_limit = "256"]
+
 pub mod a11y;
 pub mod account;
 pub mod animation;

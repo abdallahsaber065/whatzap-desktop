@@ -91,7 +91,7 @@ pub fn initialize_result() -> Value {
             "title": "WhatZap Desktop MCP",
             "version": SERVER_VERSION
         },
-        "instructions": "Local WhatZap Desktop MCP server. Read tools respect per-chat access controls and strictly hide locked chats. Use list_contacts (scope: 'all') or search_chats (include_restricted_metadata: true) to discover unlocked chats you cannot read yet, then call request_chat_access to ask the user for access in bulk. Media attachments expose live download_state and can be fetched via download_media. Mutating tools (send_message, send_reaction, request_chat_access) may require interactive confirmation or move to the user's Review Queue / Phone Relay."
+        "instructions": "Local WhatZap Desktop MCP server. Read tools respect per-chat access controls and strictly hide locked chats. Use list_contacts (scope: 'all') or search_chats (include_restricted_metadata: true) to discover unlocked chats you cannot read yet, then call request_chat_access to ask the user for access in bulk. Media attachments expose live download_state and can be fetched via download_media. Mutating tools (send_message, send_media, forward_messages, send_batch, send_reaction, request_chat_access) use inline approvals, optional delayed-send countdown, and the Review Queue / Phone Relay."
     })
 }
 
@@ -155,7 +155,7 @@ pub fn tools_list() -> Value {
             },
             {
                 "name": "request_chat_access",
-                "description": "Request read-only or full access to one or more unlocked chats you currently lack access to (up to 20 per call). Shows a single bulk approval popup in WhatZap Desktop (or queues in Review Queue / Phone Relay if busy or away). Locked chats cannot be requested.",
+                "description": "Request read-only or full access to one or more unlocked chats you currently lack access to (up to 20 per call). Shows a floating bulk access-request panel in WhatZap Desktop (or queues in Review Queue / Phone Relay if busy or away). Locked chats cannot be requested.",
                 "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
                 "inputSchema": {
                     "type": "object",
@@ -237,18 +237,19 @@ pub fn tools_list() -> Value {
             },
             {
                 "name": "search_messages",
-                "description": "Search message text, captions, and document filenames within one chat_id or across all allowed chats. Locked and blocked chats are automatically excluded internally.",
+                "description": "Search message text, captions, filenames, or all messages from/involving a phone number across all allowed chats, or within one chat_id. At least one of query, phone, sender_id, date range, or has_media is required. Supports cursor pagination. Locked and blocked chats are automatically excluded.",
                 "annotations": { "readOnlyHint": true, "openWorldHint": false },
                 "inputSchema": {
                     "type": "object",
-                    "required": ["query"],
                     "properties": {
                         "query": { "type": "string", "minLength": 1 },
+                        "phone": { "type": "string", "description": "Phone number to find messages sent by, in the direct chat with, mentioning, or containing that number." },
                         "chat_id": { "type": "string" },
                         "from_timestamp": { "type": "integer", "description": "Optional minimum Unix timestamp (inclusive)." },
                         "until_timestamp": { "type": "integer", "description": "Optional maximum Unix timestamp (inclusive)." },
-                        "sender_id": { "type": "string", "description": "Optional sender JID filter." },
+                        "sender_id": { "type": "string", "description": "Optional exact sender JID filter." },
                         "has_media": { "type": "boolean", "description": "Optional filter to require or exclude media attachments." },
+                        "cursor": { "type": "string", "description": "Opaque cursor returned by a previous search_messages call." },
                         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
                     }
                 }
@@ -417,7 +418,7 @@ pub fn tools_list() -> Value {
             },
             {
                 "name": "send_message",
-                "description": "Send a WhatsApp text message (optionally replying to reply_to_message_id). Subject to per-chat access controls and user approval popup.",
+                "description": "Send a WhatsApp text message, optionally replying in this chat or privately to a group message sender's direct chat with reply_to_chat_id. With attachments use send_media or send_batch. Subject to per-chat access controls and inline approval/countdown.",
                 "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
                 "inputSchema": {
                     "type": "object",
@@ -427,14 +428,94 @@ pub fn tools_list() -> Value {
                         "text": { "type": "string", "minLength": 1, "maxLength": 4096 },
                         "reply_to_message_id": {
                             "type": "string",
-                            "description": "Optional WhatsApp message_id in this chat to quote/reply to."
+                            "description": "Optional WhatsApp message_id to quote/reply to."
+                        },
+                        "reply_to_chat_id": {
+                            "type": "string",
+                            "description": "Optional source chat_id for a private reply to a group message sender's direct chat."
+                        }
+                    }
+                }
+            },
+            {
+                "name": "send_media",
+                "description": "Send one or more local attachments with an optional caption on the first, optionally replying or privately replying. Paths must be absolute local files; previews show paths clearly and nothing uploads before approval and countdown.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "files"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "files": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 20,
+                            "items": {
+                                "type": "object",
+                                "required": ["path"],
+                                "properties": {
+                                    "path": { "type": "string", "description": "Absolute local file path." },
+                                    "as_document": { "type": "boolean", "default": false }
+                                }
+                            }
+                        },
+                        "caption": { "type": "string", "maxLength": 4096 },
+                        "reply_to_message_id": { "type": "string" },
+                        "reply_to_chat_id": { "type": "string" },
+                        "view_once": { "type": "boolean", "default": false }
+                    }
+                }
+            },
+            {
+                "name": "forward_messages",
+                "description": "Forward one or more messages from a source chat to one or more destination chats, respecting WhatsApp forward limits and app settings. Subject to per-chat access controls and approval/countdown.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["from_chat_id", "message_ids", "to_chat_ids"],
+                    "properties": {
+                        "from_chat_id": { "type": "string" },
+                        "message_ids": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string" } },
+                        "to_chat_ids": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string" } },
+                        "strip_forward_tag": { "type": "boolean" }
+                    }
+                }
+            },
+            {
+                "name": "send_batch",
+                "description": "Send an ordered batch of actions to one target chat with a single approval, such as a photo with caption as a reply followed by text or reactions. Paths must be absolute local files.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "actions"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "actions": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 20,
+                            "items": {
+                                "type": "object",
+                                "required": ["type"],
+                                "properties": {
+                                    "type": { "type": "string", "enum": ["send_message", "send_media", "send_reaction"] },
+                                    "text": { "type": "string", "maxLength": 4096 },
+                                    "files": { "type": "array", "items": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" }, "as_document": { "type": "boolean" } } } },
+                                    "caption": { "type": "string", "maxLength": 4096 },
+                                    "view_once": { "type": "boolean" },
+                                    "reply_to_message_id": { "type": "string" },
+                                    "reply_to_chat_id": { "type": "string" },
+                                    "message_id": { "type": "string" },
+                                    "emoji": { "type": "string", "maxLength": 16 }
+                                }
+                            }
                         }
                     }
                 }
             },
             {
                 "name": "send_reaction",
-                "description": "Send or remove an emoji reaction on a message. Pass empty emoji string to remove reaction. Subject to per-chat access controls and user approval popup.",
+                "description": "Send or remove an emoji reaction on a message. Pass empty emoji string to remove reaction. Subject to per-chat access controls and inline approval.",
                 "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
                 "inputSchema": {
                     "type": "object",

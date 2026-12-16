@@ -69,6 +69,10 @@ pub struct Account {
     pub search: String,
     pub search_selected: Option<ChatId>,
     pub search_hits: Vec<Message>,
+    /// Whether another page of message search hits is available.
+    pub search_hits_has_more: bool,
+    /// Whether a page of message search hits is on its way from the worker.
+    pub search_hits_loading: bool,
     /// When the text last typed into the chat list's search is scanned for.
     /// Waiting out the typing makes a word cost one scan, not one per letter.
     pub search_due: Option<Instant>,
@@ -230,6 +234,8 @@ impl Account {
             search: String::new(),
             search_selected: None,
             search_hits: Vec::new(),
+            search_hits_has_more: false,
+            search_hits_loading: false,
             search_due: None,
             search_keys: RefCell::new(HashMap::new()),
             forward_titles: RefCell::default(),

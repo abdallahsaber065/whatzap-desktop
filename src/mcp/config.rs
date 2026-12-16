@@ -11,8 +11,14 @@ use crate::model::{AccountId, ChatId};
 
 /// Default localhost port for the Streamable HTTP MCP server.
 pub const DEFAULT_MCP_PORT: u16 = 3847;
-/// Default seconds before a pending write-approval popup auto-denies.
+/// Default seconds before a pending write-approval proposal times out to Review Queue.
 pub const DEFAULT_APPROVAL_TIMEOUT_SECS: u64 = 60;
+/// Default countdown in seconds after approval before an MCP send is dispatched.
+pub const DEFAULT_SEND_COUNTDOWN_SECS: u64 = 10;
+/// Maximum configurable send countdown in seconds.
+pub const MAX_SEND_COUNTDOWN_SECS: u64 = 30;
+/// Segmented choices offered in MCP settings.
+pub const SEND_COUNTDOWN_PRESETS: [u64; 5] = [0, 5, 10, 15, 30];
 /// Default audit log retention window in days.
 pub const DEFAULT_AUDIT_RETENTION_DAYS: u32 = 30;
 /// Default maximum audit log entries retained.
@@ -400,9 +406,12 @@ pub struct McpConfig {
     /// Automatically pause MCP & webhook traffic while App Lock is active.
     #[serde(default = "default_true")]
     pub pause_when_locked: bool,
-    /// Seconds before pending write-guard popups move to Review Queue.
+    /// Seconds before pending write-guard proposals move to Review Queue.
     #[serde(default = "default_approval_timeout")]
     pub approval_timeout_secs: u64,
+    /// Seconds after local approval before a send is dispatched; 0 sends immediately.
+    #[serde(default = "default_send_countdown")]
+    pub send_countdown_secs: u64,
     /// When false, message content previews are stored as `[redacted]` in the audit log.
     #[serde(default)]
     pub log_message_previews: bool,
@@ -428,6 +437,7 @@ impl Default for McpConfig {
             port: DEFAULT_MCP_PORT,
             pause_when_locked: true,
             approval_timeout_secs: DEFAULT_APPROVAL_TIMEOUT_SECS,
+            send_countdown_secs: DEFAULT_SEND_COUNTDOWN_SECS,
             log_message_previews: false,
             audit_retention_days: DEFAULT_AUDIT_RETENTION_DAYS,
             audit_max_rows: DEFAULT_AUDIT_MAX_ROWS,
@@ -440,6 +450,11 @@ impl Default for McpConfig {
 }
 
 impl McpConfig {
+    /// Effective send countdown in seconds, clamped to the supported range.
+    pub fn send_countdown(&self) -> u64 {
+        self.send_countdown_secs.min(MAX_SEND_COUNTDOWN_SECS)
+    }
+
     pub fn endpoint_url(&self) -> String {
         format!("http://127.0.0.1:{}/mcp", self.port)
     }
@@ -540,6 +555,9 @@ const fn default_port() -> u16 {
 const fn default_approval_timeout() -> u64 {
     DEFAULT_APPROVAL_TIMEOUT_SECS
 }
+const fn default_send_countdown() -> u64 {
+    DEFAULT_SEND_COUNTDOWN_SECS
+}
 const fn default_retention_days() -> u32 {
     DEFAULT_AUDIT_RETENTION_DAYS
 }
@@ -562,6 +580,21 @@ fn default_webhook_events() -> BTreeSet<WebhookEventKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn send_countdown_defaults_to_ten_and_clamps_to_thirty() {
+        let cfg = McpConfig::default();
+        assert_eq!(cfg.send_countdown_secs, 10);
+        assert_eq!(cfg.send_countdown(), 10);
+        let mut loaded: McpConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(loaded.send_countdown_secs, 10);
+        loaded.send_countdown_secs = 99;
+        assert_eq!(loaded.send_countdown(), MAX_SEND_COUNTDOWN_SECS);
+        for value in SEND_COUNTDOWN_PRESETS {
+            loaded.send_countdown_secs = value;
+            assert_eq!(loaded.send_countdown(), value);
+        }
+    }
 
     #[test]
     fn encrypted_config_round_trip_hides_secrets_on_disk() {

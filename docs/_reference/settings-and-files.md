@@ -288,6 +288,14 @@ name or description, in the interface language or in English.
   `ZAPFAST_GIPHY_KEY` at compile time to include a default key. The earlier
   `FASTSAPP_GIPHY_KEY` remains a fallback for existing builds.
 
+**MCP & Webhooks** controls the loopback MCP server, agent keys and chat
+permissions, write-approval timeout, send countdown after approval (**Off**,
+**5s**, **10s**, **15s**, or **30s**, default **10s**), audit-log preview
+storage, and outbound webhooks. MCP attachments must be absolute local file
+paths and are uploaded only after approval and the countdown. The **MCP Queue**
+page and Phone Approval Relay share the same encrypted Review Queue and send
+countdown; **Undo** during a countdown leaves queued items waiting.
+
 **Account** edits your WhatsApp name, About, and picture, and unlinks this
 computer. **Files** shows the archive, the downloads folder (which you can
 change; earlier downloads stay where they are), and this run's log.

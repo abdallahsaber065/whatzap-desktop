@@ -461,7 +461,7 @@ fn show_server_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     ui,
                     gettext(
                         locale,
-                        "Automatically denies unconfirmed sends after countdown",
+                        "Unhandled proposals move to the Review Queue after this long",
                     ),
                     theme::regular(11.5),
                     palette.secondary,
@@ -486,6 +486,47 @@ fn show_server_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     .clicked()
                     {
                         app.actions.push(Action::McpSetApprovalTimeout(secs));
+                    }
+                }
+            });
+        });
+
+        row_divider(ui, &palette);
+
+        // Delayed send countdown
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                theme::text(
+                    ui,
+                    gettext(locale, "Send countdown after approval"),
+                    theme::medium(13.5),
+                    palette.text,
+                );
+                theme::text(
+                    ui,
+                    gettext(
+                        locale,
+                        "Wait this long before sending so you can undo a mistaken approval",
+                    ),
+                    theme::regular(11.5),
+                    palette.secondary,
+                );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                for secs in crate::mcp::config::SEND_COUNTDOWN_PRESETS.into_iter().rev() {
+                    let active = config.send_countdown_secs == secs;
+                    let label = if secs == 0 {
+                        gettext(locale, "Off").into_owned()
+                    } else {
+                        format!("{secs}s")
+                    };
+                    let (bg, fg) = if active {
+                        (palette.accent, palette.on_accent)
+                    } else {
+                        (palette.panel, palette.secondary)
+                    };
+                    if seg_pill_btn(ui, &label, bg, fg, palette.surface_hover, active).clicked() {
+                        app.actions.push(Action::McpSetSendCountdown(secs));
                     }
                 }
             });

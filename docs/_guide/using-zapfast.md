@@ -772,7 +772,11 @@ contact list, and Escape closes the dialog.
 
 The search bar finds chats by name, number, or latest message; searches all
 messages stored on this computer; and finds contacts without an existing chat.
-Names match as they do in **New chat**: each word you type can start a word of
+Typing a full phone number searches every unlocked chat of the active account
+for messages sent by that number, messages in its direct chat, mentions, and
+text containing the number; it never crosses accounts or shows locked chats.
+Message results load in pages, with **Load more** below the list when older
+matches exist. Names match as they do in **New chat**: each word you type can start a word of
 the name, in order, so `will shak` finds William Shakespeare. Case and accents in
 names do not matter: `angela` finds Ângela. Use `↑`/`↓` to select a matching chat and Enter to open it ready for typing.
 Click a message result to jump to it, or a contact to start a chat. Use
@@ -1118,6 +1122,38 @@ joined show **Join**, and **Refresh** updates the cached community overview.
 text/code and ZIP files, and opens PDFs in the built-in viewer with search,
 thumbnails, zoom, and copying. **MCP Queue** manages the local MCP server,
 approval queue, agent permissions, and outbound webhooks.
+
+## MCP approvals and tools
+
+The local MCP server (`Settings > MCP & Webhooks > Server`) accepts AI agent
+tool calls only on loopback. Pending writes appear inside the target chat as
+inline proposal bubbles, with proposed reactions attached to their message
+and access requests as a floating panel on the right below the header. The app
+does not open the target chat for you: the chat-list avatar shows a waiting
+badge and a toast or notification names the waiting chat. Clicking the
+notification opens the account and chat with the proposal. Pending proposals
+never enter archived messages, search, selection, copy, exports, unread counts,
+or receipts.
+
+A message, media, forwarding, or batch proposal starts a send countdown after
+you approve it. **Settings > MCP & Webhooks > Server** offers **Off**, **5s**,
+**10s**, **15s**, and **30s** (default **10s**). During the countdown the bubble
+shows the remaining seconds and **Undo**, which returns the proposal to pending
+approval without declining the agent. Proposed reactions and access grants
+apply immediately without a countdown. **Review later** and timed-out or busy
+requests go to **MCP Queue**; its Send actions use the same countdown and
+**Undo** leaves items queued. Closing the app during a countdown sends nothing
+and leaves queued items in place.
+
+MCP write tools include **send_message** (same-chat replies and cross-chat
+private replies to a group sender), **send_media**, **forward_messages**,
+**send_batch** (ordered actions limited to one target chat), **send_reaction**,
+**save_draft**, and **request_chat_access**. Attachment paths must be absolute
+local files; previews show file names, paths, kinds, and sizes, and no bytes are
+uploaded until approval and the countdown finish. **search_messages** accepts
+text, a phone number, sender, dates, media filter, chat, and cursor pagination,
+returning chat titles/kinds and respecting locked, blocked, and allowlist
+rules. The **MCP Queue** page also supports the Phone Approval Relay.
 
 ## Screen readers
 

@@ -330,7 +330,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         )
                         .clicked()
                         {
-                            app.actions.push(Action::McpQueueApproveAll);
+                            app.actions.push(Action::McpQueueScheduleSendAll);
                         }
                     });
                 }
@@ -706,6 +706,11 @@ fn draw_queue_card(
                                 });
                             }
                         }
+                        McpWritePreview::SendMedia { .. }
+                        | McpWritePreview::ForwardMessages { .. }
+                        | McpWritePreview::SendBatch { .. } => {
+                            super::mcp_inline::preview_body(ui, palette, locale, &item.preview);
+                        }
                         McpWritePreview::SendReaction {
                             message_id,
                             emoji,
@@ -929,7 +934,49 @@ fn draw_queue_card(
             ui.add_space(12.0);
 
             // 3. Action bar
-            if item.preview.is_access_request() {
+            let scheduled = app
+                .mcp_ui
+                .queue_schedules
+                .iter()
+                .find(|schedule| schedule.item_ids.iter().any(|id| id == &item.id))
+                .cloned();
+            if let Some(schedule) = scheduled {
+                let now = std::time::Instant::now();
+                let secs = schedule.remaining_secs(now);
+                let elapsed = now
+                    .saturating_duration_since(schedule.started)
+                    .as_secs_f32();
+                let fraction = (1.0 - elapsed / schedule.duration.as_secs_f32().max(0.1))
+                    .clamp(0.0, 1.0);
+                ui.horizontal_wrapped(|ui| {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Sending in {secs}s")
+                            .replace("{secs}", &secs.to_string()),
+                        theme::medium(12.0),
+                        palette.accent,
+                    );
+                    let (bar_rect, _) = ui.allocate_exact_size(vec2(120.0, 4.0), Sense::hover());
+                    ui.painter().rect_filled(bar_rect, 2.0, palette.surface);
+                    let fill = bar_rect.with_max_x(bar_rect.left() + bar_rect.width() * fraction);
+                    ui.painter().rect_filled(fill, 2.0, palette.accent);
+                    if compact_pill_button(
+                        ui,
+                        gettext(locale, "Undo").as_ref(),
+                        Icon::X,
+                        palette.surface,
+                        palette.surface_hover,
+                        palette.text,
+                        Some(palette.outline),
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::McpQueueUndo {
+                            schedule: schedule.id,
+                        });
+                    }
+                });
+            } else if item.preview.is_access_request() {
                 let grants: Vec<(ChatId, ChatAccessLevel)> = app
                     .mcp_ui
                     .queue_access_choices
@@ -1005,13 +1052,13 @@ fn draw_queue_card(
                     )
                     .clicked()
                     {
-                        app.actions.push(Action::McpQueueApprove {
+                        app.actions.push(Action::McpQueueScheduleSend {
                             item_id: item.id.clone(),
                             trust: None,
                         });
                     }
 
-                    if item.preview.is_message()
+                    if matches!(item.preview, McpWritePreview::SendMessage { .. })
                         && compact_pill_button(
                             ui,
                             gettext(locale, "Save as Draft").as_ref(),
@@ -1026,25 +1073,26 @@ fn draw_queue_card(
                         app.actions.push(Action::McpQueueSaveDraft(item.id.clone()));
                     }
 
-                    if compact_pill_button(
-                        ui,
-                        gettext(locale, "Send & always allow in chat").as_ref(),
-                        Icon::Shield,
-                        palette.panel,
-                        palette.surface_hover,
-                        palette.text,
-                        Some(palette.outline),
-                    )
-                    .on_hover_text(
-                        gettext(
-                            locale,
-                            "Sends now and auto-approves future writes in this chat for {agent} only",
+                    if super::mcp_inline::supports_chat_trust(&item.preview)
+                        && compact_pill_button(
+                            ui,
+                            gettext(locale, "Send & always allow in chat").as_ref(),
+                            Icon::Shield,
+                            palette.panel,
+                            palette.surface_hover,
+                            palette.text,
+                            Some(palette.outline),
                         )
-                        .replace("{agent}", &item.agent_name),
-                    )
-                    .clicked()
+                        .on_hover_text(
+                            gettext(
+                                locale,
+                                "Sends now and auto-approves future writes in this chat for {agent} only",
+                            )
+                            .replace("{agent}", &item.agent_name),
+                        )
+                        .clicked()
                     {
-                        app.actions.push(Action::McpQueueApprove {
+                        app.actions.push(Action::McpQueueScheduleSend {
                             item_id: item.id.clone(),
                             trust: Some(McpQueueTrust::AlwaysForChat),
                         });

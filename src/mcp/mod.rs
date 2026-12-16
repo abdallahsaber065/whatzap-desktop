@@ -86,13 +86,16 @@ pub enum McpReadRequest {
         expose_local_path: bool,
     },
     SearchMessages {
-        query: String,
+        query: Option<String>,
         chat_id: Option<ChatId>,
         from_timestamp: Option<i64>,
         until_timestamp: Option<i64>,
         sender_id: Option<String>,
+        phone: Option<String>,
         has_media: Option<bool>,
         limit: usize,
+        before_timestamp: Option<i64>,
+        before_id: Option<String>,
         blocked_chats: HashSet<ChatId>,
         allowed_only: Option<HashSet<ChatId>>,
         expose_local_path: bool,
@@ -152,7 +155,13 @@ pub enum McpReadRequest {
     ResolvePreview {
         chat_id: ChatId,
         reply_to_message_id: Option<String>,
+        reply_to_chat_id: Option<ChatId>,
         reaction_target_id: Option<String>,
+    },
+    /// Reads the source chat's WhatsApp forward limit for a message selection.
+    ForwardLimit {
+        from_chat_id: ChatId,
+        message_ids: Vec<String>,
     },
 }
 
@@ -165,18 +174,68 @@ pub struct McpDownloadMediaRequest {
     pub wait_secs: u64,
 }
 
+/// Explicit quote target for an MCP outgoing message or attachment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpReplyRef {
+    pub message_id: String,
+    pub chat_id: Option<ChatId>,
+}
+
+/// One local file attachment to dispatch through the worker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpMediaFile {
+    pub path: PathBuf,
+    pub as_document: bool,
+}
+
+/// One action in a single-chat MCP batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpBatchAction {
+    SendMessage {
+        text: String,
+        reply_to: Option<McpReplyRef>,
+    },
+    SendMedia {
+        files: Vec<McpMediaFile>,
+        caption: Option<String>,
+        reply_to: Option<McpReplyRef>,
+        view_once: bool,
+    },
+    SendReaction {
+        message_id: String,
+        emoji: String,
+    },
+}
+
 /// Approved write request dispatched from MCP to an account worker.
 #[derive(Debug)]
 pub enum McpWriteRequest {
     SendMessage {
         chat_id: ChatId,
         text: String,
-        reply_to_message_id: Option<String>,
+        reply_to: Option<McpReplyRef>,
+    },
+    SendMedia {
+        chat_id: ChatId,
+        files: Vec<McpMediaFile>,
+        caption: Option<String>,
+        reply_to: Option<McpReplyRef>,
+        view_once: bool,
     },
     SendReaction {
         chat_id: ChatId,
         message_id: String,
         emoji: String,
+    },
+    ForwardMessages {
+        from_chat_id: ChatId,
+        message_ids: Vec<String>,
+        to_chats: Vec<ChatId>,
+        strip_forward_tag: Option<bool>,
+    },
+    SendBatch {
+        chat_id: ChatId,
+        actions: Vec<McpBatchAction>,
     },
     SaveDraft {
         chat_id: ChatId,

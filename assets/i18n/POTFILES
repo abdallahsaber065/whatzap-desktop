@@ -59,6 +59,7 @@ src/block_detect.rs
 src/ui/files.rs
 src/ui/mcp.rs
 src/ui/mcp_approval.rs
+src/ui/mcp_inline.rs
 src/ui/mcp_queue.rs
 src/ui/video_editor.rs
 src/i18n.rs

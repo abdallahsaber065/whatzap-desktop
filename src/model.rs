@@ -1449,7 +1449,7 @@ impl Content {
 
     /// The text fields the archive search matches (its `SEARCHED_TEXT`), so
     /// a preview is built from the same set.
-    fn searchable_fields(&self) -> Vec<&str> {
+    pub(crate) fn searchable_fields(&self) -> Vec<&str> {
         match self {
             Self::Text { text, .. } | Self::Interactive { text, .. } => vec![text],
             Self::Image { caption, .. } | Self::Video { caption, .. } => {
@@ -4418,6 +4418,8 @@ pub enum Action {
     GoToReplied(String),
     /// Updates chat-list search text.
     Search(String),
+    /// Loads the next page of chat-list message search hits.
+    MoreSearchHits,
     /// Manually checks GitHub for a newer signed release right now.
     CheckForUpdates,
     ShowUpdate,
@@ -4843,8 +4845,22 @@ pub enum Action {
     McpSetPauseWhenLocked(bool),
     /// Toggles storing redacted vs short previews in the encrypted audit log.
     McpSetLogPreviews(bool),
-    /// Updates write-guard popup timeout seconds.
+    /// Updates write-guard proposal timeout seconds.
     McpSetApprovalTimeout(u64),
+    /// Updates the delayed-send countdown in seconds (`0` disables the delay).
+    McpSetSendCountdown(u64),
+    /// Starts the countdown for the active inline send proposal.
+    McpInlineApprove {
+        request_id: String,
+    },
+    /// Cancels the active countdown and returns the proposal to pending approval.
+    McpInlineUndo {
+        request_id: String,
+    },
+    /// Opens or closes the inline proposal's secondary actions menu.
+    McpInlineToggleMenu {
+        open: bool,
+    },
     /// Immediately disables the MCP server, pauses all webhooks, and denies pending popups.
     McpKillSwitch,
     /// Opens the Create/Edit Agent dialog (pre-populating draft state).
@@ -4909,10 +4925,21 @@ pub enum Action {
     McpClearAuditLog,
     /// Exports the audit log to a JSON file via file picker.
     McpExportAuditLog,
-    /// Approves and sends a queued write item (optionally granting trust for THIS agent only).
+    /// Approves and sends a queued write item immediately (used internally/Phone Relay).
     McpQueueApprove {
         item_id: String,
         trust: Option<McpQueueTrust>,
+    },
+    /// Starts the send countdown for one queued write item.
+    McpQueueScheduleSend {
+        item_id: String,
+        trust: Option<McpQueueTrust>,
+    },
+    /// Starts one shared send countdown for all currently queued write items.
+    McpQueueScheduleSendAll,
+    /// Cancels a scheduled Review Queue send and leaves its items queued.
+    McpQueueUndo {
+        schedule: u64,
     },
     /// Saves a queued `send_message` item into that chat's persistent WhatsApp draft.
     McpQueueSaveDraft(String),

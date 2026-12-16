@@ -484,6 +484,37 @@ fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
     })
 }
 
+/// Filters for [`Archive::search_messages_filtered`].
+#[derive(Clone, Debug, Default)]
+pub struct MessageSearchQuery {
+    pub text: Option<String>,
+    pub chat_id: Option<String>,
+    pub senders: Vec<String>,
+    /// When true, only exact sender matches count; otherwise phone/name
+    /// searches also include direct chats, mentions and matching text.
+    pub sender_only: bool,
+    pub direct_chat: Option<String>,
+    pub phone_digits: Option<String>,
+    /// Chats (locked/blocked) excluded before counting matches, so paging
+    /// cannot starve results behind hidden rows.
+    pub excluded_chats: Vec<String>,
+    /// When set, only these chat ids may match.
+    pub allowed_chats: Option<Vec<String>>,
+    pub from_timestamp: Option<i64>,
+    pub until_timestamp: Option<i64>,
+    pub has_media: Option<bool>,
+    pub before_timestamp: Option<i64>,
+    pub before_id: Option<String>,
+    pub limit: usize,
+}
+
+/// One page of filtered archive search results.
+#[derive(Clone, Debug, Default)]
+pub struct MessageSearchPage {
+    pub messages: Vec<Message>,
+    pub has_more: bool,
+}
+
 /// The columns [`searched_message`] reads, in its order.
 const SEARCH_COLUMNS: &str = "chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, thumbnail, mentions, forwarded, delivered_at, read_at, history_order";
 
@@ -2110,6 +2141,140 @@ impl Archive {
         let mut statement = self.connection.prepare(&sql)?;
         let rows = statement.query_map(params![chat, limit as i64], searched_message)?;
         rows.collect()
+    }
+
+    /// Shared filtered message search used by the UI and MCP. Phone/sender
+    /// filters resolve aliases in the worker, while this query applies text,
+    /// chat, date, media, cursor and involvement matching.
+    pub fn search_messages_filtered(
+        &self,
+        query: &MessageSearchQuery,
+    ) -> Result<MessageSearchPage> {
+        let target_filtered = !query.senders.is_empty()
+            || query.direct_chat.is_some()
+            || query.phone_digits.is_some();
+        let limit = query.limit.max(1);
+        let excluded_json = (!query.excluded_chats.is_empty())
+            .then(|| serde_json::to_string(&query.excluded_chats).ok())
+            .flatten();
+        let allowed_json = query
+            .allowed_chats
+            .as_ref()
+            .and_then(|chats| serde_json::to_string(chats).ok());
+        let pattern = query
+            .text
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(search_pattern);
+        let sql = format!(
+            "SELECT {SEARCH_COLUMNS}
+             FROM messages
+             WHERE json_valid(content)
+               AND json_extract(content, '$.kind') != 'disappearing_timer'
+               AND (?1 IS NULL OR chat = ?1)
+               AND (?2 IS NULL OR {SEARCHED_TEXT} LIKE ?2 ESCAPE '\\')
+               AND (?3 IS NULL OR timestamp >= ?3)
+               AND (?4 IS NULL OR timestamp <= ?4)
+               AND (?5 IS NULL OR (json_extract(content, '$.media') IS NOT NULL) = ?5)
+               AND (?6 IS NULL OR timestamp < ?6 OR (timestamp = ?6 AND (COALESCE(history_order, 9223372036854775807), rowid) <
+                    (SELECT COALESCE(history_order, 9223372036854775807), rowid
+                     FROM messages WHERE id = ?7 ORDER BY timestamp DESC, rowid DESC LIMIT 1)))
+               AND (?9 IS NULL OR chat NOT IN (SELECT value FROM json_each(?9)))
+               AND (?10 IS NULL OR chat IN (SELECT value FROM json_each(?10)))
+             ORDER BY timestamp DESC, COALESCE(history_order, 9223372036854775807) DESC, rowid DESC
+             LIMIT ?8"
+        );
+        let mut statement = self.connection.prepare(&sql)?;
+        let mut hits: Vec<Message> = Vec::new();
+        let mut has_more = false;
+        let mut cursor_timestamp = query.before_timestamp;
+        let mut cursor_id = query.before_id.clone();
+        let chunk = if target_filtered || query.has_media.is_some() {
+            limit.saturating_mul(8).max(200)
+        } else {
+            limit.saturating_add(1).max(64)
+        };
+        loop {
+            let media_filter = query.has_media;
+            let rows = statement.query_map(
+                params![
+                    query.chat_id,
+                    pattern,
+                    query.from_timestamp,
+                    query.until_timestamp,
+                    media_filter,
+                    cursor_timestamp,
+                    cursor_id,
+                    chunk as i64,
+                    excluded_json,
+                    allowed_json,
+                ],
+                searched_message,
+            )?;
+            let mut raw_count = 0usize;
+            let mut last_raw: Option<(i64, String)> = None;
+            for row in rows {
+                let message = row?;
+                raw_count += 1;
+                last_raw = Some((message.timestamp, message.id.clone()));
+                if let Some(want_media) = query.has_media
+                    && message.content.media().is_some() != want_media
+                {
+                    continue;
+                }
+                if target_filtered {
+                    let sender_ok = query.senders.iter().any(|sender| sender == &message.sender);
+                    let direct_ok = query
+                        .direct_chat
+                        .as_deref()
+                        .is_some_and(|chat| chat == message.chat);
+                    let mention_ok = query
+                        .senders
+                        .iter()
+                        .any(|alias| message.mentions.iter().any(|mention| &mention.id == alias));
+                    let text_ok = query.phone_digits.as_deref().is_some_and(|digits| {
+                        message.content.searchable_fields().iter().any(|field| {
+                            let field_digits: String =
+                                field.chars().filter(char::is_ascii_digit).collect();
+                            field_digits.contains(digits)
+                        })
+                    });
+                    let matched = if query.sender_only {
+                        sender_ok
+                    } else {
+                        sender_ok || direct_ok || mention_ok || text_ok
+                    };
+                    if !matched {
+                        continue;
+                    }
+                }
+                hits.push(message);
+                if hits.len() > limit {
+                    has_more = true;
+                    break;
+                }
+            }
+            if has_more || raw_count < chunk {
+                break;
+            }
+            let Some((timestamp, id)) = last_raw else {
+                break;
+            };
+            if cursor_timestamp == Some(timestamp) && cursor_id.as_deref() == Some(id.as_str()) {
+                break;
+            }
+            cursor_timestamp = Some(timestamp);
+            cursor_id = Some(id);
+        }
+        if hits.len() > limit {
+            has_more = true;
+            hits.truncate(limit);
+        }
+        Ok(MessageSearchPage {
+            messages: hits,
+            has_more,
+        })
     }
 
     /// Searches visible message text, filenames, polls, contacts, and places.
@@ -4841,6 +5006,128 @@ pub(crate) mod tests {
         assert_eq!(archive.chat(id).unwrap().unwrap().muted_until, Some(0));
         archive.set_muted_at(id, None, 300).unwrap();
         assert_eq!(archive.chat(id).unwrap().unwrap().muted_until, None);
+    }
+
+    #[test]
+    fn filtered_phone_search_finds_senders_direct_chat_mentions_and_pages() {
+        let archive = Archive::in_memory().expect("opens");
+        let number = "15550001111";
+        let peer = format!("{number}@s.whatsapp.net");
+        let group = "1234@g.us";
+        let other = "15550002222@s.whatsapp.net";
+        archive.ensure_chat(&peer, "Ada").unwrap();
+        archive.ensure_chat(group, "Group").unwrap();
+        let mut messages = Vec::new();
+        let mut direct = message(&peer, "direct-1", 10, false);
+        direct.sender = peer.clone();
+        messages.push(direct);
+        let mut sent = message(group, "group-sent", 20, false);
+        sent.sender = peer.clone();
+        sent.content = Content::text("hello from Ada");
+        messages.push(sent);
+        let mut mentioned = message(group, "group-mention", 30, false);
+        mentioned.sender = other.into();
+        mentioned.mentions = vec![crate::model::MentionRef {
+            user: number.into(),
+            id: peer.clone(),
+        }];
+        messages.push(mentioned);
+        let mut text_number = message(group, "group-number", 40, false);
+        text_number.sender = other.into();
+        text_number.content = Content::text("call 1555 000 1111 later");
+        messages.push(text_number);
+        let mut unrelated = message(group, "group-other", 50, false);
+        unrelated.sender = other.into();
+        unrelated.content = Content::text("nothing related");
+        messages.push(unrelated);
+        for message in &messages {
+            archive.insert_message(message, None).unwrap();
+        }
+        let mut query = MessageSearchQuery {
+            senders: vec![peer.clone()],
+            direct_chat: Some(peer.clone()),
+            phone_digits: Some(number.into()),
+            limit: 2,
+            ..Default::default()
+        };
+        let first = archive.search_messages_filtered(&query).unwrap();
+        let ids: Vec<&str> = first.messages.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["group-number", "group-mention"]);
+        assert!(first.has_more);
+        let last = first.messages.last().unwrap();
+        query.before_timestamp = Some(last.timestamp);
+        query.before_id = Some(last.id.clone());
+        let second = archive.search_messages_filtered(&query).unwrap();
+        let ids: Vec<&str> = second.messages.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["group-sent", "direct-1"]);
+        assert!(!second.has_more);
+
+        let sender_only = archive
+            .search_messages_filtered(&MessageSearchQuery {
+                senders: vec![peer.clone()],
+                sender_only: true,
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(sender_only.messages.iter().all(|m| m.sender == peer));
+        assert_eq!(
+            sender_only
+                .messages
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            ["group-sent", "direct-1"]
+        );
+    }
+
+    #[test]
+    fn filtered_search_excludes_chats_and_allows_only_chosen_ones() {
+        let archive = Archive::in_memory().expect("opens");
+        let hidden = "hidden@g.us";
+        let allowed = "allowed@s.whatsapp.net";
+        let other = "other@s.whatsapp.net";
+        for (chat, name) in [(hidden, "Hidden"), (allowed, "Allowed"), (other, "Other")] {
+            archive.ensure_chat(chat, name).unwrap();
+        }
+        for (chat, id, ts) in [
+            (hidden, "h1", 50),
+            (hidden, "h2", 40),
+            (other, "o1", 30),
+            (allowed, "a1", 10),
+        ] {
+            let mut row = message(chat, id, ts, false);
+            row.content = Content::text("needle");
+            archive.insert_message(&row, None).unwrap();
+        }
+        let page = archive
+            .search_messages_filtered(&MessageSearchQuery {
+                text: Some("needle".into()),
+                excluded_chats: vec![hidden.into()],
+                allowed_chats: Some(vec![allowed.into()]),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            page.messages
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            ["a1"]
+        );
+        assert!(!page.has_more);
+
+        let excluded = archive
+            .search_messages_filtered(&MessageSearchQuery {
+                text: Some("needle".into()),
+                excluded_chats: vec![hidden.into(), other.into()],
+                limit: 1,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(excluded.messages[0].id, "a1");
+        assert!(!excluded.has_more, "hidden rows must not cause paging");
     }
 
     #[test]

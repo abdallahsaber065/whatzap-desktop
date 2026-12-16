@@ -26,6 +26,7 @@ pub mod lock_widgets;
 pub mod login;
 pub mod mcp;
 pub mod mcp_approval;
+pub mod mcp_inline;
 pub mod mcp_queue;
 pub mod message_info;
 pub mod new_group;
@@ -72,7 +73,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && app.chat_view()
         && app.dialog.is_none()
         && !app.show_update
-        && !mcp_approval::is_open(app)
         && app.picker.is_none()
         && app.reaction_target.is_none()
         && app.recording.is_none()
@@ -135,7 +135,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     image_editor::show(app, ctx);
     overlay::finish(ctx);
     drop_target(app, ctx);
-    mcp_approval::show(app, ctx);
+    mcp_inline::show_access_panel(app, ctx);
     update::show(app, ctx);
     toasts(app, ctx);
     focus_ring(app, ctx);

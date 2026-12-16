@@ -2482,6 +2482,7 @@ impl App {
         // The backend ends its call on the way out; the surface goes with it.
         let removed = self.accounts[index].id.clone();
         self.mcp.unregister_account(&removed);
+        self.cancel_mcp_for_account(&removed);
         self.forget_call_of(&removed);
         self.clear_account_notifications(&removed);
         let dirs = self.accounts[index].dirs.clone();
@@ -2536,6 +2537,8 @@ impl App {
             self.close_locked_folder();
             self.search.clear();
             self.search_hits.clear();
+            self.search_hits_has_more = false;
+            self.search_hits_loading = false;
         }
         self.window_hidden = true;
         self.window_focused = false;
@@ -3641,6 +3644,8 @@ impl App {
             self.close_locked_folder();
             self.search.clear();
             self.search_hits.clear();
+            self.search_hits_has_more = false;
+            self.search_hits_loading = false;
         }
         self.label_filter = label;
         self.chat_filter = ChatFilter::All;
@@ -3798,7 +3803,12 @@ impl App {
         ]
         .iter()
         .any(|text| crate::util::search_matches(&crate::util::search_key(text), needle))
-            || crate::model::phone_of(me).is_some_and(|phone| phone.contains(needle))
+            || crate::model::phone_of(me).is_some_and(|phone| {
+                phone.contains(needle)
+                    || self
+                        .search_phone_digits()
+                        .is_some_and(|digits| phone.contains(&digits))
+            })
     }
 
     fn person_name(&self, id: &str, hint: Option<&str>) -> String {
@@ -4157,7 +4167,12 @@ impl App {
                         .community_name
                         .as_deref()
                         .is_some_and(|name| self.name_matches(name, &needle))
-                    || chat.phone().is_some_and(|phone| phone.contains(&needle))
+                    || chat.phone().is_some_and(|phone| {
+                        phone.contains(&needle)
+                            || self
+                                .search_phone_digits()
+                                .is_some_and(|digits| phone.contains(&digits))
+                    })
                     || chat
                         .last
                         .as_ref()
@@ -4227,11 +4242,12 @@ impl App {
                 contact
                     .display_name()
                     .is_some_and(|name| self.name_matches(name, &needle))
-                    || contact
-                        .id
-                        .split('@')
-                        .next()
-                        .is_some_and(|phone| phone.contains(&needle))
+                    || contact.id.split('@').next().is_some_and(|phone| {
+                        phone.contains(&needle)
+                            || self
+                                .search_phone_digits()
+                                .is_some_and(|digits| phone.contains(&digits))
+                    })
             })
             .collect();
         contacts
@@ -5074,6 +5090,29 @@ impl App {
                         .into_iter()
                         .filter(|message| self.chat(&message.chat).is_none_or(|chat| !chat.locked))
                         .collect();
+                    self.search_hits_loading = false;
+                    self.search_hits_has_more = self.search_hits.len() >= 50;
+                }
+            }
+            Event::SearchHitsHasMore { query, has_more } => {
+                if query == self.search.trim() {
+                    self.search_hits_has_more = has_more && !self.search_hits.is_empty();
+                    self.search_hits_loading = false;
+                }
+            }
+            Event::SearchHitsMore {
+                query,
+                messages,
+                has_more,
+            } => {
+                if query == self.search.trim() {
+                    let older: Vec<Message> = messages
+                        .into_iter()
+                        .filter(|message| self.chat(&message.chat).is_none_or(|chat| !chat.locked))
+                        .collect();
+                    self.search_hits.extend(older);
+                    self.search_hits_has_more = has_more;
+                    self.search_hits_loading = false;
                 }
             }
             Event::Incoming {
@@ -7039,6 +7078,7 @@ impl App {
                 self.new_contact_dialog_request = None;
                 self.new_contact_pending = false;
                 let account = self.account().id.clone();
+                self.cancel_mcp_for_account(&account);
                 self.poll_voting.clear();
                 self.interactive_sending.clear();
                 self.poll_creating = false;
@@ -7236,6 +7276,8 @@ impl App {
         self.locked_folder = true;
         self.search.clear();
         self.search_hits.clear();
+        self.search_hits_has_more = false;
+        self.search_hits_loading = false;
         self.chat_lock_check.borrow_mut().take();
         self.clear_chat_lock_entry();
         self.dialog = None;
@@ -7516,6 +7558,21 @@ impl App {
         self.cached_key(name, |key| crate::util::search_matches(key, needle))
     }
 
+    /// Digits of a phone-like search query (digits plus usual phone
+    /// punctuation), used to match chat and contact numbers.
+    fn search_phone_digits(&self) -> Option<String> {
+        let trimmed = self.search.trim();
+        let mut digits = String::new();
+        for c in trimmed.chars() {
+            if c.is_ascii_digit() {
+                digits.push(c);
+            } else if !matches!(c, '+' | '-' | '(' | ')' | ' ' | '.') {
+                return None;
+            }
+        }
+        (digits.len() >= 3).then_some(digits)
+    }
+
     fn cached_key(&self, text: &str, hit: impl Fn(&str) -> bool) -> bool {
         if let Some(key) = self.search_keys.borrow().get(text) {
             return hit(key.as_str());
@@ -7530,9 +7587,12 @@ impl App {
     fn request_search(&mut self) {
         self.search_due = None;
         let query = self.search.trim().to_owned();
+        self.search_hits_loading = false;
+        self.search_hits_has_more = false;
         if query.is_empty() || self.locked_folder_open() || self.secret_code_matched() {
             return;
         }
+        self.search_hits_loading = true;
         self.backend.send(Command::SearchMessages { query });
     }
 
@@ -8261,6 +8321,8 @@ impl App {
             self.close_locked_folder();
             self.search.clear();
             self.search_hits.clear();
+            self.search_hits_has_more = false;
+            self.search_hits_loading = false;
         }
         let account = self.account().id.clone();
         self.pending_notifications
@@ -12490,6 +12552,8 @@ impl App {
                             self.close_locked_folder();
                             self.search.clear();
                             self.search_hits.clear();
+                            self.search_hits_has_more = false;
+                            self.search_hits_loading = false;
                         }
                     }
                     Err(err) => {
@@ -13469,6 +13533,8 @@ impl App {
                     self.close_locked_folder();
                     self.search.clear();
                     self.search_hits.clear();
+                    self.search_hits_has_more = false;
+                    self.search_hits_loading = false;
                 }
                 self.chat_filter = filter;
                 self.label_filter = None;
@@ -13523,6 +13589,8 @@ impl App {
                     self.close_locked_folder();
                     self.search.clear();
                     self.search_hits.clear();
+                    self.search_hits_has_more = false;
+                    self.search_hits_loading = false;
                 }
                 self.show_archived = show;
                 self.unread_kept.clear();
@@ -13540,6 +13608,8 @@ impl App {
                     }
                     self.search.clear();
                     self.search_hits.clear();
+                    self.search_hits_has_more = false;
+                    self.search_hits_loading = false;
                 }
             }
             Action::OpenUnreadIn { account, chat } => {
@@ -13572,6 +13642,8 @@ impl App {
                         self.close_locked_folder();
                         self.search.clear();
                         self.search_hits.clear();
+                        self.search_hits_has_more = false;
+                        self.search_hits_loading = false;
                     }
                     self.backend.send(Command::LoadStarred);
                 }
@@ -13812,11 +13884,35 @@ impl App {
                 if !self.chat_lock_authenticated() && !self.secret_code_matched() {
                     self.close_locked_folder();
                 }
+                self.search_hits_loading = false;
+                self.search_hits_has_more = false;
                 if query.is_empty() || self.locked_folder_open() || self.secret_code_matched() {
                     self.search_hits.clear();
+                    self.search_hits_has_more = false;
+                    self.search_hits_loading = false;
                     self.search_due = None;
                 } else {
                     self.search_due = Some(Instant::now() + SEARCH_DELAY);
+                }
+            }
+            Action::MoreSearchHits => {
+                let query = self.search.trim().to_owned();
+                if !query.is_empty()
+                    && self.search_hits_has_more
+                    && !self.search_hits_loading
+                    && !self.locked_folder_open()
+                    && !self.secret_code_matched()
+                    && let Some(last) = self
+                        .search_hits
+                        .last()
+                        .map(|hit| (hit.timestamp, hit.id.clone()))
+                {
+                    self.search_hits_loading = true;
+                    self.backend.send(Command::SearchMessagesPage {
+                        query,
+                        before_timestamp: last.0,
+                        before_id: last.1,
+                    });
                 }
             }
             Action::OpenChatSearch => self.open_chat_search(),
@@ -14038,12 +14134,16 @@ impl App {
                 self.close_locked_folder();
                 self.search.clear();
                 self.search_hits.clear();
+                self.search_hits_has_more = false;
+                self.search_hits_loading = false;
             }
             Action::SetChatLockCode(code) => {
                 self.settings.set_chat_lock_code(code.as_deref());
                 self.close_locked_folder();
                 self.search.clear();
                 self.search_hits.clear();
+                self.search_hits_has_more = false;
+                self.search_hits_loading = false;
                 self.mark_settings_dirty();
             }
             Action::SettingsChanged => {
@@ -14460,6 +14560,10 @@ impl App {
             | Action::McpSetPauseWhenLocked(_)
             | Action::McpSetLogPreviews(_)
             | Action::McpSetApprovalTimeout(_)
+            | Action::McpSetSendCountdown(_)
+            | Action::McpInlineApprove { .. }
+            | Action::McpInlineUndo { .. }
+            | Action::McpInlineToggleMenu { .. }
             | Action::McpKillSwitch
             | Action::McpOpenAgentDialog(_)
             | Action::McpSaveAgentDraft
@@ -14481,6 +14585,9 @@ impl App {
             | Action::McpClearAuditLog
             | Action::McpExportAuditLog
             | Action::McpQueueApprove { .. }
+            | Action::McpQueueScheduleSend { .. }
+            | Action::McpQueueScheduleSendAll
+            | Action::McpQueueUndo { .. }
             | Action::McpQueueSaveDraft(_)
             | Action::McpQueueDismiss(_)
             | Action::McpQueueUpdateText { .. }
@@ -15120,6 +15227,8 @@ impl App {
             self.close_locked_folder();
             self.search.clear();
             self.search_hits.clear();
+            self.search_hits_has_more = false;
+            self.search_hits_loading = false;
         }
         self.copy_rows
             .lock()
@@ -30461,6 +30570,65 @@ mod tests {
             .collect();
         assert_eq!(queries, ["eng"]);
         assert!(app.search_due.is_none());
+    }
+
+    #[test]
+    fn message_search_hits_load_more_appends_and_ignores_stale_queries() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let chat = "1@s.whatsapp.net";
+        let other = "2@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Ada".into()));
+        app.chats.push(Chat::new(other.into(), "Bob".into()));
+        app.search = "needle".into();
+        app.search_hits = vec![message(chat, "m3", 300)];
+        app.search_hits_has_more = true;
+        app.apply(Action::MoreSearchHits, &ctx);
+        assert!(app.search_hits_loading);
+        let command = std::iter::from_fn(|| commands.try_recv().ok())
+            .find_map(|command| match command {
+                crate::backend::Command::SearchMessagesPage {
+                    query,
+                    before_timestamp,
+                    before_id,
+                } => Some((query, before_timestamp, before_id)),
+                _ => None,
+            })
+            .expect("load more asks for the next page");
+        assert_eq!(command, ("needle".into(), 300, "m3".into()));
+
+        app.apply_backend_event(
+            crate::backend::Event::SearchHitsMore {
+                query: "needle".into(),
+                messages: vec![message(other, "m2", 200), message(chat, "m1", 100)],
+                has_more: false,
+            },
+            true,
+        );
+        assert_eq!(
+            app.search_hits
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            ["m3", "m2", "m1"]
+        );
+        assert!(!app.search_hits_has_more && !app.search_hits_loading);
+
+        // A page for an older query arriving after the search changed is dropped.
+        app.search = "other".into();
+        app.search_hits.clear();
+        app.apply_backend_event(
+            crate::backend::Event::SearchHitsMore {
+                query: "needle".into(),
+                messages: vec![message(other, "stale", 50)],
+                has_more: true,
+            },
+            true,
+        );
+        assert!(app.search_hits.is_empty());
+        assert!(!app.search_hits_has_more);
     }
 
     /// An answer to an earlier scan cannot end the wait a later keystroke

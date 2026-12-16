@@ -2284,6 +2284,21 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
                 for hit in &hits {
                     ui.push_id(("hit", &hit.chat, &hit.id), |ui| hit_row(app, ui, hit));
                 }
+                if app.search_hits_has_more || app.search_hits_loading {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(14.0);
+                        let label = if app.search_hits_loading {
+                            crate::i18n::gettext(locale, "Loading more…").into_owned()
+                        } else {
+                            crate::i18n::gettext(locale, "Load more").into_owned()
+                        };
+                        let response = theme::soft_button(ui, &palette, None, &label, false);
+                        if response.clicked() && !app.search_hits_loading {
+                            app.actions.push(Action::MoreSearchHits);
+                        }
+                    });
+                }
             }
             if !contacts.is_empty() || offer_self {
                 section(ui, &palette, &crate::i18n::gettext(locale, "Contacts"));
@@ -2566,6 +2581,8 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         .is_some_and(|selected| *selected == chat.id);
     let now = crate::util::now();
     let muted = chat.muted(now);
+    let waiting_approval = app.mcp_pending_for_chat(&app.account().id, &chat.id)
+        && (!chat.locked || app.locked_folder_open());
     let (rect, response) = ui.allocate_exact_size(
         vec2(ui.available_width(), theme::ROW_HEIGHT),
         Sense::click(),
@@ -2574,12 +2591,12 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
     // The preview area and the whole last message, when the row cuts it short.
     let mut full_preview: Option<(Rect, String, String)> = None;
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::Role::Button,
-            ui.is_enabled(),
-            selected,
-            unread_announcement(locale, &title, chat),
-        )
+        let mut label = unread_announcement(locale, &title, chat);
+        if waiting_approval {
+            label.push_str(", ");
+            label.push_str(&crate::i18n::gettext(locale, "Agent approval waiting"));
+        }
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label)
     });
     if ui.is_rect_visible(rect) {
         if selected {
@@ -2636,6 +2653,17 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                 };
                 paint_community_sub_badge(ui, &palette, avatar_rect, badge_icon, ring, has_timer);
             }
+        }
+        if waiting_approval {
+            let badge = Rect::from_center_size(
+                pos2(avatar_rect.left() + 5.0, avatar_rect.top() + 5.0),
+                Vec2::splat(18.0),
+            );
+            ui.painter()
+                .circle_filled(badge.center(), 9.0, palette.accent);
+            ui.painter()
+                .circle_stroke(badge.center(), 9.0, Stroke::new(1.5, palette.sidebar()));
+            theme::paint_icon(ui, Icon::Clock, badge.shrink(3.5), 11.0, palette.on_accent);
         }
 
         let left = rect.left() + 76.0;
@@ -2828,7 +2856,14 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         };
         preview.paint(ui, pos2(x, line_y), preview_color);
     }
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mut response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if waiting_approval && full_preview.is_none() {
+        response = response.on_hover_text(format!(
+            "{} · {}",
+            title,
+            crate::i18n::gettext(locale, "Agent approval waiting")
+        ));
+    }
     if let Some((area, prefix, full)) = full_preview {
         full_preview_tooltip(app, ui, &chat.id, area, &prefix, &full);
     }
@@ -3356,6 +3391,8 @@ fn compact_row(app: &mut App, ui: &mut egui::Ui, chat: &Chat, reveal: bool) -> e
     let locale = app.locale;
     let title = app.chat_title(chat);
     let selected = app.open_chat.as_deref() == Some(chat.id.as_str());
+    let waiting_approval = app.mcp_pending_for_chat(&app.account().id, &chat.id)
+        && (!chat.locked || app.locked_folder_open());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), COMPACT_CELL), Sense::click());
     // A short window leaves the rail's avatars little more than one row.
@@ -3363,12 +3400,12 @@ fn compact_row(app: &mut App, ui: &mut egui::Ui, chat: &Chat, reveal: bool) -> e
         theme::reveal_focus_in(ui, &response);
     }
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::Role::Button,
-            ui.is_enabled(),
-            selected,
-            unread_announcement(locale, &title, chat),
-        )
+        let mut label = unread_announcement(locale, &title, chat);
+        if waiting_approval {
+            label.push_str(", ");
+            label.push_str(&crate::i18n::gettext(locale, "Agent approval waiting"));
+        }
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label)
     });
     if ui.is_rect_visible(rect) {
         if response.hovered() {
@@ -3390,6 +3427,15 @@ fn compact_row(app: &mut App, ui: &mut egui::Ui, chat: &Chat, reveal: bool) -> e
         );
         if chat.disappearing_timer().is_some() {
             widgets::paint_disappearing_badge(ui, &palette, avatar_rect);
+        }
+        if waiting_approval {
+            let badge = Rect::from_center_size(
+                pos2(avatar_rect.left() + 4.0, avatar_rect.top() + 4.0),
+                Vec2::splat(16.0),
+            );
+            ui.painter()
+                .circle_filled(badge.center(), 8.0, palette.accent);
+            theme::paint_icon(ui, Icon::Clock, badge.shrink(3.0), 10.0, palette.on_accent);
         }
         if selected {
             // A short accent bar stands in for the selected row's background.
@@ -3418,9 +3464,18 @@ fn compact_row(app: &mut App, ui: &mut egui::Ui, chat: &Chat, reveal: bool) -> e
     }
     ui.ctx()
         .data_mut(|data| data.insert_temp(compact_chat_id(&chat.id), response.rect));
+    let hover = if waiting_approval {
+        format!(
+            "{} · {}",
+            title,
+            crate::i18n::gettext(locale, "Agent approval waiting")
+        )
+    } else {
+        title
+    };
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(title);
+        .on_hover_text(hover);
     if response.clicked() {
         app.actions.push(Action::OpenChat(chat.id.clone()));
     }

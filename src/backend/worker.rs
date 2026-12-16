@@ -89,6 +89,9 @@ use crate::model::{
 use crate::paths::AccountDirs;
 use crate::privacy::{self, PrivacyChoice, PrivacyKind};
 
+/// Number of chat-list message search hits loaded per page.
+const UI_SEARCH_LIMIT: usize = 50;
+
 /// Delay after the last history chunk before sync is complete.
 const SYNC_QUIET: Duration = Duration::from_secs(20);
 /// Profile-picture cache lifetime.
@@ -3418,6 +3421,8 @@ impl Worker {
                     | Event::ReadElsewhere { .. }
                     | Event::Contacts(_)
                     | Event::SearchHits { .. }
+                    | Event::SearchHitsHasMore { .. }
+                    | Event::SearchHitsMore { .. }
                     | Event::Labels(_)
                     | Event::Communities(_)
                     | Event::Typing { .. }
@@ -10806,6 +10811,11 @@ impl Worker {
             }
             Command::LoadUntil { chat, id, before } => self.load_until(chat, id, before),
             Command::SearchMessages { query } => self.search_messages(query),
+            Command::SearchMessagesPage {
+                query,
+                before_timestamp,
+                before_id,
+            } => self.search_messages_page(query, before_timestamp, before_id),
             Command::SearchChatMessages {
                 chat,
                 query,
@@ -16181,14 +16191,80 @@ impl Worker {
         }
     }
 
-    /// Loads archived messages needed to scroll to a quote.
+    /// Searches all unlocked chats of this account for text or a phone
+    /// number (including direct chats, mentions and matching text).
+    fn search_messages_results(
+        &mut self,
+        query: &str,
+        before: Option<(i64, String)>,
+    ) -> anyhow::Result<(Vec<Message>, bool)> {
+        let locked: Vec<String> = self
+            .archive
+            .chats()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|chat| chat.locked)
+            .map(|chat| chat.id)
+            .collect();
+        let phone = self.phone_search_aliases(query);
+        let search = if let Some((aliases, direct_chat, digits)) = phone {
+            crate::archive::MessageSearchQuery {
+                text: None,
+                senders: aliases,
+                sender_only: false,
+                direct_chat: Some(direct_chat),
+                phone_digits: Some(digits),
+                excluded_chats: locked,
+                before_timestamp: before.as_ref().map(|(timestamp, _)| *timestamp),
+                before_id: before.map(|(_, id)| id),
+                limit: UI_SEARCH_LIMIT,
+                ..Default::default()
+            }
+        } else {
+            crate::archive::MessageSearchQuery {
+                text: Some(query.to_owned()),
+                excluded_chats: locked,
+                before_timestamp: before.as_ref().map(|(timestamp, _)| *timestamp),
+                before_id: before.map(|(_, id)| id),
+                limit: UI_SEARCH_LIMIT,
+                ..Default::default()
+            }
+        };
+        let page = self.archive.search_messages_filtered(&search)?;
+        let mut messages = page.messages;
+        for message in &mut messages {
+            self.polish(message);
+        }
+        Ok((messages, page.has_more))
+    }
+
+    /// Searches archived messages across the account's unlocked chats for the
+    /// chat list, keeping only the newest query the reader typed.
     fn search_messages(&mut self, query: String) {
-        match self.archive.search_messages(&query, 50) {
-            Ok(mut messages) => {
-                for message in &mut messages {
-                    self.polish(message);
-                }
-                self.emit(Event::SearchHits { query, messages });
+        match self.search_messages_results(&query, None) {
+            Ok((messages, has_more)) => {
+                self.emit(Event::SearchHits {
+                    query: query.clone(),
+                    messages,
+                });
+                self.emit(Event::SearchHitsHasMore { query, has_more });
+            }
+            Err(error) => self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "Could not search: {error}")
+                    .replace("{error}", &error.to_string()),
+            )),
+        }
+    }
+
+    /// Loads the next older page of chat-list search results.
+    fn search_messages_page(&mut self, query: String, before_timestamp: i64, before_id: String) {
+        match self.search_messages_results(&query, Some((before_timestamp, before_id))) {
+            Ok((messages, has_more)) => {
+                self.emit(Event::SearchHitsMore {
+                    query,
+                    messages,
+                    has_more,
+                });
             }
             Err(error) => self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "Could not search: {error}")
@@ -28747,6 +28823,148 @@ mod receipt_tests {
             events.try_recv().unwrap(),
             Event::StatusPrivacySaved(Err(error)) if error.contains("Not connected")
         ));
+    }
+
+    #[test]
+    fn phone_search_spans_unlocked_chats_in_ui_and_mcp() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        let number = "15550001111";
+        let pn = format!("{number}@s.whatsapp.net");
+        let group = "1234@g.us";
+        let locked = "9999@g.us";
+        let other = "15550002222@s.whatsapp.net";
+        for (chat, name) in [(pn.as_str(), "Ada"), (group, "Group"), (locked, "Locked")] {
+            worker.archive.ensure_chat(chat, name).unwrap();
+        }
+        worker.archive.set_locked(locked, true).unwrap();
+        worker.learn_lid("444444444", number);
+        let mut direct = crate::archive::tests::message(&pn, "direct", 10, false);
+        direct.sender = pn.clone();
+        direct.content = Content::text("hi there");
+        worker.archive.insert_message(&direct, None).unwrap();
+        let mut from_lid = crate::archive::tests::message(group, "group-lid", 20, false);
+        from_lid.sender = "444444444@lid".into();
+        from_lid.content = Content::text("from privacy id");
+        worker.archive.insert_message(&from_lid, None).unwrap();
+        let mut mentioned = crate::archive::tests::message(group, "group-mention", 30, false);
+        mentioned.sender = other.into();
+        mentioned.mentions = vec![crate::model::MentionRef {
+            user: number.into(),
+            id: pn.clone(),
+        }];
+        worker.archive.insert_message(&mentioned, None).unwrap();
+        let mut hidden = crate::archive::tests::message(locked, "locked-hit", 40, false);
+        hidden.sender = other.into();
+        hidden.content = Content::text("call 1555 000 1111");
+        worker.archive.insert_message(&hidden, None).unwrap();
+
+        worker.search_messages("15550001111".into());
+        let hits = std::iter::from_fn(|| events.try_recv().ok())
+            .find_map(|event| match event {
+                Event::SearchHits { query, messages } if query == "15550001111" => Some(messages),
+                _ => None,
+            })
+            .expect("ui search hits");
+        let ids: Vec<&str> = hits.iter().map(|m| m.id.as_str()).collect();
+        assert!(ids.contains(&"direct"));
+        assert!(ids.contains(&"group-lid"));
+        assert!(ids.contains(&"group-mention"));
+        assert!(!ids.contains(&"locked-hit"));
+
+        let (tx, rx) = oneshot::channel();
+        worker.handle_mcp_read(
+            crate::mcp::McpReadRequest::SearchMessages {
+                query: None,
+                chat_id: None,
+                from_timestamp: None,
+                until_timestamp: None,
+                sender_id: None,
+                phone: Some(number.into()),
+                has_media: None,
+                limit: 10,
+                before_timestamp: None,
+                before_id: None,
+                blocked_chats: HashSet::new(),
+                allowed_only: None,
+                expose_local_path: false,
+            },
+            tx,
+        );
+        let value = rx.blocking_recv().unwrap().unwrap();
+        let ids: Vec<&str> = value["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["id"].as_str())
+            .collect();
+        assert!(ids.contains(&"group-lid"));
+        assert!(ids.contains(&"group-mention"));
+        assert!(!ids.contains(&"locked-hit"));
+    }
+
+    #[test]
+    fn ui_search_pages_and_excludes_locked_chats() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        let unlocked = "120363000000001@g.us";
+        let locked = "120363000000002@g.us";
+        worker.archive.ensure_chat(unlocked, "Group").unwrap();
+        worker.archive.ensure_chat(locked, "Locked").unwrap();
+        worker.archive.set_locked(locked, true).unwrap();
+        for index in 0..55 {
+            let mut row =
+                crate::archive::tests::message(unlocked, &format!("m{index}"), 100 + index, false);
+            row.sender = "1@s.whatsapp.net".into();
+            row.content = Content::text(format!("needle {index}"));
+            worker.archive.insert_message(&row, None).unwrap();
+        }
+        for index in 0..3 {
+            let mut row = crate::archive::tests::message(
+                locked,
+                &format!("locked{index}"),
+                500 + index,
+                false,
+            );
+            row.content = Content::text("needle locked");
+            worker.archive.insert_message(&row, None).unwrap();
+        }
+        worker.search_messages("needle".into());
+        let mut first = Vec::new();
+        let mut has_more = false;
+        while let Ok(event) = events.try_recv() {
+            match event {
+                Event::SearchHits { query, messages } if query == "needle" => first = messages,
+                Event::SearchHitsHasMore {
+                    query,
+                    has_more: more,
+                } if query == "needle" => {
+                    has_more = more;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(first.len(), 50);
+        assert!(has_more);
+        assert!(first.iter().all(|m| m.chat == unlocked));
+        let last = first.last().unwrap();
+        worker.search_messages_page("needle".into(), last.timestamp, last.id.clone());
+        let mut second = Vec::new();
+        let mut more = true;
+        while let Ok(event) = events.try_recv() {
+            match event {
+                Event::SearchHitsMore {
+                    query,
+                    messages,
+                    has_more,
+                } if query == "needle" => {
+                    second = messages;
+                    more = has_more;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(second.len(), 5);
+        assert!(!more);
+        assert!(second.iter().all(|m| m.chat == unlocked));
     }
 
     #[test]

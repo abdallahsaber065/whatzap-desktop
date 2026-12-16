@@ -441,6 +441,12 @@ pub enum Command {
     SearchMessages {
         query: String,
     },
+    /// Searches the page of archived message text older than a cursor.
+    SearchMessagesPage {
+        query: String,
+        before_timestamp: i64,
+        before_id: String,
+    },
     /// Searches one chat, optionally inside a Unix-second day range.
     SearchChatMessages {
         chat: ChatId,
@@ -1810,6 +1816,17 @@ pub enum Event {
     SearchHits {
         query: String,
         messages: Vec<Message>,
+    },
+    /// Whether the first page of search hits has older matches.
+    SearchHitsHasMore {
+        query: String,
+        has_more: bool,
+    },
+    /// The next page of search hits, appended to what is listed.
+    SearchHitsMore {
+        query: String,
+        messages: Vec<Message>,
+        has_more: bool,
     },
     Typing {
         chat: ChatId,
