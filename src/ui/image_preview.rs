@@ -245,6 +245,13 @@ fn field_panels(stage: Rect, drawn: Rect) -> [Rect; 4] {
     ]
 }
 
+fn viewer_title(chat_title: String, sender: Option<&str>, group: bool) -> String {
+    match sender.filter(|name| !name.is_empty()) {
+        Some(name) if group => format!("{name} · {chat_title}"),
+        _ => chat_title,
+    }
+}
+
 /// Title, the actions that reach the message, and the zoom controls.
 fn header(
     app: &mut App,
@@ -271,6 +278,35 @@ fn header(
                     str::to_owned,
                 )
         });
+    // Prefer the sender carried by the album item, which is available even
+    // when the message is no longer loaded in memory; fall back to the live
+    // conversation row, then to nothing. Our own id resolves to the localized
+    // "You" label instead of relying on display_name_or's hardcoded one.
+    let sender = item
+        .map(|item| {
+            if app.me.as_deref() == Some(item.sender.as_str()) {
+                crate::i18n::gettext(app.locale, "You").into_owned()
+            } else {
+                app.display_name_or(&item.sender, item.sender_name.as_deref())
+            }
+        })
+        .or_else(|| {
+            app.conversations
+                .get(chat)
+                .and_then(|conversation| conversation.message(preview.message()))
+                .map(|row| {
+                    if app.me.as_deref() == Some(row.sender.as_str()) {
+                        crate::i18n::gettext(app.locale, "You").into_owned()
+                    } else {
+                        app.display_name_or(&row.sender, row.sender_name.as_deref())
+                    }
+                })
+        });
+    let title = viewer_title(
+        title,
+        sender.as_deref(),
+        app.chat(chat).is_some_and(|known| known.is_group()),
+    );
     let message = preview.message().to_owned();
     // The file already on the computer, when the item has one: the header
     // offers Save as for it, as the message menu does, instead of fetching it
@@ -704,30 +740,13 @@ fn still(
                         let copy_label = crate::i18n::gettext(app.locale, "Copy image");
                         let save_label = crate::i18n::gettext(app.locale, "Save as…");
                         let open_label = crate::i18n::gettext(app.locale, "Open in another app");
-                        let menu_width = crate::ui::widgets::menu_width(
-                            ui,
-                            &[&copy_label, &save_label, &open_label],
-                            true,
-                        )
-                        .max(180.0);
-                        egui::Popup::context_menu(&image_response)
-                            .width(menu_width)
-                            .frame(crate::ui::widgets::menu_frame(&palette))
-                            .show(|ui| {
-                                if crate::ui::widgets::menu_item(
-                                    ui,
-                                    &palette,
-                                    Some(Icon::Copy),
-                                    &copy_label,
-                                ) {
+                        fastframe_ui::Menu::new().min_width(180.0).show_context(
+                            &image_response,
+                            |ui| {
+                                if crate::ui::menu::item(ui, Some(Icon::Copy), &copy_label) {
                                     app.actions.push(Action::CopyImage(path.to_owned()));
                                 }
-                                if crate::ui::widgets::menu_item(
-                                    ui,
-                                    &palette,
-                                    Some(Icon::Download),
-                                    &save_label,
-                                ) {
+                                if crate::ui::menu::item(ui, Some(Icon::Download), &save_label) {
                                     let name = path
                                         .file_name()
                                         .and_then(|name| name.to_str())
@@ -738,15 +757,12 @@ fn still(
                                         name,
                                     });
                                 }
-                                if crate::ui::widgets::menu_item(
-                                    ui,
-                                    &palette,
-                                    Some(Icon::ExternalLink),
-                                    &open_label,
-                                ) {
+                                if crate::ui::menu::item(ui, Some(Icon::ExternalLink), &open_label)
+                                {
                                     app.actions.push(Action::OpenFile(path.to_owned()));
                                 }
-                            });
+                            },
+                        );
                         (
                             ui.layout()
                                 .align_size_within_rect(size, image_response.rect),
@@ -933,7 +949,7 @@ fn video(
     let aspect = status
         .as_ref()
         .and_then(|status| status.frame.as_ref())
-        .map(|frame| frame.size())
+        .map(|frame| frame.resolution())
         .filter(|size| size[0] > 0 && size[1] > 0)
         .map_or_else(
             || vec2(16.0, 9.0),
@@ -1021,7 +1037,7 @@ fn video(
                 locale: app.locale,
                 accent: palette.accent,
                 expanded: true,
-                show_window_button: true,
+                window: true,
             },
             message,
             path,
@@ -1187,6 +1203,30 @@ fn tile_of(item: &MediaItem) -> Tile {
 }
 
 #[cfg(test)]
+mod title_tests {
+    use super::viewer_title;
+
+    #[test]
+    fn a_group_names_the_sender_before_its_own_name() {
+        assert_eq!(
+            viewer_title("Studio".into(), Some("Ada"), true),
+            "Ada · Studio"
+        );
+    }
+
+    #[test]
+    fn a_one_to_one_chat_keeps_its_own_name() {
+        assert_eq!(viewer_title("Ada".into(), Some("Ada"), false), "Ada");
+    }
+
+    #[test]
+    fn an_unknown_sender_keeps_the_chat_name() {
+        assert_eq!(viewer_title("Studio".into(), None, true), "Studio");
+        assert_eq!(viewer_title("Studio".into(), Some(""), true), "Studio");
+    }
+}
+
+#[cfg(test)]
 mod tile_tests {
     use super::*;
     use crate::model::MediaItem;
@@ -1232,6 +1272,8 @@ mod tile_tests {
                     video,
                     path: None,
                     thumbnail: Some(png.into_inner()),
+                    sender: String::new(),
+                    sender_name: None,
                 };
                 let rect = Rect::from_min_size(pos2(16.0, 16.0), Vec2::splat(THUMB));
                 let uri =
@@ -1316,6 +1358,8 @@ mod tile_tests {
                 video: false,
                 path: Some(path.clone()),
                 thumbnail: None,
+                sender: String::new(),
+                sender_name: None,
             };
             let ctx = egui::Context::default();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -1375,6 +1419,8 @@ mod tile_tests {
             video: false,
             path: Some(PathBuf::from("/photos/a.jpg")),
             thumbnail: Some(vec![1, 2, 3]),
+            sender: String::new(),
+            sender_name: None,
         };
         assert_eq!(tile_of(&stored), Tile::Stored);
         let file_only = MediaItem {
@@ -1436,7 +1482,7 @@ fn thumb(
             }
         }
         (_, _, Some(texture)) => {
-            let fitted = fit_within(texture.size_vec2(), rect);
+            let fitted = fit_within(texture.resolution_vec2(), rect);
             egui::Image::from_texture(texture)
                 .corner_radius(6.0)
                 .paint_at(ui, fitted);
@@ -1582,7 +1628,18 @@ pub fn show_sticker(app: &mut App, ctx: &egui::Context) {
                 // stop, before the favorite button.
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::splat(side), egui::Sense::CLICK);
+                if let Some(message) = &preview.sound {
+                    super::conversation::sound_in_step(
+                        ui.ctx(),
+                        sticker_modal_id().with("sound-step"),
+                        preview.path(),
+                        app.player.status(message).state,
+                    );
+                }
                 paint_sticker(ui, &preview, rect, &palette);
+                if let Some(message) = &preview.sound {
+                    sticker_sound_badge(ui, app, message, rect);
+                }
                 if response
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
@@ -1633,6 +1690,28 @@ pub fn show_sticker(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+/// The speaker over an audio sticker's large view, as on its bubble.
+fn sticker_sound_badge(ui: &mut egui::Ui, app: &mut App, message: &str, rect: egui::Rect) {
+    let Some(chat) = app.open_chat.clone() else {
+        return;
+    };
+    let Some(audio) = app
+        .conversations
+        .get(&chat)
+        .and_then(|conversation| conversation.message(message))
+        .and_then(|row| row.content.sticker_audio())
+    else {
+        return;
+    };
+    let state = app.player.status(message).state;
+    let id = sticker_modal_id().with("sound");
+    let badge = super::conversation::sound_badge(ui, id, rect, state, audio, app.locale);
+    if badge.clicked() {
+        let action = super::conversation::sound_action(&chat, message, audio, state);
+        app.actions.push(action);
+    }
+}
+
 /// The sticker view's `Modal`, the layer it is drawn on.
 pub(crate) fn sticker_modal_id() -> egui::Id {
     egui::Id::unique("sticker-preview")
@@ -1675,7 +1754,7 @@ fn paint_sticker(
             crate::animation::Frame::Ready(texture) => {
                 ui.painter().image(
                     texture.id(),
-                    fit_within(texture.size_vec2(), rect),
+                    fit_within(texture.resolution_vec2(), rect),
                     full,
                     egui::Color32::WHITE,
                 );

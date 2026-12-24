@@ -202,7 +202,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) -> bool {
                     palette.accent,
                     palette.accent_hover,
                     palette.on_accent,
-                    "Send",
+                    crate::i18n::gettext(app.locale, "Send").as_ref(),
                 )
                 .tab_stop(Stop::Send)
                 .clicked();
@@ -515,19 +515,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     close = true;
                 }
             }
-            if let Some(size) = selected_size {
-                let size_color = if exceeds_limit {
+            // Metadata arrives asynchronously. Always allocate the label so the
+            // Edit and Close buttons keep their IDs across clicks and cropper focus returns.
+            theme::text(
+                ui,
+                selected_size.map(crate::util::bytes).unwrap_or_default(),
+                theme::tabular(fastframe_fonts::Weight::Medium, 11.5),
+                if exceeds_limit {
                     palette.danger
                 } else {
                     palette.secondary
-                };
-                theme::text(
-                    ui,
-                    crate::util::bytes(size),
-                    theme::tabular(fastframe_fonts::Weight::Medium, 11.5),
-                    size_color,
-                );
-            }
+                },
+            );
         },
     );
 
@@ -718,7 +717,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
             let turns = video_spec.map_or(0, |s| s.turns % 4);
             let fit = if let Some(ref frame) = active_frame {
-                let raw = frame.size_vec2();
+                let raw = frame.resolution_vec2();
                 let fsize = if turns % 2 == 1 {
                     vec2(raw.y, raw.x)
                 } else {
@@ -730,7 +729,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 super::image_editor::paint_turned(ui, frame.id(), fit, turns);
                 fit
             } else if let Some(ref tex) = poster {
-                let raw = tex.size_vec2();
+                let raw = tex.resolution_vec2();
                 let fsize = if turns % 2 == 1 {
                     vec2(raw.y, raw.x)
                 } else {
@@ -815,7 +814,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         locale,
                         accent: palette.accent,
                         expanded: true,
-                        show_window_button: false,
+                        window: false,
                     },
                     &video_key,
                     vpath,
@@ -896,10 +895,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         } else if matches!(item.item, Pending::Picture { .. })
             || matches!(&item.item, Pending::File(path) if Pending::is_picture_file(path))
         {
-            ui.put(
-                Rect::from_center_size(rect.center(), Vec2::splat(24.0)),
-                egui::Spinner::new(),
-            );
+            theme::paint_spinner(ui, rect, 24.0, palette.secondary);
         } else {
             let mut body = ui.new_child(
                 egui::UiBuilder::new()

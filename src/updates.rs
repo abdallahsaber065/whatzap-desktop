@@ -157,7 +157,7 @@ pub fn platform_label(
                 format!("Linux · Portable (.tar.gz, {arch})")
             }
         }
-        None => {
+        Some(_) | None => {
             if cfg!(windows) {
                 format!("Windows ({arch})")
             } else if cfg!(target_os = "macos") {

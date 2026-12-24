@@ -1818,13 +1818,16 @@ mod tests {
             frame(&mut app, &mut tour, &ctx, Vec::new());
         }
         click(&mut app, &mut tour, &ctx, "Dark");
-        let menu_pos = tour.labels["Nord"];
+        // Light sits at the top of the menu, above every palette.
+        let menu_pos = tour.labels["Light"];
         for name in [
             "Follow system",
             "Light",
             "Dark",
+            "Alucard",
             "Catppuccin Latte",
             "Catppuccin",
+            "Dracula",
             "Nord",
             "Ristretto",
             "Tokyo Night",
@@ -1879,13 +1882,18 @@ mod tests {
                 ],
             );
         }
-        click(&mut app, &mut tour, &ctx, "Nord");
-        assert_eq!(app.settings.custom_theme.as_deref(), Some("Nord.json"));
+        // Back at the top, Catppuccin is in full view (Nord can sit at the
+        // menu's cut edge now that it lists more palettes).
+        click(&mut app, &mut tour, &ctx, "Catppuccin");
+        assert_eq!(
+            app.settings.custom_theme.as_deref(),
+            Some("Catppuccin.json")
+        );
         assert_eq!(
             app.palette.window,
-            egui::Color32::from_rgb(0x2e, 0x34, 0x40)
+            egui::Color32::from_rgb(0x1e, 0x1e, 0x2e)
         );
-        click(&mut app, &mut tour, &ctx, "Nord");
+        click(&mut app, &mut tour, &ctx, "Catppuccin");
         click(&mut app, &mut tour, &ctx, "Follow system");
         assert!(app.settings.custom_theme.is_none());
         assert_eq!(app.settings.theme, ThemeChoice::System);
@@ -2110,7 +2118,7 @@ mod tests {
             "ringing",
             "video call with both pictures",
             "muted",
-            "device pickers",
+            "device menu",
             "entry in the chat",
             "incoming voice call",
             "voice call answered",
@@ -2141,7 +2149,7 @@ mod tests {
                     && app.call_remote_frame.is_some()
                     && app.call_local_frame.is_some(),
                 call.is_some_and(|call| call.muted),
-                app.call_devices_open,
+                app.call_device_menu_open,
                 app.call.is_none() && filed(app, ada),
                 phase == Some(CallPhase::Incoming) && call.is_some_and(|call| call.chat == grace),
                 phase == Some(CallPhase::Active)
@@ -2175,7 +2183,7 @@ mod tests {
         never_shown(&features, &seen);
         assert!(app.call.is_none(), "every call hung up");
         assert!(filed(&app, grace) && filed(&app, group));
-        assert!(!app.call_devices_open);
+        assert!(!app.call_device_menu_open);
         assert!(app.backend.is_offline());
     }
 

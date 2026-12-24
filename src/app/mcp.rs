@@ -299,6 +299,7 @@ impl App {
                     let waker = self.waker.clone();
                     let sound = self.settings.mention_sound.clone();
                     self.notifications.show(
+                        self.locale,
                         title,
                         body,
                         None,
@@ -312,7 +313,6 @@ impl App {
                         move || waker.wake(),
                         false,
                     );
-                    self.wants_attention = true;
                 }
                 if let McpWritePreview::AccessRequest { ref chats, .. } = req.preview {
                     // Default-all checked for rapid, frictionless approval.

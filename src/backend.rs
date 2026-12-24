@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 use crate::model::{
-    Chat, ChatActivity, ChatId, Contact, Gif, GifError, GifPage, Message, PollDraft, StickerPack,
-    StorageStats,
+    Chat, ChatActivity, ChatId, Contact, Content, Gif, GifError, GifPage, Message, PollDraft,
+    StatusUpdate, StickerPack, StorageStats,
 };
 use crate::paths::AccountDirs;
 
@@ -106,7 +106,11 @@ mod tests {
     fn backend_waits_for_window_acknowledgement_before_touching_storage() {
         let directory = tempfile::tempdir().unwrap();
         let dirs = crate::paths::AppDirs::under(directory.path());
-        let mut backend = super::Backend::spawn(dirs.as_account(), super::Waker::default());
+        let mut backend = super::Backend::spawn(
+            dirs.as_account(),
+            crate::i18n::Locale::default(),
+            super::Waker::default(),
+        );
         assert!(!dirs.session_db().exists());
         assert!(!dirs.archive_db().exists());
         // Closing before a first frame must cancel startup without connecting
@@ -384,9 +388,11 @@ pub enum Command {
         message: String,
     },
     /// Requests a profile picture; `full` selects the info-dialog size.
+    /// `force` asks WhatsApp even when the cached copy is still fresh.
     FetchAvatar {
         id: String,
         full: bool,
+        force: bool,
     },
     /// Loads archived messages from `id` through the current page.
     LoadUntil {
@@ -598,6 +604,8 @@ pub enum Command {
     HangupCall,
     /// Mutes or unmutes the current call's microphone through the engine.
     SetCallMuted(bool),
+    /// Silences the call's speaker here, or lets it play again; the peer is not told.
+    SetCallSpeakerMuted(bool),
     /// Turns the current call's camera on or off.
     SetCallCamera(bool),
     /// Rebinds the current call's microphone; `None` is the system default.
@@ -610,6 +618,60 @@ pub enum Command {
     RefreshCallDevices,
     /// Reads the account's call entries for the Calls page.
     LoadCallLog,
+    /// Reads the account's status updates for the Updates page.
+    LoadStatuses,
+    /// Posts a text status, painted on `background` (0xAARRGGBB). `attempt`
+    /// comes back with the answer.
+    SendStatusText {
+        attempt: u64,
+        text: String,
+        background: u32,
+    },
+    /// Posts a picture status, `path` pointing at the picture; `caption` rides
+    /// along with it.
+    SendStatusImage {
+        attempt: u64,
+        path: PathBuf,
+        caption: Option<String>,
+    },
+    /// Picks a picture for a status post with the desktop picker; `token`
+    /// comes back with the answer, so a late pick cannot fill a newer draft.
+    PickStatusImage {
+        token: u64,
+    },
+    /// Marks one status viewed here and, when `receipts`, tells WhatsApp.
+    MarkStatusViewed {
+        id: String,
+        sender: String,
+        receipts: bool,
+    },
+    /// Downloads a status's picture or video from the post's stored
+    /// protobuf: a video once the viewer shows it, either one again after a
+    /// failure.
+    FetchStatusMedia {
+        id: String,
+    },
+    /// Internal: a status we posted went out, under `session`.
+    StatusPosted {
+        session: u64,
+        attempt: u64,
+        id: String,
+        content: Content,
+        background: Option<u32>,
+    },
+    /// Internal: a status picture or video finished downloading, or failed,
+    /// under `session`.
+    StatusDownloaded {
+        session: u64,
+        id: String,
+        result: Result<PathBuf, String>,
+    },
+    /// Internal: posting a status failed, under `session`.
+    StatusFailed {
+        session: u64,
+        attempt: u64,
+        error: String,
+    },
     /// Sends a played receipt for a voice message.
     MarkPlayed {
         chat: ChatId,
@@ -659,6 +721,12 @@ pub enum Command {
     /// Internal: the one-time replay of the phone's stars, for those made
     /// before ZapFast followed them, finished.
     StarsRecovered {
+        complete: bool,
+    },
+    /// Internal: the replay of `regular_high` for Muse/WASA bot root secrets
+    /// finished.
+    WasaRootsRecovered {
+        generation: u64,
         complete: bool,
     },
     /// Internal: a favorite from the phone finished downloading.
@@ -808,6 +876,9 @@ pub enum Command {
     },
     /// Where new downloads go; `None` is the cache.
     SetDownloadFolder(Option<std::path::PathBuf>),
+    /// The microphone, speaker and camera picked in Settings, for the calls this account makes
+    /// and answers from now on. A call already up keeps the devices it has.
+    SetPreferredDevices(crate::settings::DevicePreferences),
     /// Whether archived chats stay archived when a new message arrives or is
     /// sent; when not, a new message unarchives the chat here.
     SetKeepChatsArchived(bool),
@@ -830,6 +901,12 @@ pub enum Command {
     /// Opens the log, or shows it in its folder, off the interface thread;
     /// only a failure reports back.
     OpenLog(PathBuf),
+    /// Shows a downloaded attachment in its folder off the interface thread.
+    ShowFileInFolder {
+        chat: ChatId,
+        message: String,
+        path: PathBuf,
+    },
     /// Asks for one folder, then saves every named attachment into it.
     SaveAttachments {
         files: Vec<(std::path::PathBuf, String)>,
@@ -1070,6 +1147,9 @@ pub enum Command {
     Relink,
     /// Use this proxy setting and reconnect. Empty follows the environment.
     SetProxy(String),
+    /// The language of the worker's own words to the person: file dialog
+    /// titles and failure texts. A worker starts in it; this follows a change.
+    SetLocale(crate::i18n::Locale),
     /// Sets aside an unreadable archive and the linked session, then starts
     /// over with a new archive and a new link.
     StartOverArchive,
@@ -1124,11 +1204,16 @@ pub enum Command {
         id: String,
         full: bool,
         path: Option<PathBuf>,
+        /// Whether the file on disk changed.
+        changed: bool,
     },
     /// Internal retryable profile-picture failure.
     AvatarFailed {
         id: String,
         full: bool,
+        force: bool,
+        /// The failed attempt's number, which the retry counts.
+        attempt: u32,
     },
     /// Internal account about-text result.
     MeInfo {
@@ -1227,6 +1312,42 @@ pub enum Command {
         community_parent: Option<ChatId>,
         parent_name: Option<String>,
     },
+    /// Refreshes WhatsApp Communities and their linked subgroups from WhatsApp.
+    RefreshCommunities,
+    /// Internal community hierarchy metadata learned from `fetch_metadata`.
+    GroupCommunityMeta {
+        chat: ChatId,
+        request_generation: u64,
+        parent_group_jid: Option<ChatId>,
+        is_parent_group: bool,
+        is_default_sub_group: bool,
+    },
+    /// Internal result of refreshing participating communities and their subgroups.
+    CommunitiesLoaded {
+        session: u64,
+        generation: u64,
+        /// Each participating community paired with whether its subgroup list
+        /// was fetched successfully (`false` preserves cached subgroups).
+        communities: Vec<(crate::model::CommunityInfo, bool)>,
+    },
+    /// Internal failure when participating communities could not be refreshed.
+    CommunitiesRefreshFailed {
+        session: u64,
+        generation: u64,
+        error: String,
+    },
+    /// Joins a subgroup inside a community.
+    JoinCommunitySubgroup {
+        community: ChatId,
+        subgroup: ChatId,
+    },
+    /// Internal result of joining a community subgroup.
+    JoinSubgroupResult {
+        session: u64,
+        community: ChatId,
+        subgroup: ChatId,
+        result: Result<(), String>,
+    },
     /// Internal pairing-code result.
     PairCode {
         result: Result<String, String>,
@@ -1296,6 +1417,11 @@ pub enum Command {
     },
     /// Opens a file dialog filtered for static, animated, or video stickers.
     PickStickerSource(crate::model::StickerSourceKind),
+    /// Inspects an existing local image or video file and opens the Sticker Maker with it.
+    InspectStickerSource {
+        path: PathBuf,
+        kind: crate::model::StickerSourceKind,
+    },
     /// Internal result of picking/inspecting a sticker source file.
     StickerSourcePicked(Result<crate::model::StickerSourceInspection, String>),
     /// Converts the drafted static/animated/video media into a 512x512 WebP.
@@ -1344,11 +1470,6 @@ pub enum Command {
     SetGbConfig(crate::gb::GbWorkerConfig),
     /// Flushes deferred read receipts for a chat after the user replies.
     FlushDeferredReceipts(ChatId),
-    /// Marks a captured status update as viewed on WhatsApp (skipped when anonymous).
-    MarkStatusViewed {
-        id: String,
-        sender: String,
-    },
     /// Forwards archived messages with explicit per-dispatch GB options
     /// (stripping the forwarded tag and/or re-encoding audio as fresh voice notes).
     ForwardWithOptions {
@@ -1577,6 +1698,16 @@ pub enum Event {
     Chats(Vec<Chat>),
     /// Every label in creation order. Chats carry the labels they wear.
     Labels(Vec<crate::model::Label>),
+    /// Participating WhatsApp Communities and their linked subgroups.
+    Communities(Vec<crate::model::CommunityInfo>),
+    /// Failed attempt to refresh participating WhatsApp Communities.
+    CommunitiesRefreshFailed(String),
+    /// Outcome of joining a community subgroup.
+    SubgroupJoined {
+        community: ChatId,
+        subgroup: ChatId,
+        error: Option<String>,
+    },
     /// Unsent text stored for each chat, sent once at startup.
     Drafts(Vec<(ChatId, String)>),
     /// The starred messages of one chat, for the mark in the conversation.
@@ -1676,10 +1807,14 @@ pub enum Event {
         paths: Vec<PathBuf>,
         documents: bool,
     },
-    /// Live incoming message for desktop notification.
+    /// Live incoming message, for desktop notification when `notify` and
+    /// for ending its sender's typing state either way.
     Incoming {
         chat: ChatId,
         message: Box<Message>,
+        /// Whether it should raise a notification: unread, and not replayed
+        /// during history sync.
+        notify: bool,
     },
     Contacts(Vec<Contact>),
     /// Message search results with their query, newest first.
@@ -1701,6 +1836,9 @@ pub enum Event {
         id: String,
         full: bool,
         path: Option<PathBuf>,
+        /// Whether the file on disk changed; a revalidation that keeps the
+        /// same bytes leaves the cached texture alone.
+        changed: bool,
     },
     MessageDeleted {
         chat: ChatId,
@@ -1920,6 +2058,23 @@ pub enum Event {
     CallDevices(Box<crate::calls::DeviceList>),
     /// The account's call entries, newest first, for the Calls page.
     CallLog(Vec<Message>),
+    /// The account's status updates, newest first, for the Updates page.
+    Statuses(Vec<StatusUpdate>),
+    /// Our status post `attempt` went out: its draft can go.
+    StatusPosted {
+        attempt: u64,
+    },
+    /// Posting a status failed; the draft stays to retry.
+    StatusFailed {
+        attempt: u64,
+        error: String,
+    },
+    /// The picture picked for a status post, under the pick that asked, or
+    /// none when the picker closed.
+    StatusImagePicked {
+        token: u64,
+        path: Option<PathBuf>,
+    },
     /// One video frame for the call screen: our own preview, the peer's picture, or both.
     CallVideo {
         local: Option<Arc<egui::ColorImage>>,
@@ -1975,6 +2130,14 @@ pub enum Event {
         failure: ArchiveFailure,
     },
     Error(String),
+    /// WhatsApp refused or replaced this account's connection. Shown like an
+    /// error, and taken back once the account is connected again.
+    ConnectionError(String),
+    /// The phone left the reader's request for older messages unanswered.
+    /// Shown like an error, and taken back by `PhoneAnswered`.
+    PhoneSilent(String),
+    /// The phone answered, or is no longer linked, after a `PhoneSilent`.
+    PhoneAnswered,
     /// A change to a group's name or photo went to WhatsApp (`saving`), or
     /// WhatsApp answered it.
     GroupSaving {
@@ -2225,12 +2388,16 @@ pub struct Backend {
 }
 
 impl Backend {
-    pub fn spawn(dirs: AccountDirs, waker: Waker) -> Self {
-        Self::spawn_with_gb(dirs, waker, crate::gb::GbWorkerConfig::default())
+    /// `locale` is the interface's language from the first moment: the worker
+    /// opens the archive and links before it reads its first command, and it
+    /// may have to say why that failed.
+    pub fn spawn(dirs: AccountDirs, locale: crate::i18n::Locale, waker: Waker) -> Self {
+        Self::spawn_with_gb(dirs, locale, waker, crate::gb::GbWorkerConfig::default())
     }
 
     pub fn spawn_with_gb(
         dirs: AccountDirs,
+        locale: crate::i18n::Locale,
         waker: Waker,
         initial_gb: crate::gb::GbWorkerConfig,
     ) -> Self {
@@ -2251,6 +2418,7 @@ impl Backend {
                     if started.await.is_ok() {
                         worker::run(
                             dirs,
+                            locale,
                             event_tx,
                             worker_commands,
                             command_rx,

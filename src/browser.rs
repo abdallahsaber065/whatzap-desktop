@@ -112,7 +112,7 @@ impl std::fmt::Debug for BrowserImageState {
         match self {
             Self::Loading => f.write_str("Loading"),
             Self::Ready(tex) => {
-                let size = tex.size();
+                let size = tex.resolution();
                 write!(f, "Ready({}x{})", size[0], size[1])
             }
             Self::Failed(err) => f.debug_tuple("Failed").field(err).finish(),
@@ -170,7 +170,7 @@ impl std::fmt::Debug for BrowserEvent {
                 .debug_struct("ImageLoaded")
                 .field("request_id", request_id)
                 .field("url", url)
-                .field("size", &image.size)
+                .field("size", &image.resolution())
                 .finish(),
             Self::ImageFailed {
                 request_id,
@@ -2115,12 +2115,12 @@ mod tests {
             )
             .unwrap();
         let decoded = decode_image(&png_bytes).expect("PNG decode");
-        assert_eq!(decoded.size, [2, 2]);
-        assert_eq!(decoded.pixels[0], egui::Color32::from_rgb(255, 0, 0));
+        assert_eq!(decoded.resolution(), [2, 2]);
+        assert_eq!(decoded.pixels()[0], egui::Color32::from_rgb(255, 0, 0));
 
         let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#00ff00"/></svg>"##;
         let decoded_svg = decode_image(svg).expect("SVG decode");
-        assert!(decoded_svg.size[0] >= 16 && decoded_svg.size[1] >= 16);
+        assert!(decoded_svg.resolution()[0] >= 16 && decoded_svg.resolution()[1] >= 16);
     }
 
     #[test]

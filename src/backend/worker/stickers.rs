@@ -81,6 +81,7 @@ const PACK_LIMIT: usize = 60;
 
 /// Zips, uploads, and builds a sticker pack message from a pack's files.
 async fn prepare_sticker_pack(
+    locale: crate::i18n::Locale,
     client: &Client,
     name: String,
     publisher: String,
@@ -99,14 +100,16 @@ async fn prepare_sticker_pack(
     }
     let first = stickers
         .first()
-        .ok_or("This pack has no stickers")?
+        .ok_or_else(|| crate::i18n::gettext(locale, "This pack has no stickers").into_owned())?
         .0
         .clone();
     let (cover, thumbnail) =
         tokio::task::spawn_blocking(move || super::super::sticker_import::pack_art(&first))
             .await
             .map_err(|error| error.to_string())?
-            .ok_or("Could not draw the pack's cover")?;
+            .ok_or_else(|| {
+                crate::i18n::gettext(locale, "Could not draw the pack's cover").into_owned()
+            })?;
     let pack_id: String = rand::random::<[u8; 16]>()
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -140,7 +143,9 @@ async fn prepare_sticker_pack(
         .sticker_pack_message
         .as_option()
         .map(sticker_pack_content)
-        .ok_or("Could not build the pack message")?;
+        .ok_or_else(|| {
+            crate::i18n::gettext(locale, "Could not build the pack message").into_owned()
+        })?;
     Ok(Prepared {
         message,
         content,
@@ -342,8 +347,7 @@ fn archived_hash(sticker: &crate::archive::ArchivedSticker) -> String {
         .as_deref()
         .and_then(|raw| wa::Message::decode_from_slice(raw).ok())
         .and_then(|message| {
-            let base = message.get_base_message();
-            let sticker = super::sticker_of(base)?;
+            let sticker = super::sticker_of(message.base_message())?;
             sticker_hash(
                 sticker.file_sha256.as_deref(),
                 sticker.file_enc_sha256.as_deref(),
@@ -362,6 +366,9 @@ impl Worker {
         let hidden = |hash: &str, used: i64| removed.get(hash).is_some_and(|at| *at >= used);
         let mut seen = HashSet::new();
         let mut list: Vec<(i64, PathBuf, String)> = Vec::new();
+        // Where each sticker is in `list`, so a later use of one already
+        // listed moves it up instead of leaving it at the phone's older time.
+        let mut listed: HashMap<String, usize> = HashMap::new();
         if let Ok(phone) = self.archive.phone_stickers() {
             for sticker in phone {
                 if let Some(path) = sticker.path
@@ -369,6 +376,7 @@ impl Worker {
                     && !hidden(&sticker.hash, sticker.last_used)
                     && seen.insert(sticker.hash.clone())
                 {
+                    listed.insert(sticker.hash.clone(), list.len());
                     list.push((sticker.last_used, path, sticker.hash));
                 }
             }
@@ -377,7 +385,16 @@ impl Worker {
             Ok(rows) => {
                 for sticker in rows {
                     let hash = archived_hash(&sticker);
-                    if !hidden(&hash, sticker.last_used) && seen.insert(hash.clone()) {
+                    // Audio and Lottie stickers were once known by their file
+                    // here, and removed from Recent under it.
+                    let file = sticker.path.display().to_string();
+                    if hidden(&file, sticker.last_used) {
+                        continue;
+                    }
+                    if let Some(&index) = listed.get(&hash) {
+                        list[index].0 = list[index].0.max(sticker.last_used);
+                    } else if !hidden(&hash, sticker.last_used) && seen.insert(hash.clone()) {
+                        listed.insert(hash.clone(), list.len());
                         list.push((sticker.last_used, sticker.path, hash));
                     }
                 }
@@ -515,7 +532,10 @@ impl Worker {
         let hash = match super::super::sticker_store::save(&dir, path) {
             Ok(hash) => hash,
             Err(error) => {
-                self.emit(Event::Error(format!("Could not add to favorites: {error}")));
+                self.emit(Event::Error(
+                    crate::i18n::gettext(self.locale, "Could not add to favorites: {error}")
+                        .replace("{error}", &error.to_string()),
+                ));
                 return None;
             }
         };
@@ -707,7 +727,7 @@ impl Worker {
             .into_iter()
             .filter_map(|raw| wa::Message::decode_from_slice(&raw).ok())
             .find_map(|message| {
-                let sticker = super::sticker_of(message.get_base_message())?;
+                let sticker = super::sticker_of(message.base_message())?;
                 let matches =
                     sticker_hash(sticker.file_sha256.as_deref(), None).as_deref() == Some(hash);
                 (matches && sticker.direct_path.is_some()).then(|| action_of_message(sticker))
@@ -764,7 +784,7 @@ impl Worker {
             return;
         };
         // Syncd timestamps are milliseconds; a missing one reads as the epoch.
-        let stamped = update.timestamp.timestamp_millis();
+        let stamped = update.timestamp.as_millis();
         if let Ok(Some(known)) = self.archive.favorite_sticker(&hash) {
             let keep_local = (!known.pushed && known.updated_at > stamped)
                 || (update.from_full_sync
@@ -917,7 +937,7 @@ impl Worker {
                 candidates.extend(rows.into_iter().filter_map(|sticker| {
                     let raw = sticker.raw.as_deref()?;
                     let message = wa::Message::decode_from_slice(raw).ok()?;
-                    let found = super::sticker_of(message.get_base_message())?;
+                    let found = super::sticker_of(message.base_message())?;
                     (sticker_hash(found.file_sha256.as_deref(), None).as_deref() == Some(hash))
                         .then_some(sticker.path)
                 }));
@@ -1219,15 +1239,17 @@ impl Worker {
             .and_then(|raw| wa::Message::decode_from_slice(&raw).ok())
             .and_then(|message| {
                 message
-                    .get_base_message()
+                    .base_message()
                     .sticker_pack_message
                     .as_option()
                     .cloned()
             });
         let Some(pack) = pack else {
-            self.emit(Event::StickerPackPreview(Err(
-                "This sticker pack is no longer available".to_owned(),
-            )));
+            self.emit(Event::StickerPackPreview(Err(crate::i18n::gettext(
+                self.locale,
+                "This sticker pack is no longer available",
+            )
+            .into_owned())));
             return;
         };
         let name = pack.name.clone().unwrap_or_default();
@@ -1254,24 +1276,31 @@ impl Worker {
             return;
         }
         let Some(client) = self.client.clone() else {
-            self.emit(Event::StickerPackPreview(Err(
-                "Connect to WhatsApp to open this sticker pack".to_owned(),
-            )));
+            self.emit(Event::StickerPackPreview(Err(crate::i18n::gettext(
+                self.locale,
+                "Connect to WhatsApp to open this sticker pack",
+            )
+            .into_owned())));
             return;
         };
         if attachment_is_too_large(pack.file_length) {
-            self.emit(Event::StickerPackPreview(Err(
-                ATTACHMENT_LIMIT_ERROR.to_owned()
-            )));
+            self.emit(Event::StickerPackPreview(Err(attachment_limit_text(
+                self.locale,
+            ))));
             return;
         }
         let commands = self.commands.clone();
+        let locale = self.locale;
+
         tokio::spawn(async move {
             let result = async {
                 let zip = client
                     .download(&pack, Default::default())
                     .await
-                    .map_err(|error| format!("Could not download the sticker pack: {error}"))?;
+                    .map_err(|error| {
+                        crate::i18n::gettext(locale, "Could not download the sticker pack: {error}")
+                            .replace("{error}", &error.to_string())
+                    })?;
                 let stickers: Vec<(String, Vec<String>)> = pack
                     .stickers
                     .iter()
@@ -1317,16 +1346,24 @@ impl Worker {
         match super::super::sticker_import::copy_pack(dir, &self.packs_dir(), name) {
             Ok(name) => {
                 self.emit_stickers();
-                self.emit(Event::Info(format!("Added sticker pack \"{name}\"")));
+                self.emit(Event::Info(
+                    crate::i18n::gettext(self.locale, "Added sticker pack \"{name}\"")
+                        .replace("{name}", &name.to_string()),
+                ));
             }
-            Err(error) => self.emit(Event::Error(format!("Could not add sticker pack: {error}"))),
+            Err(error) => self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "Could not add sticker pack: {error}")
+                    .replace("{error}", &sticker_failure(self.locale, &error)),
+            )),
         }
     }
 
     /// Sends one of our packs to a chat as a WhatsApp sticker pack.
     pub(super) fn send_sticker_pack(&mut self, chat: ChatId, dir: PathBuf) {
         let Some(client) = self.client.clone() else {
-            self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
+            self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
+            ));
             return;
         };
         let Some(pack) = self
@@ -1340,10 +1377,13 @@ impl Worker {
         let commands = self.commands.clone();
         let media = self.dirs.media_cache_dir();
         let me = self.me();
+        let locale = self.locale;
+
         tokio::spawn(async move {
             let outcome = async {
                 let prepared =
-                    prepare_sticker_pack(&client, pack.name, publisher, pack.stickers).await?;
+                    prepare_sticker_pack(locale, &client, pack.name, publisher, pack.stickers)
+                        .await?;
                 file_outbound(&client, &chat, &me, &media, prepared, None, Vec::new()).await
             }
             .await;
@@ -1360,7 +1400,13 @@ impl Worker {
                     let _ = commands.send(Command::Sent {
                         chat,
                         id: String::new(),
-                        error: Some(format!("Could not send the sticker pack: {error}")),
+                        error: Some(
+                            crate::i18n::gettext(
+                                locale,
+                                "Could not send the sticker pack: {error}",
+                            )
+                            .replace("{error}", &error.to_string()),
+                        ),
                     });
                 }
             }
@@ -1377,7 +1423,7 @@ impl Worker {
             .action
             .last_sticker_sent_ts
             .map(seconds)
-            .unwrap_or_else(|| update.timestamp.timestamp());
+            .unwrap_or_else(|| update.timestamp.as_secs());
         if let Err(error) = self.archive.remove_recent_sticker(&hash, at) {
             log::warn!("could not remove a recent sticker: {error}");
         }
@@ -1560,6 +1606,10 @@ mod tests {
     /// Archives a sticker we sent in `chat` whose file was never fetched,
     /// with the references a download needs.
     fn sent_sticker_without_file(worker: &Worker, chat: &str, id: &str, at: i64) {
+        sent_sticker(worker, chat, id, at, None);
+    }
+
+    fn sent_sticker(worker: &Worker, chat: &str, id: &str, at: i64, path: Option<PathBuf>) {
         use crate::model::{Content, Media, MediaState};
         let mut message = crate::archive::tests::message(chat, id, at, true);
         message.content = Content::Sticker {
@@ -1570,7 +1620,7 @@ mod tests {
                 width: Some(512),
                 height: Some(512),
                 album: None,
-                path: None,
+                path,
                 state: MediaState::Idle,
             },
             animated: false,
@@ -1616,6 +1666,92 @@ mod tests {
         let chat = "a@s.whatsapp.net";
         worker.archive.ensure_chat(chat, "A").expect("chat");
         (worker, root, bot, commands, events)
+    }
+
+    /// A sticker the phone listed long ago and we just sent goes to the top
+    /// of Recent: the newer use wins, not the phone's older one.
+    #[tokio::test]
+    async fn a_sticker_sent_again_moves_to_the_top_of_recent() {
+        let (mut worker, root, _bot, _commands, events) = picker_worker().await;
+        let file = |name: &str| {
+            let path = root.path().join(name);
+            std::fs::write(&path, b"webp").unwrap();
+            path
+        };
+        // The phone's: ours (the hash a sent copy has) long ago, another later.
+        let ours = super::super::sticker_hash(Some(&[3; 32]), Some(&[2; 32])).unwrap();
+        let ours_path = file("ours.webp");
+        let other_path = file("other.webp");
+        for (hash, path, used) in [(ours.as_str(), &ours_path, 10), ("other", &other_path, 500)] {
+            worker
+                .archive
+                .upsert_phone_sticker(hash, b"", used, 0.5)
+                .expect("stored");
+            worker.archive.set_sticker_path(hash, path).expect("path");
+        }
+        sent_sticker(
+            &worker,
+            "a@s.whatsapp.net",
+            "s1",
+            1_000,
+            Some(ours_path.clone()),
+        );
+        worker.emit_stickers();
+        let recent = events
+            .try_iter()
+            .find_map(|event| match event {
+                Event::Stickers { recent, .. } => Some(recent),
+                _ => None,
+            })
+            .expect("stickers");
+        assert_eq!(recent, [ours_path, other_path]);
+    }
+
+    /// An audio sticker removed from Recent while it was known by its file
+    /// stays removed now that it is known by its picture, until it is used
+    /// again.
+    #[tokio::test]
+    async fn a_wrapped_sticker_removed_by_its_file_stays_removed() {
+        let (mut worker, root, _bot, _commands, events) = picker_worker().await;
+        let path = root.path().join("loud.webp");
+        std::fs::write(&path, b"webp").unwrap();
+        let send = |worker: &Worker, id: &str, at: i64| {
+            sent_sticker(worker, "a@s.whatsapp.net", id, at, Some(path.clone()));
+            let raw = worker.archive.raw("a@s.whatsapp.net", id).unwrap().unwrap();
+            let mut wrapper = wa::message::FutureProofMessage::default();
+            wrapper.message = MessageField::some(wa::Message::decode_from_slice(&raw).unwrap());
+            let mut wrapped = wa::Message::default();
+            wrapped.audio_sticker_message = MessageField::some(wrapper);
+            let row = worker
+                .archive
+                .message("a@s.whatsapp.net", id)
+                .unwrap()
+                .unwrap();
+            worker
+                .archive
+                .insert_message(&row, Some(&wrapped.encode_to_vec()))
+                .unwrap();
+        };
+        let recent = |worker: &mut Worker| {
+            worker.emit_stickers();
+            events
+                .try_iter()
+                .filter_map(|event| match event {
+                    Event::Stickers { recent, .. } => Some(recent),
+                    _ => None,
+                })
+                .last()
+                .expect("stickers")
+        };
+        send(&worker, "s1", 100);
+        assert_eq!(recent(&mut worker), std::slice::from_ref(&path));
+        worker
+            .archive
+            .remove_recent_sticker(&path.display().to_string(), 200)
+            .unwrap();
+        assert!(recent(&mut worker).is_empty());
+        send(&worker, "s2", 300);
+        assert_eq!(recent(&mut worker), std::slice::from_ref(&path));
     }
 
     /// Opening the picker once started every missing chat sticker at once,
@@ -2324,5 +2460,27 @@ mod tests {
             saved2.exists(),
             "stale full-sync snapshot must not delete pushed PC favorite"
         );
+    }
+
+    /// An audio sticker wraps its picture; each copy sent is named after the
+    /// picture's hash, so Recent lists it once.
+    #[test]
+    fn an_audio_sticker_is_known_by_its_picture() {
+        let mut sticker = wa::message::StickerMessage::default();
+        sticker.file_sha256 = Some(vec![0xab; 32]);
+        let mut nested = wa::Message::default();
+        nested.sticker_message = MessageField::some(sticker);
+        let mut wrapper = wa::message::FutureProofMessage::default();
+        wrapper.message = MessageField::some(nested);
+        let mut message = wa::Message::default();
+        message.audio_sticker_message = MessageField::some(wrapper);
+        let raw = Some(message.encode_to_vec());
+        let copies = ["one.webp", "two.webp"].map(|path| crate::archive::ArchivedSticker {
+            last_used: 0,
+            path: PathBuf::from(path),
+            raw: raw.clone(),
+        });
+        assert_eq!(archived_hash(&copies[0]), "ab".repeat(32));
+        assert_eq!(archived_hash(&copies[0]), archived_hash(&copies[1]));
     }
 }

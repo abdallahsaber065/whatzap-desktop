@@ -220,6 +220,13 @@ impl PreviewState {
         &self.chat
     }
 
+    /// Whether this picture belongs to no chat, as a profile picture opened
+    /// from the info panel does: it has no album to browse, and nothing done
+    /// to a chat closes it.
+    pub fn stands_alone(&self) -> bool {
+        self.chat.is_empty()
+    }
+
     /// The message this picture came from.
     pub fn message(&self) -> &str {
         &self.message
@@ -338,6 +345,9 @@ pub struct StickerPreview {
     /// shows them under a sticker.
     pack_name: Option<String>,
     publisher: Option<String>,
+    /// The open chat's message this audio sticker came from, whose sound
+    /// the card plays.
+    pub sound: Option<String>,
 }
 
 /// Longest pack name or publisher shown: WhatsApp's own limit for both.
@@ -396,6 +406,7 @@ impl StickerPreview {
             path,
             pack_name: sticker_label(&info.pack_name),
             publisher: sticker_label(&info.publisher),
+            sound: None,
         }
     }
 
@@ -450,6 +461,8 @@ mod tests {
             video: false,
             path: None,
             thumbnail: None,
+            sender: String::new(),
+            sender_name: None,
         }
     }
 

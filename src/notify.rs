@@ -370,6 +370,7 @@ impl Notifications {
     #[expect(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
+        locale: crate::i18n::Locale,
         title: String,
         body: String,
         picture: Option<PathBuf>,
@@ -411,10 +412,13 @@ impl Notifications {
                         undo();
                     }
                 };
+                #[cfg(target_os = "windows")]
+                let sound = windows_notification_sound(sound);
                 if !played_by_notification(&sound) {
                     play_sound(sound.clone());
                 }
                 deliver(
+                    locale,
                     &title,
                     &body,
                     picture.as_deref(),
@@ -440,7 +444,7 @@ impl Notifications {
 const RECEIVE: &[u8] = include_bytes!("../assets/sounds/receive.wav");
 const ALERT: &[u8] = include_bytes!("../assets/sounds/alert.wav");
 
-/// Whether the notification itself plays the sound, instead of ZapFast. On
+/// Whether the notification itself plays the sound, instead of WhatZap Desktop. On
 /// macOS a sound the notification plays is silenced along with the banner by
 /// Do Not Disturb, Focus, and the app's notification settings, so Pidgin's
 /// sounds go with it when the application bundle carries them.
@@ -466,6 +470,21 @@ fn native_sound(sound: &NotificationSound) -> fastframe_notifications::Sound {
         Sound::Named(name.into())
     } else {
         Sound::Silent
+    }
+}
+
+/// Local WAV playback bypasses Windows Do Not Disturb. On older systems
+/// without NotificationMode, let the toast service decide whether to sound.
+#[cfg(target_os = "windows")]
+fn windows_notification_sound(sound: NotificationSound) -> NotificationSound {
+    use windows::UI::Notifications::{ToastNotificationManager, ToastNotificationMode};
+    if matches!(sound, NotificationSound::None | NotificationSound::System) {
+        return sound;
+    }
+    match ToastNotificationManager::GetDefault().and_then(|manager| manager.NotificationMode()) {
+        Ok(ToastNotificationMode::Unrestricted) => sound,
+        Ok(_) => NotificationSound::None,
+        Err(_) => NotificationSound::System,
     }
 }
 
@@ -514,17 +533,24 @@ trait ReadSeek: std::io::Read + std::io::Seek + Send + Sync {}
 impl<T: std::io::Read + std::io::Seek + Send + Sync> ReadSeek for T {}
 
 /// The title and body of a notification while the app lock is on, or with
-/// notification content turned off, which name neither the chat nor the
-/// sender and carry none of the message. The body has a context of its own:
-/// without one, catalogs gave it the composer placeholder's translation
-/// ("Type a message").
-pub fn locked_lines(locale: crate::i18n::Locale) -> (String, String) {
+/// notification content turned off. The caller supplies a visible chat title
+/// when unlocked and permitted.
+pub fn hidden_content_lines(
+    locale: crate::i18n::Locale,
+    chat_title: Option<String>,
+) -> (String, String) {
     (
-        "ZapFast".to_owned(),
+        chat_title.unwrap_or_else(|| "WhatZap Desktop".to_owned()),
         // Translators: the body of a notification that hides who wrote and
         // what: a message has arrived.
         crate::i18n::pgettext(locale, "notification", "New message").into_owned(),
     )
+}
+
+/// The title and body of a notification while the app lock is on, naming
+/// neither chat nor sender.
+pub fn locked_lines(locale: crate::i18n::Locale) -> (String, String) {
+    hidden_content_lines(locale, None)
 }
 
 /// Notification privacy flags for per-component masking (module 61).
@@ -565,7 +591,7 @@ pub fn protected_lines(
             };
             (title, hidden_body())
         }
-        (false, false) => lines(chat_name, is_group, sender, summary, account),
+        (false, false) => lines(locale, chat_name, is_group, sender, summary, account),
     }
 }
 
@@ -596,19 +622,28 @@ pub fn protected_call_lines(
 
 /// Builds the notification title and body, including the group sender.
 pub fn lines(
+    locale: crate::i18n::Locale,
     chat_name: &str,
     is_group: bool,
     sender: &str,
     summary: &str,
     account: Option<&str>,
 ) -> (String, String) {
+    // Filled in one pass: a name that reads like a placeholder of the text
+    // around it is put in as it is.
     let body = if is_group {
-        format!("{sender}: {summary}")
+        crate::a11y::fill(
+            &crate::i18n::gettext(locale, "{sender}: {summary}"),
+            &[("sender", sender), ("summary", summary)],
+        )
     } else {
         summary.to_owned()
     };
     let title = match account {
-        Some(account) => format!("{chat_name} · {account}"),
+        Some(account) => crate::a11y::fill(
+            &crate::i18n::gettext(locale, "{chat_name} · {account}"),
+            &[("chat_name", chat_name), ("account", account)],
+        ),
         None => chat_name.to_owned(),
     };
     (title, body)
@@ -639,7 +674,7 @@ const CLICK_WAIT_LIMIT: Duration = Duration::from_secs(10 * 60);
 
 fn build_notification_client() -> Result<fastframe_notifications::Client, fastframe_notifications::Error> {
     fastframe_notifications::Client::new(
-        fastframe_notifications::App::new(notification_app_id(), "ZapFast")
+        fastframe_notifications::App::new(notification_app_id(), "WhatZap Desktop")
             .desktop_entry("zapfast")
             .icon("zapfast")
             // ZapFast's green, the theme's accent, behind the logo on
@@ -681,6 +716,7 @@ fn sanitize_notification_key(account: &crate::model::AccountId, key: &str) -> Op
 
 #[expect(clippy::too_many_arguments)]
 fn deliver(
+    locale: crate::i18n::Locale,
     title: &str,
     body: &str,
     picture: Option<&std::path::Path>,
@@ -746,7 +782,7 @@ fn deliver(
                 .body(body)
                 .category("im.received")
                 .sound(native_sound(sound))
-                .action("default", "Open");
+                .action("default", crate::i18n::gettext(locale, "Open").as_ref());
             if let Some(ref k) = notif_key {
                 n = n.key(k);
             }
@@ -1091,6 +1127,7 @@ mod tests {
             .and_then(|entries| entries.flatten().map(|entry| entry.path()).next());
         let mut notifications = Notifications::default();
         notifications.show(
+            crate::i18n::Locale::default(),
             "Ada Lovelace".into(),
             "A test from ZapFast, with a picture".into(),
             picture,
@@ -1171,15 +1208,37 @@ mod tests {
     #[test]
     fn a_group_names_the_sender_and_a_chat_does_not() {
         assert_eq!(
-            lines("Rust Berlin", true, "Mira", "Save me a seat", None),
+            lines(
+                crate::i18n::Locale::default(),
+                "Rust Berlin",
+                true,
+                "Mira",
+                "Save me a seat",
+                None,
+            ),
             ("Rust Berlin".to_owned(), "Mira: Save me a seat".to_owned())
         );
         assert_eq!(
-            lines("Ada Lovelace", false, "Ada Lovelace", "Photo", Some("Work")).0,
+            lines(
+                crate::i18n::Locale::default(),
+                "Ada Lovelace",
+                false,
+                "Ada Lovelace",
+                "Photo",
+                Some("Work"),
+            )
+            .0,
             "Ada Lovelace · Work"
         );
         assert_eq!(
-            lines("Ada Lovelace", false, "Ada Lovelace", "Photo", None),
+            lines(
+                crate::i18n::Locale::default(),
+                "Ada Lovelace",
+                false,
+                "Ada Lovelace",
+                "Photo",
+                None,
+            ),
             ("Ada Lovelace".to_owned(), "Photo".to_owned())
         );
     }
@@ -1292,6 +1351,23 @@ mod tests {
         assert_eq!(
             status_rx.try_recv(),
             Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        );
+    }
+
+    /// A name is put in as it is, even when it reads like a placeholder of
+    /// the text around it.
+    #[test]
+    fn a_name_that_reads_like_a_placeholder_is_put_in_as_it_is() {
+        assert_eq!(
+            lines(
+                crate::i18n::Locale::default(),
+                "{account}",
+                true,
+                "{summary}",
+                "Hello",
+                Some("Work"),
+            ),
+            ("{account} · Work".to_owned(), "{summary}: Hello".to_owned())
         );
     }
 }

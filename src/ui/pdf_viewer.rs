@@ -883,7 +883,7 @@ fn draw_pdf_sidebar(ui: &mut egui::Ui, pdf: &mut PdfDocState, palette: &Palette)
                                 pos2(rect.right() - 12.0, rect.bottom() - 26.0),
                             );
                             if let Some(tex) = pdf.thumb_textures.get(&page) {
-                                let fitted = fit_aspect(tex.size_vec2(), thumb_box);
+                                let fitted = fit_aspect(tex.resolution_vec2(), thumb_box);
                                 ui.painter().rect_filled(
                                     fitted,
                                     CornerRadius::same(4),

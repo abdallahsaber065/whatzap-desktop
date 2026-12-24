@@ -966,8 +966,17 @@ pub struct GbSettings {
     pub anti_delete_status: bool,
     /// 7. View status anonymously without sending read receipts.
     pub anonymous_status_view: bool,
-    /// 8. Privacy blur mode: hide chat names, avatars, and previews until hovered.
+    /// 8. Privacy blur mode: hide selected chat list details until hovered.
     pub privacy_blur_mode: bool,
+    /// Hide contact and group names when privacy blur mode is active.
+    #[serde(default = "default_true")]
+    pub privacy_blur_names: bool,
+    /// Hide contact and group avatars when privacy blur mode is active.
+    #[serde(default = "default_true")]
+    pub privacy_blur_avatars: bool,
+    /// Hide message previews when privacy blur mode is active.
+    #[serde(default = "default_true")]
+    pub privacy_blur_previews: bool,
     /// 8b. Also obscure open conversation bubbles while privacy blur is active.
     pub privacy_blur_messages: bool,
     /// View-Once preservation: decrypt and store incoming view-once media locally when media keys arrive.
@@ -1120,6 +1129,9 @@ impl Default for GbSettings {
             anti_delete_status: true,
             anonymous_status_view: true,
             privacy_blur_mode: false,
+            privacy_blur_names: true,
+            privacy_blur_avatars: true,
+            privacy_blur_previews: true,
             privacy_blur_messages: false,
             preserve_view_once: true,
             view_once_reveal_on_click: true,

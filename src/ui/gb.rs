@@ -32,8 +32,7 @@ fn gb_switch(
     set: fn(&mut crate::gb::GbSettings, bool),
 ) {
     let mut val = get(&app.settings.gb);
-    let palette = app.palette;
-    let resp = widgets::switch(ui, &palette, &mut val);
+    let resp = widgets::switch(ui, &mut val);
     theme::reveal_focus(&resp);
     if resp.changed() {
         set(&mut app.settings.gb, val);
@@ -56,7 +55,7 @@ fn privacy_section(app: &App) -> Section {
         gettext(locale, "Freezes last seen, enables passive receipts (1 local tick), hides typing, pauses auto-replies, and blocks read, audio, status, and call receipts.").into_owned(),
         |ui, app| {
             let mut on = app.settings.gb.ghost_mode;
-            let resp = widgets::switch(ui, &app.palette, &mut on);
+            let resp = widgets::switch(ui, &mut on);
             theme::reveal_focus(&resp);
             if resp.changed() {
                 app.actions.push(Action::GbToggleGhostMode);
@@ -260,14 +259,53 @@ fn privacy_section(app: &App) -> Section {
     // #8 Modo privacidade de tela (blur)
     s.row(
         gettext(locale, "Screen privacy mode").into_owned(),
-        gettext(locale, "Hides names, avatars, and previews in the chat list, revealing them only on hover (Ctrl+Shift+B).").into_owned(),
+        gettext(locale, "Hides the selected details in the chat list, revealing them only on hover (Ctrl+Shift+B).").into_owned(),
         |ui, app| {
             let mut on = app.settings.gb.privacy_blur_mode;
-            let resp = widgets::switch(ui, &app.palette, &mut on);
+            let resp = widgets::switch(ui, &mut on);
             theme::reveal_focus(&resp);
             if resp.changed() {
                 app.actions.push(Action::GbTogglePrivacyBlur);
             }
+        },
+    );
+
+    s.row(
+        gettext(locale, "Hide contact and group names").into_owned(),
+        gettext(locale, "Reveal chat names when hovering over a chat.").into_owned(),
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.privacy_blur_names,
+                |g, v| g.privacy_blur_names = v,
+            );
+        },
+    );
+
+    s.row(
+        gettext(locale, "Hide contact and group avatars").into_owned(),
+        gettext(locale, "Reveal profile pictures when hovering over a chat.").into_owned(),
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.privacy_blur_avatars,
+                |g, v| g.privacy_blur_avatars = v,
+            );
+        },
+    );
+
+    s.row(
+        gettext(locale, "Hide message previews").into_owned(),
+        gettext(locale, "Reveal message previews when hovering over a chat.").into_owned(),
+        |ui, app| {
+            gb_switch(
+                ui,
+                app,
+                |g| g.privacy_blur_previews,
+                |g, v| g.privacy_blur_previews = v,
+            );
         },
     );
 
@@ -297,7 +335,7 @@ fn privacy_section(app: &App) -> Section {
         ),
         |ui, app| {
             let mut on = app.settings.gb.dnd_mode;
-            let resp = widgets::switch(ui, &app.palette, &mut on);
+            let resp = widgets::switch(ui, &mut on);
             theme::reveal_focus(&resp);
             if resp.changed() {
                 app.actions.push(Action::GbToggleDnd);
@@ -314,7 +352,7 @@ fn privacy_section(app: &App) -> Section {
         ),
         |ui, app| {
             let mut on = app.settings.gb.always_online;
-            let resp = widgets::switch(ui, &app.palette, &mut on);
+            let resp = widgets::switch(ui, &mut on);
             theme::reveal_focus(&resp);
             if resp.changed() {
                 app.settings.gb.always_online = on;
@@ -1418,7 +1456,7 @@ fn media_status_section(app: &App) -> Section {
         ),
         |ui, app| {
             let mut on = app.settings.gb.status_hd_quality;
-            let resp = widgets::switch(ui, &app.palette, &mut on);
+            let resp = widgets::switch(ui, &mut on);
             theme::reveal_focus(&resp);
             if resp.changed() {
                 app.settings.gb.status_hd_quality = on;
@@ -3535,7 +3573,7 @@ fn status_media_studio(app: &mut App, ui: &mut egui::Ui) {
                 .is_some_and(|s| matches!(s.state, crate::video::State::Playing));
             let turns = spec.turns % 4;
             let fit = if let Some(ref frame) = active_frame {
-                let raw = frame.size_vec2();
+                let raw = frame.resolution_vec2();
                 let fsize = if turns % 2 == 1 {
                     vec2(raw.y, raw.x)
                 } else {
@@ -3547,7 +3585,7 @@ fn status_media_studio(app: &mut App, ui: &mut egui::Ui) {
                 super::image_editor::paint_turned(ui, frame.id(), fit, turns);
                 fit
             } else if let Some(ref tex) = poster {
-                let raw = tex.size_vec2();
+                let raw = tex.resolution_vec2();
                 let fsize = if turns % 2 == 1 {
                     vec2(raw.y, raw.x)
                 } else {
@@ -3615,7 +3653,7 @@ fn status_media_studio(app: &mut App, ui: &mut egui::Ui) {
                         locale,
                         accent: palette.accent,
                         expanded: true,
-                        show_window_button: false,
+                        window: false,
                     },
                     &video_key,
                     path,
@@ -4202,7 +4240,7 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
                     step_next = true;
                 }
                 if let Some(frame) = vstatus.as_ref().and_then(|s| s.frame.clone()) {
-                    let fsize = frame.size_vec2();
+                    let fsize = frame.resolution_vec2();
                     let scale = (media_rect.width() / fsize.x.max(1.0))
                         .min(media_rect.height() / fsize.y.max(1.0));
                     let fit = Rect::from_center_size(media_rect.center(), fsize * scale);
@@ -5986,7 +6024,7 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                                 }
                                 if let Some(frame) = vstatus.as_ref().and_then(|s| s.frame.clone())
                                 {
-                                    let fsize = frame.size_vec2();
+                                    let fsize = frame.resolution_vec2();
                                     let scale = (media_rect.width() / fsize.x.max(1.0))
                                         .min(media_rect.height() / fsize.y.max(1.0));
                                     let fit = Rect::from_center_size(
@@ -7057,7 +7095,7 @@ fn show_call_blocker_dialog(app: &mut App, ui: &mut egui::Ui) {
 
     ui.horizontal(|ui| {
         let mut block_unknown = app.settings.gb.block_unknown_callers;
-        let resp = widgets::switch(ui, &palette, &mut block_unknown);
+        let resp = widgets::switch(ui, &mut block_unknown);
         theme::reveal_focus(&resp);
         if resp.changed() {
             app.settings.gb.block_unknown_callers = block_unknown;
@@ -7817,7 +7855,7 @@ pub(super) fn download_manager_card(ui: &mut egui::Ui, app: &mut App) {
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let resp = widgets::switch(ui, &palette, &mut master_auto);
+                    let resp = widgets::switch(ui, &mut master_auto);
                     theme::reveal_focus(&resp);
                     if resp.changed() {
                         app.account_mut().settings.auto_download = master_auto;
