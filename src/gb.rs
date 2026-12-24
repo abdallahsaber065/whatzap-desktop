@@ -192,6 +192,10 @@ pub struct StatusEntry {
     pub background_argb: Option<u32>,
     #[serde(default)]
     pub font: StatusTextFont,
+    #[serde(default)]
+    pub liked: bool,
+    #[serde(default)]
+    pub audience_recipients: Vec<String>,
 }
 
 /// Companion pairing identity used when View-Once compatibility mode is enabled.
@@ -1067,6 +1071,9 @@ pub struct GbSettings {
     pub notify_new_status: bool,
     /// 32b. Specific contacts watched for new Status notifications (empty = all contacts).
     pub notify_status_contacts: Vec<ChatId>,
+    /// 32c. Contacts whose Status updates are muted (per-account keys `<account_id>::<jid>`).
+    #[serde(default)]
+    pub muted_status_contacts: Vec<ChatId>,
     /// 9 & 10. Per-contact and per-group privacy overrides.
     pub chat_privacy: BTreeMap<ChatId, ChatPrivacyOverride>,
     /// 11. Per-contact incoming call block rules (Reject or Silence).
@@ -1163,6 +1170,7 @@ impl Default for GbSettings {
             status_video_segment_secs: 30,
             notify_new_status: false,
             notify_status_contacts: Vec::new(),
+            muted_status_contacts: Vec::new(),
             chat_privacy: BTreeMap::new(),
             blocked_callers: BTreeMap::new(),
             block_unknown_callers: false,
@@ -1400,6 +1408,40 @@ impl GbSettings {
                 || self.notify_status_contacts.iter().any(|id| id == sender))
     }
 
+    /// Returns whether `contact`'s Status updates are muted for `account`.
+    pub fn is_status_muted(&self, account: &AccountId, contact: &str) -> bool {
+        let key = Self::account_chat_key(account, contact);
+        self.muted_status_contacts.iter().any(|entry| {
+            entry == &key || (account.as_str() == "1" && !entry.contains("::") && entry == contact)
+        })
+    }
+
+    /// Sets whether `contact`'s Status updates are muted for `account`.
+    /// Returns `true` if the stored state changed.
+    pub fn set_status_muted(
+        &mut self,
+        account: &AccountId,
+        contact: &str,
+        muted: bool,
+    ) -> bool {
+        let key = Self::account_chat_key(account, contact);
+        let was_muted = self.is_status_muted(account, contact);
+        if muted {
+            if account.as_str() == "1" {
+                self.muted_status_contacts.retain(|entry| entry != contact);
+            }
+            if !self.muted_status_contacts.iter().any(|entry| entry == &key) {
+                self.muted_status_contacts.push(key);
+            }
+        } else {
+            self.muted_status_contacts.retain(|entry| {
+                entry != &key
+                    && !(account.as_str() == "1" && !entry.contains("::") && entry == contact)
+            });
+        }
+        was_muted != muted
+    }
+
     /// Toggles `chat` in the per-contact new-status notification watch list.
     pub fn toggle_watch_status(&mut self, chat: &str) -> bool {
         if let Some(pos) = self.notify_status_contacts.iter().position(|id| id == chat) {
@@ -1603,6 +1645,10 @@ pub struct GbRuntimeState {
     pub status_video_failed: Option<String>,
     /// Whether the "Viewed by" viewer-list drawer is open on the Story Stage for an own status.
     pub status_viewers_open: bool,
+    /// Whether a long text status is currently expanded into its scrollable view.
+    pub status_text_expanded: bool,
+    /// Whether the collapsible "Muted updates" section in the Status sidebar is expanded.
+    pub status_muted_section_open: bool,
     /// Active Official-WhatsApp-style Status Creation Studio mode on the right stage.
     pub status_creator: StatusCreatorMode,
     /// Selected background color index in [`STATUS_TEXT_BACKGROUNDS`] for Text Status.
@@ -1736,6 +1782,8 @@ impl Default for GbRuntimeState {
             status_video_started: None,
             status_video_failed: None,
             status_viewers_open: false,
+            status_text_expanded: false,
+            status_muted_section_open: false,
             status_creator: StatusCreatorMode::Closed,
             status_text_bg_idx: 0,
             status_text_font: StatusTextFont::Sans,
@@ -1949,6 +1997,12 @@ impl GbRuntimeState {
             if entry.sender_name.is_some() {
                 existing.sender_name = entry.sender_name;
             }
+            if entry.liked {
+                existing.liked = true;
+            }
+            if !entry.audience_recipients.is_empty() {
+                existing.audience_recipients = entry.audience_recipients;
+            }
             for viewer in entry.viewers {
                 if let Some(prev) = existing.viewers.iter_mut().find(|v| v.id == viewer.id) {
                     if prev.name.is_none() && viewer.name.is_some() {
@@ -1966,6 +2020,31 @@ impl GbRuntimeState {
             self.statuses.truncate(200);
         }
         true
+    }
+
+    /// Updates the local heart/like state of a captured status update.
+    pub fn set_status_liked(&mut self, status_id: &str, liked: bool) -> bool {
+        let Some(entry) = self.statuses.iter_mut().find(|s| s.id == status_id) else {
+            return false;
+        };
+        if entry.liked == liked {
+            return false;
+        }
+        entry.liked = liked;
+        true
+    }
+
+    /// Permanently removes a status entry locally (e.g. after deleting one of our own statuses).
+    pub fn remove_status(&mut self, status_id: &str) -> bool {
+        let before = self.statuses.len();
+        self.statuses.retain(|s| s.id != status_id);
+        let removed = self.statuses.len() != before;
+        if removed && self.status_selected.as_deref() == Some(status_id) {
+            self.status_selected = None;
+            self.status_viewers_open = false;
+            self.status_text_expanded = false;
+        }
+        removed
     }
 
     /// Records that `viewer` read our status with `status_id`, deduplicating by viewer ID
@@ -2371,6 +2450,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         });
         assert!(rt.handle_status_revoke("st1", true));
         assert_eq!(rt.statuses.len(), 1);
@@ -2743,6 +2824,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         };
         assert!(rt.upsert_status(entry.clone()));
         let mut updated = entry;
@@ -2932,6 +3015,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         };
         let expired = StatusEntry {
             id: "s-old".into(),
@@ -2947,6 +3032,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         };
         runtime.statuses.push(fresh);
         runtime.statuses.push(expired);
@@ -3013,5 +3100,52 @@ mod tests {
         assert_eq!(viewers[0].name.as_deref(), Some("Alice"));
         assert_eq!(viewers[0].viewed_at, 300);
         assert_eq!(viewers[1].id, "bob@s.whatsapp.net");
+    }
+
+    #[test]
+    fn status_mute_like_and_remove_helpers_preserve_account_isolation() {
+        let mut settings = GbSettings::default();
+        let acc1 = AccountId("1".into());
+        let acc2 = AccountId("2".into());
+        let contact = "201001112233@s.whatsapp.net";
+
+        assert!(!settings.is_status_muted(&acc1, contact));
+        assert!(settings.set_status_muted(&acc1, contact, true));
+        assert!(settings.is_status_muted(&acc1, contact));
+        // Account 2 must stay completely isolated from account 1.
+        assert!(!settings.is_status_muted(&acc2, contact));
+        assert!(!settings.set_status_muted(&acc1, contact, true));
+        assert!(settings.set_status_muted(&acc1, contact, false));
+        assert!(!settings.is_status_muted(&acc1, contact));
+
+        let mut rt = GbRuntimeState::default();
+        rt.statuses.push(StatusEntry {
+            id: "st-like-1".into(),
+            sender: contact.into(),
+            sender_name: Some("Sara".into()),
+            timestamp: crate::util::now(),
+            kind: StatusKind::Text,
+            text: Some("Hello".into()),
+            media_path: None,
+            mime: None,
+            deleted_by_sender: false,
+            viewed: false,
+            viewers: Vec::new(),
+            background_argb: None,
+            font: StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: vec![contact.into()],
+        });
+        rt.status_selected = Some("st-like-1".into());
+        rt.status_text_expanded = true;
+
+        assert!(rt.set_status_liked("st-like-1", true));
+        assert!(rt.statuses[0].liked);
+        assert!(!rt.set_status_liked("st-like-1", true));
+
+        assert!(rt.remove_status("st-like-1"));
+        assert!(rt.statuses.is_empty());
+        assert!(rt.status_selected.is_none());
+        assert!(!rt.status_text_expanded);
     }
 }

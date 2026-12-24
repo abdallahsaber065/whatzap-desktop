@@ -4292,6 +4292,25 @@ impl App {
                     self.backend.send(Command::LoadCallLog);
                 }
                 if !older {
+                    if let Some(newest_ts) = messages.iter().map(|m| m.timestamp).max()
+                        && self
+                            .last_reaction_preview
+                            .get(&chat)
+                            .is_some_and(|react| newest_ts > react.timestamp)
+                    {
+                        self.last_reaction_preview.remove(&chat);
+                    }
+                    // Emit `message.sent` webhook for live outgoing single-message arrivals.
+                    if !complete && messages.len() == 1 {
+                        let m = &messages[0];
+                        let fresh = crate::util::now().saturating_sub(m.timestamp) <= 300;
+                        if m.from_me && fresh {
+                            self.emit_mcp_webhook_for_message(
+                                m,
+                                crate::mcp::config::WebhookEventKind::MessageSent,
+                            );
+                        }
+                    }
                     let relay_account = self.account().id.clone();
                     let relay_candidates: Vec<Message> = messages
                         .iter()
@@ -4588,9 +4607,7 @@ impl App {
                     .get(&message.chat)
                     .and_then(|c| c.message(&message.id))
                 {
-                    if existing.reactions != message.reactions {
-                        webhook_kind = Some(crate::mcp::config::WebhookEventKind::ReactionReceived);
-                    } else if message.edited && existing.content != message.content {
+                    if message.edited && existing.content != message.content {
                         webhook_kind = Some(crate::mcp::config::WebhookEventKind::MessageEdited);
                     }
                 } else if message.edited {
@@ -5741,6 +5758,10 @@ impl App {
                     && recent
                     && !from_us
                     && !self.settings.gb.dnd_mode
+                    && !self
+                        .settings
+                        .gb
+                        .is_status_muted(&self.account().id, &entry.sender)
                     && self.settings.gb.should_notify_status(&entry.sender)
                     && self.account().settings.notifications
                     && !self.power.conditions().display_off
@@ -5894,6 +5915,84 @@ impl App {
                         .replace("{error}", &err),
                 ),
             },
+            Event::StatusDeleted(result) => match result {
+                Ok(id) => {
+                    if self.gb.remove_status(&id) {
+                        self.save_gb_statuses();
+                    }
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "Status deleted").into_owned(),
+                    );
+                }
+                Err(err) => self.toast_error(
+                    crate::i18n::gettext(self.locale, "Could not delete status: {error}")
+                        .replace("{error}", &err),
+                ),
+            },
+            Event::StatusLiked {
+                status_id,
+                liked,
+                error,
+            } => {
+                if self.gb.set_status_liked(&status_id, liked) {
+                    self.save_gb_statuses();
+                }
+                if let Some(err) = error {
+                    self.toast_error(
+                        crate::i18n::gettext(self.locale, "Could not update status like: {error}")
+                            .replace("{error}", &err),
+                    );
+                }
+            }
+            Event::UserStatusMuteUpdated { contact, muted } => {
+                let account_id = self.account().id.clone();
+                if self.settings.gb.set_status_muted(&account_id, &contact, muted) {
+                    self.mark_settings_dirty();
+                }
+            }
+            Event::ReactionActivity {
+                chat,
+                message_id,
+                sender,
+                sender_name,
+                emoji,
+                target_summary,
+                timestamp,
+                from_me,
+            } => {
+                self.emit_mcp_webhook_for_reaction(
+                    &chat,
+                    &message_id,
+                    &sender,
+                    sender_name.as_deref(),
+                    &emoji,
+                    target_summary.as_deref(),
+                    timestamp,
+                    from_me,
+                );
+                if !from_me {
+                    if emoji.is_empty() {
+                        if self
+                            .last_reaction_preview
+                            .get(&chat)
+                            .is_some_and(|prev| prev.sender == sender)
+                        {
+                            self.last_reaction_preview.remove(&chat);
+                        }
+                    } else {
+                        self.last_reaction_preview.insert(
+                            chat.clone(),
+                            crate::account::ReactionPreview {
+                                sender,
+                                sender_name,
+                                emoji,
+                                target_summary,
+                                timestamp,
+                            },
+                        );
+                    }
+                }
+            }
             Event::SelectiveCleanupPreview(result) => {
                 self.gb.cleanup_busy = false;
                 match result {
@@ -10444,6 +10543,53 @@ impl App {
                     });
                     self.toast(crate::i18n::gettext(self.locale, "Status reply sent"));
                 }
+            }
+            Action::GbDeleteStatus(status_id) => {
+                let recipients = self
+                    .gb
+                    .statuses
+                    .iter()
+                    .find(|s| s.id == status_id)
+                    .map(|s| s.audience_recipients.clone())
+                    .unwrap_or_default();
+                self.backend.send(Command::DeleteStatus {
+                    id: status_id,
+                    recipients,
+                });
+                self.toast(crate::i18n::gettext(self.locale, "Deleting status…"));
+            }
+            Action::GbLikeStatus {
+                sender,
+                status_id,
+                like,
+            } => {
+                if self.gb.set_status_liked(&status_id, like) {
+                    self.save_gb_statuses();
+                }
+                self.backend.send(Command::LikeStatus {
+                    author: sender,
+                    status_id,
+                    like,
+                });
+            }
+            Action::GbToggleMuteStatus { contact, muted } => {
+                let account_id = self.account().id.clone();
+                if self.settings.gb.set_status_muted(&account_id, &contact, muted) {
+                    self.mark_settings_dirty();
+                }
+                self.backend.send(Command::SetUserStatusMute {
+                    contact: contact.clone(),
+                    muted,
+                });
+                let name = self.display_name(&contact);
+                let msg = if muted {
+                    crate::i18n::gettext(self.locale, "Muted status updates from {name}")
+                        .replace("{name}", &name)
+                } else {
+                    crate::i18n::gettext(self.locale, "Unmuted status updates from {name}")
+                        .replace("{name}", &name)
+                };
+                self.toast(msg);
             }
             Action::GbToggleWatchOnline(chat) => {
                 let watching = self.settings.gb.toggle_watch_online(&chat);
@@ -30978,6 +31124,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: crate::gb::StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         };
         app.gb.upsert_status(make_status("st-hidden"));
         app.gb.upsert_status(make_status("st-visible"));
@@ -32463,8 +32611,10 @@ mod app_lock_tests {
                 deleted_by_sender: false,
                 viewed: false,
                 viewers: Vec::new(),
-            background_argb: None,
-            font: crate::gb::StatusTextFont::Sans,
+                background_argb: None,
+                font: crate::gb::StatusTextFont::Sans,
+                liked: false,
+                audience_recipients: Vec::new(),
             }),
             true,
         );

@@ -1327,12 +1327,16 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     row_divider(ui, &palette);
                 }
                 let is_group = row.kind == ChatKind::Group;
+                let picture = app.avatar_for(&target_account_id, &row.id);
                 ui.horizontal(|ui| {
-                    paint_monogram_circle(
+                    let (av_rect, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+                    super::widgets::paint_avatar(
                         ui,
+                        &palette,
+                        av_rect,
                         &row.name,
-                        if is_group { palette.accent } else { palette.secondary },
-                        28.0,
+                        &row.id,
+                        picture.as_deref(),
                     );
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
@@ -1494,8 +1498,17 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 if idx > 0 {
                     row_divider(ui, &palette);
                 }
+                let picture = app.avatar_for(&target_account_id, &row.id);
                 ui.horizontal(|ui| {
-                    paint_monogram_circle(ui, &row.name, palette.accent, 28.0);
+                    let (av_rect, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+                    super::widgets::paint_avatar(
+                        ui,
+                        &palette,
+                        av_rect,
+                        &row.name,
+                        &row.id,
+                        picture.as_deref(),
+                    );
                     ui.horizontal(|ui| {
                         theme::text(ui, &row.name, theme::medium(13.5), palette.text);
                         pill_badge(
@@ -1624,8 +1637,18 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     if idx > 0 {
                         row_divider(ui, &palette);
                     }
+                    let picture = app.avatar_for(&target_account_id, &row.id);
                     ui.horizontal(|ui| {
-                        paint_monogram_circle(ui, &row.name, palette.danger, 24.0);
+                        let (av_rect, _) =
+                            ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+                        super::widgets::paint_avatar(
+                            ui,
+                            &palette,
+                            av_rect,
+                            &row.name,
+                            &row.id,
+                            picture.as_deref(),
+                        );
                         theme::text(ui, &row.name, theme::medium(13.0), palette.text);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             access_level_pills(ui, &palette, locale, row.level, true);
@@ -1656,7 +1679,7 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 ui,
                 gettext(
                     locale,
-                    "Wake local agents or custom apps with HMAC-SHA256 signed events & SSRF protection.",
+                    "Wake local agents or custom apps with HMAC-SHA256 signed events, bearer/header auth, and SSRF protection.",
                 ),
                 theme::regular(12.0),
                 palette.secondary,
@@ -1688,7 +1711,7 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
             &gettext(locale, "No webhooks configured"),
             &gettext(
                 locale,
-                "Add a localhost or remote HTTPS webhook to wake agents on incoming messages, reactions, @mentions, or completed media downloads. Blocked and locked chats are never sent.",
+                "Add a localhost or remote HTTPS webhook (or let an agent self-register via MCP) to wake on messages, reactions, @mentions, or downloads. Blocked and locked chats are never sent.",
             ),
         );
         return;
@@ -1708,12 +1731,24 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
 
         card_frame(&palette).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            // Row 1: status dot + name on left; Test + Edit + Rotate + Delete + Toggle on right.
+            // Row 1: status dot + name + owner/circuit badges on left; actions on right.
             ui.horizontal(|ui| {
                 let (dot_rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
                 ui.painter()
                     .circle_filled(dot_rect.center(), 4.2, status_color);
                 theme::text(ui, &wh.name, theme::semibold(14.5), palette.text);
+                if let Some(ref owner_id) = wh.owner_agent_id {
+                    let owner_name = config
+                        .agent(owner_id)
+                        .map(|a| a.name.as_str())
+                        .unwrap_or("Agent");
+                    pill_badge(
+                        ui,
+                        &gettext(locale, "Agent: {name}").replace("{name}", owner_name),
+                        palette.accent.gamma_multiply(0.14),
+                        palette.accent,
+                    );
+                }
                 if circuit_open {
                     pill_badge(
                         ui,
@@ -1784,9 +1819,11 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
             });
 
             ui.add_space(4.0);
-            // Row 2: URL + network/privacy badges.
+            // Row 2: URL on its own clean line so badges never clip or ellipsize.
+            theme::text(ui, &wh.url, theme::regular(12.0), palette.secondary);
+            ui.add_space(5.0);
+            // Row 2b: network/privacy/format/auth badges.
             ui.horizontal_wrapped(|ui| {
-                theme::text(ui, &wh.url, theme::regular(12.0), palette.secondary);
                 pill_badge(
                     ui,
                     gettext(locale, wh.network_mode.label()).as_ref(),
@@ -1803,10 +1840,37 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     palette.panel,
                     palette.secondary,
                 );
+                if wh.payload_format == crate::mcp::config::WebhookPayloadFormat::WakeCompatible {
+                    pill_badge(
+                        ui,
+                        gettext(locale, "Wake format").as_ref(),
+                        palette.panel,
+                        palette.accent,
+                    );
+                }
+                match wh.auth_mode {
+                    crate::mcp::config::WebhookAuthMode::None => {}
+                    crate::mcp::config::WebhookAuthMode::BearerToken => {
+                        pill_badge(
+                            ui,
+                            gettext(locale, "Bearer auth").as_ref(),
+                            palette.panel,
+                            palette.accent,
+                        );
+                    }
+                    crate::mcp::config::WebhookAuthMode::CustomHeader => {
+                        let lbl = if wh.auth_header_name.is_empty() {
+                            gettext(locale, "Header auth").into_owned()
+                        } else {
+                            format!("Header: {}", wh.auth_header_name)
+                        };
+                        pill_badge(ui, &lbl, palette.panel, palette.accent);
+                    }
+                }
             });
 
             ui.add_space(6.0);
-            // Row 3: subscribed event chips + trigger prefix.
+            // Row 3: subscribed event chips + advanced filters.
             ui.horizontal_wrapped(|ui| {
                 for ev in &wh.events {
                     pill_badge(
@@ -1822,6 +1886,30 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                         &format!("Prefix: {}", wh.trigger_prefix),
                         palette.panel,
                         palette.text,
+                    );
+                }
+                if wh.from_me_filter != crate::mcp::config::WebhookDirectionFilter::All {
+                    pill_badge(
+                        ui,
+                        gettext(locale, wh.from_me_filter.label()).as_ref(),
+                        palette.panel,
+                        palette.secondary,
+                    );
+                }
+                if wh.only_with_media {
+                    pill_badge(
+                        ui,
+                        gettext(locale, "Media only").as_ref(),
+                        palette.panel,
+                        palette.secondary,
+                    );
+                }
+                if wh.only_with_reply {
+                    pill_badge(
+                        ui,
+                        gettext(locale, "Replies only").as_ref(),
+                        palette.panel,
+                        palette.secondary,
                     );
                 }
             });
@@ -1842,9 +1930,16 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     palette.dim,
                 );
             }
+            if let Some(ref err) = wh.last_error
+                && !err.is_empty()
+                && !app.mcp_ui.webhook_test_results.contains_key(&wh.id)
+            {
+                ui.add_space(2.0);
+                theme::paragraph(ui, err, theme::regular(11.0), palette.danger);
+            }
             if let Some(outcome) = app.mcp_ui.webhook_test_results.get(&wh.id) {
                 ui.add_space(3.0);
-                theme::text(
+                theme::paragraph(
                     ui,
                     &outcome.message,
                     theme::medium(11.5),
@@ -2317,6 +2412,96 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
             }
 
             ui.add_space(8.0);
+            theme::text(
+                ui,
+                gettext(locale, "Outbound authentication"),
+                theme::medium(12.0),
+                palette.secondary,
+            );
+            ui.horizontal_wrapped(|ui| {
+                for mode in [
+                    crate::mcp::config::WebhookAuthMode::None,
+                    crate::mcp::config::WebhookAuthMode::BearerToken,
+                    crate::mcp::config::WebhookAuthMode::CustomHeader,
+                ] {
+                    let active = app.mcp_ui.webhook_draft.auth_mode == mode;
+                    if seg_pill_btn(
+                        ui,
+                        gettext(locale, mode.label()).as_ref(),
+                        if active { palette.accent } else { palette.panel },
+                        if active { palette.on_accent } else { palette.secondary },
+                        palette.surface_hover,
+                        active,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.webhook_draft.auth_mode = mode;
+                    }
+                }
+            });
+            if app.mcp_ui.webhook_draft.auth_mode == crate::mcp::config::WebhookAuthMode::CustomHeader {
+                ui.add_space(4.0);
+                theme::text(
+                    ui,
+                    gettext(locale, "Custom auth header name"),
+                    theme::medium(11.5),
+                    palette.secondary,
+                );
+                let hdr_hint = theme::hint_text(ui, "X-OpenClaw-Token", theme::regular(13.0), palette.dim);
+                ui.add(
+                    TextEdit::singleline(&mut app.mcp_ui.webhook_draft.auth_header_name)
+                        .desired_width(ui.available_width())
+                        .hint_text(hdr_hint),
+                );
+            }
+            if app.mcp_ui.webhook_draft.auth_mode != crate::mcp::config::WebhookAuthMode::None {
+                ui.add_space(4.0);
+                theme::text(
+                    ui,
+                    gettext(locale, "Auth token (stored encrypted)"),
+                    theme::medium(11.5),
+                    palette.secondary,
+                );
+                ui.horizontal(|ui| {
+                    let tok_hint = theme::hint_text(
+                        ui,
+                        gettext(locale, "Paste receiver bearer or API token…").as_ref(),
+                        theme::regular(13.0),
+                        palette.dim,
+                    );
+                    let w = (ui.available_width() - 34.0).max(120.0);
+                    ui.add(
+                        TextEdit::singleline(&mut app.mcp_ui.webhook_draft.auth_token)
+                            .password(!app.mcp_ui.webhook_draft.show_auth_token)
+                            .desired_width(w)
+                            .hint_text(tok_hint),
+                    );
+                    let eye_tip = if app.mcp_ui.webhook_draft.show_auth_token {
+                        gettext(locale, "Hide token")
+                    } else {
+                        gettext(locale, "Show token")
+                    };
+                    if theme::icon_button(
+                        ui,
+                        if app.mcp_ui.webhook_draft.show_auth_token {
+                            Icon::EyeOff
+                        } else {
+                            Icon::Eye
+                        },
+                        16.0,
+                        palette.secondary,
+                        palette.text,
+                        &eye_tip,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.webhook_draft.show_auth_token =
+                            !app.mcp_ui.webhook_draft.show_auth_token;
+                    }
+                });
+            }
+
+            ui.add_space(8.0);
             theme::text(ui, gettext(locale, "Trigger events"), theme::medium(12.0), palette.secondary);
             for ev in WebhookEventKind::ALL {
                 let mut checked = app.mcp_ui.webhook_draft.events.contains(&ev);
@@ -2352,6 +2537,34 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
 
+            ui.add_space(6.0);
+            theme::text(
+                ui,
+                gettext(locale, "Payload format"),
+                theme::medium(12.0),
+                palette.secondary,
+            );
+            ui.horizontal_wrapped(|ui| {
+                for fmt in [
+                    crate::mcp::config::WebhookPayloadFormat::WhatZapStandard,
+                    crate::mcp::config::WebhookPayloadFormat::WakeCompatible,
+                ] {
+                    let active = app.mcp_ui.webhook_draft.payload_format == fmt;
+                    if seg_pill_btn(
+                        ui,
+                        gettext(locale, fmt.label()).as_ref(),
+                        if active { palette.accent } else { palette.panel },
+                        if active { palette.on_accent } else { palette.secondary },
+                        palette.surface_hover,
+                        active,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.webhook_draft.payload_format = fmt;
+                    }
+                }
+            });
+
             ui.add_space(8.0);
             theme::text(ui, gettext(locale, "Chat kinds"), theme::medium(12.0), palette.secondary);
             ui.horizontal(|ui| {
@@ -2366,6 +2579,45 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                 ui.checkbox(
                     &mut app.mcp_ui.webhook_draft.include_channels,
                     gettext(locale, "Channels").as_ref(),
+                );
+            });
+
+            ui.add_space(6.0);
+            theme::text(
+                ui,
+                gettext(locale, "Direction & content filters"),
+                theme::medium(12.0),
+                palette.secondary,
+            );
+            ui.horizontal_wrapped(|ui| {
+                for dir in [
+                    crate::mcp::config::WebhookDirectionFilter::All,
+                    crate::mcp::config::WebhookDirectionFilter::IncomingOnly,
+                    crate::mcp::config::WebhookDirectionFilter::OutgoingOnly,
+                ] {
+                    let active = app.mcp_ui.webhook_draft.from_me_filter == dir;
+                    if seg_pill_btn(
+                        ui,
+                        gettext(locale, dir.label()).as_ref(),
+                        if active { palette.accent } else { palette.panel },
+                        if active { palette.on_accent } else { palette.secondary },
+                        palette.surface_hover,
+                        active,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.webhook_draft.from_me_filter = dir;
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut app.mcp_ui.webhook_draft.only_with_media,
+                    gettext(locale, "Only messages with media").as_ref(),
+                );
+                ui.checkbox(
+                    &mut app.mcp_ui.webhook_draft.only_with_reply,
+                    gettext(locale, "Only quoted replies").as_ref(),
                 );
             });
 
@@ -2446,6 +2698,16 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                     .desired_width(ui.available_width())
                     .hint_text(kw_hint),
             );
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut app.mcp_ui.webhook_draft.trigger_keywords_all,
+                    gettext(locale, "Require all keywords").as_ref(),
+                );
+                ui.checkbox(
+                    &mut app.mcp_ui.webhook_draft.case_sensitive,
+                    gettext(locale, "Case-sensitive trigger").as_ref(),
+                );
+            });
         });
 
     ui.add_space(12.0);

@@ -159,6 +159,19 @@ pub struct Account {
     pub calls_search: String,
     /// What the new-call list's search field holds.
     pub new_call_search: String,
+    /// Latest incoming reaction preview per chat so the chat list shows "Reacted ❤️ to …"
+    /// until a newer message arrives.
+    pub last_reaction_preview: HashMap<ChatId, ReactionPreview>,
+}
+
+/// Summary of the latest incoming reaction in a chat for the chat-list preview line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReactionPreview {
+    pub sender: String,
+    pub sender_name: Option<String>,
+    pub emoji: String,
+    pub target_summary: Option<String>,
+    pub timestamp: i64,
 }
 
 impl Account {
@@ -274,6 +287,7 @@ impl Account {
             new_call: false,
             calls_search: String::new(),
             new_call_search: String::new(),
+            last_reaction_preview: HashMap::new(),
         }
     }
 

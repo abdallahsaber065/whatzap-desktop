@@ -14,10 +14,10 @@ use crate::model::{AccountId, ChatId, ChatKind};
 use super::audit::{AuditDecision, AuditEntry, AuditLog, AuditSource, format_preview};
 use super::auth::{RateBucket, RateLimiter, random_id, sign_webhook_payload};
 use super::config::{
-    McpConfig, WEBHOOK_CIRCUIT_THRESHOLD, WebhookConfig, WebhookEventKind, WebhookNetworkMode,
-    WebhookPayloadMode,
+    McpConfig, WEBHOOK_CIRCUIT_THRESHOLD, WebhookAuthMode, WebhookConfig, WebhookEventKind,
+    WebhookNetworkMode, WebhookPayloadFormat, WebhookPayloadMode,
 };
-use super::policy::should_dispatch_webhook;
+use super::policy::{WebhookMatchInput, should_dispatch_webhook};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
@@ -33,6 +33,7 @@ pub struct WebhookTriggerEvent {
     pub chat_title: String,
     pub chat_kind: ChatKind,
     pub is_locked: bool,
+    pub from_me: bool,
     pub message_id: Option<String>,
     pub sender_id: Option<String>,
     pub sender_name: Option<String>,
@@ -60,6 +61,40 @@ pub struct ValidatedWebhookTarget {
     pub url: reqwest::Url,
     pub host: String,
     pub addrs: Vec<SocketAddr>,
+}
+
+/// Validates an outbound custom HTTP header name and value against injection or reserved overrides.
+pub fn validate_custom_header(name: &str, value: &str) -> Result<()> {
+    let trimmed = name.trim();
+    ensure!(!trimmed.is_empty(), "Header name cannot be empty");
+    ensure!(trimmed.len() <= 64, "Header name is too long");
+    ensure!(
+        trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+        "Header name contains invalid characters"
+    );
+    ensure!(
+        !value.contains('\r') && !value.contains('\n'),
+        "Header value cannot contain line breaks"
+    );
+    ensure!(value.len() <= 2048, "Header value is too long");
+    let lower = trimmed.to_ascii_lowercase();
+    ensure!(
+        !matches!(
+            lower.as_str(),
+            "host"
+                | "content-length"
+                | "transfer-encoding"
+                | "connection"
+                | "x-whatzap-signature-256"
+                | "x-whatzap-timestamp"
+                | "x-whatzap-delivery"
+                | "x-whatzap-event"
+        ),
+        "Header '{trimmed}' is reserved by WhatZap Desktop"
+    );
+    Ok(())
 }
 
 /// Validates a webhook URL synchronously (for live UI feedback before DNS lookup).
@@ -109,7 +144,7 @@ pub async fn validate_webhook_target(
     let host = url.host_str().unwrap().to_string();
     let port = url.port_or_known_default().context("URL has no valid port")?;
 
-    let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+    let mut resolved: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
         .await
         .with_context(|| format!("Could not resolve host {host}"))?
         .collect();
@@ -134,6 +169,11 @@ pub async fn validate_webhook_target(
             }
         }
     }
+
+    // Prefer IPv4 (`127.0.0.1`) ahead of IPv6 (`::1`) for `localhost` so local
+    // receivers bound only to IPv4 connect cleanly on Windows/macOS/Linux.
+    resolved.sort_by_key(SocketAddr::is_ipv6);
+    resolved.dedup();
 
     Ok(ValidatedWebhookTarget {
         url,
@@ -182,7 +222,7 @@ pub fn is_forbidden_remote_ip(ip: IpAddr) -> bool {
     }
 }
 
-/// Builds the JSON payload respecting `WebhookPayloadMode`.
+/// Builds the JSON payload respecting `WebhookPayloadMode` and `WebhookPayloadFormat`.
 pub fn build_webhook_payload(
     webhook: &WebhookConfig,
     event: &WebhookTriggerEvent,
@@ -198,6 +238,7 @@ pub fn build_webhook_payload(
             ChatKind::Group => "group",
             ChatKind::Broadcast => "channel",
         },
+        "from_me": event.from_me,
         "message_id": event.message_id,
         "sender_id": event.sender_id,
         "sender_name": event.sender_name,
@@ -207,7 +248,7 @@ pub fn build_webhook_payload(
         "has_reply": event.has_reply,
     });
 
-    match webhook.payload_mode {
+    let standard = match webhook.payload_mode {
         WebhookPayloadMode::MetadataOnly => json!({
             "delivery_id": delivery_id,
             "event": event.event_kind.wire_name(),
@@ -223,7 +264,92 @@ pub fn build_webhook_payload(
             "meta": base_meta,
             "data": event.full_data,
         }),
+    };
+
+    match webhook.payload_format {
+        WebhookPayloadFormat::WhatZapStandard => standard,
+        WebhookPayloadFormat::WakeCompatible => {
+            let sender = event
+                .sender_name
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or(event.sender_id.as_deref())
+                .unwrap_or("Contact");
+            let summary = match webhook.payload_mode {
+                WebhookPayloadMode::MetadataOnly => format!(
+                    "WhatsApp {} in {} (chat_id={})",
+                    event.event_kind.wire_name(),
+                    event.chat_title,
+                    event.chat_id
+                ),
+                WebhookPayloadMode::Full => {
+                    if let Some(txt) = event.text_for_trigger.as_deref().filter(|t| !t.trim().is_empty()) {
+                        format!(
+                            "WhatsApp {} from {} in {}: {}",
+                            event.event_kind.wire_name(),
+                            sender,
+                            event.chat_title,
+                            txt.trim()
+                        )
+                    } else {
+                        format!(
+                            "WhatsApp {} from {} in {}",
+                            event.event_kind.wire_name(),
+                            sender,
+                            event.chat_title
+                        )
+                    }
+                }
+            };
+            json!({
+                "text": summary,
+                "mode": "now",
+                "whatzap": standard,
+            })
+        }
     }
+}
+
+/// Applies configured outbound auth headers (`BearerToken` / `CustomHeader`) and
+/// validated extra headers onto a `reqwest::RequestBuilder`.
+fn apply_outbound_auth_and_headers(
+    mut req: reqwest::RequestBuilder,
+    webhook: &WebhookConfig,
+) -> Result<reqwest::RequestBuilder, String> {
+    let raw_token = webhook.auth_token.trim();
+    match webhook.auth_mode {
+        WebhookAuthMode::None => {}
+        WebhookAuthMode::BearerToken => {
+            if !raw_token.is_empty() {
+                // Avoid double-prefixing if the user already pasted "Bearer <token>".
+                let token_only = raw_token
+                    .strip_prefix("Bearer ")
+                    .or_else(|| raw_token.strip_prefix("bearer "))
+                    .unwrap_or(raw_token)
+                    .trim();
+                validate_custom_header("Authorization", token_only)
+                    .map_err(|e| e.to_string())?;
+                req = req.header("Authorization", format!("Bearer {token_only}"));
+            }
+        }
+        WebhookAuthMode::CustomHeader => {
+            let header_name = webhook.auth_header_name.trim();
+            if !header_name.is_empty() && !raw_token.is_empty() {
+                validate_custom_header(header_name, raw_token).map_err(|e| e.to_string())?;
+                req = req.header(header_name, raw_token);
+            }
+        }
+    }
+    for (k, v) in &webhook.custom_headers {
+        let k_trim = k.trim();
+        let v_trim = v.trim();
+        if k_trim.is_empty() {
+            continue;
+        }
+        validate_custom_header(k_trim, v_trim).map_err(|e| e.to_string())?;
+        req = req.header(k_trim, v_trim);
+    }
+    Ok(req)
 }
 
 /// Performs one SSRF-validated, HMAC-signed HTTP POST delivery without redirects.
@@ -240,40 +366,80 @@ async fn post_signed_webhook(
         .map_err(|e| (None, started.elapsed().as_millis() as u64, e.to_string()))?;
 
     crate::proxy::https_ready();
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(REQUEST_TIMEOUT)
-        .no_proxy()
-        .resolve_to_addrs(&target.host, &target.addrs)
-        .user_agent(format!(
-            "WhatZap-Desktop-Webhook/{}",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .build()
-        .map_err(|e| (None, started.elapsed().as_millis() as u64, e.to_string()))?;
-
     let signature = sign_webhook_payload(&webhook.signing_secret, timestamp, &body_bytes);
 
-    let response = client
-        .post(target.url)
-        .header("Content-Type", "application/json")
-        .header("X-WhatZap-Event", event_wire_name)
-        .header("X-WhatZap-Delivery", delivery_id)
-        .header("X-WhatZap-Timestamp", timestamp.to_string())
-        .header("X-WhatZap-Signature-256", signature)
-        .body(body_bytes)
-        .send()
-        .await
-        .map_err(|e| (None, started.elapsed().as_millis() as u64, e.to_string()))?;
+    // For multi-address hosts (like `localhost` resolving to both 127.0.0.1 and ::1),
+    // try each validated address in order on transport/connect failure.
+    let mut last_connect_err: Option<String> = None;
+    for addr in &target.addrs {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
+            .no_proxy()
+            .resolve_to_addrs(&target.host, std::slice::from_ref(addr))
+            .user_agent(format!(
+                "WhatZap-Desktop-Webhook/{}",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .build()
+            .map_err(|e| (None, started.elapsed().as_millis() as u64, e.to_string()))?;
 
-    let status = response.status().as_u16();
-    let latency_ms = started.elapsed().as_millis() as u64;
-    if (200..300).contains(&status) {
-        Ok((status, latency_ms))
-    } else {
-        Err((Some(status), latency_ms, format!("HTTP {status}")))
+        let req = client
+            .post(target.url.clone())
+            .header("Content-Type", "application/json")
+            .header("X-WhatZap-Event", event_wire_name)
+            .header("X-WhatZap-Delivery", delivery_id)
+            .header("X-WhatZap-Timestamp", timestamp.to_string())
+            .header("X-WhatZap-Signature-256", signature.clone())
+            .body(body_bytes.clone());
+        let req = apply_outbound_auth_and_headers(req, webhook)
+            .map_err(|e| (None, started.elapsed().as_millis() as u64, e))?;
+
+        match req.send().await {
+            Ok(response) => {
+                let status = response.status().as_u16();
+                let latency_ms = started.elapsed().as_millis() as u64;
+                if (200..300).contains(&status) {
+                    return Ok((status, latency_ms));
+                }
+                let reason = response.status().canonical_reason().unwrap_or("");
+                let snippet = response
+                    .text()
+                    .await
+                    .ok()
+                    .map(|t| {
+                        let cleaned = t.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let mut s: String = cleaned.chars().take(180).collect();
+                        if cleaned.chars().count() > 180 {
+                            s.push('…');
+                        }
+                        s
+                    })
+                    .filter(|s| !s.is_empty());
+                let detail = match (reason.is_empty(), snippet) {
+                    (false, Some(body)) => format!("HTTP {status} {reason}: {body}"),
+                    (true, Some(body)) => format!("HTTP {status}: {body}"),
+                    (false, None) => format!("HTTP {status} {reason}"),
+                    (true, None) => format!("HTTP {status}"),
+                };
+                return Err((Some(status), latency_ms, detail));
+            }
+            Err(err) => {
+                let is_connect = err.is_connect();
+                last_connect_err = Some(err.to_string());
+                if !is_connect {
+                    break;
+                }
+            }
+        }
     }
+
+    Err((
+        None,
+        started.elapsed().as_millis() as u64,
+        last_connect_err.unwrap_or_else(|| "Webhook delivery failed".into()),
+    ))
 }
 
 /// Sends a single signed `webhook.test` ping and records it in the audit log.
@@ -283,7 +449,7 @@ pub async fn send_test_event(
 ) -> WebhookTestOutcome {
     let now = unix_now();
     let delivery_id = random_id("whdel");
-    let payload = json!({
+    let standard = json!({
         "delivery_id": delivery_id,
         "event": "webhook.test",
         "sent_at": now,
@@ -294,6 +460,14 @@ pub async fn send_test_event(
             "message": "Test webhook delivery from WhatZap Desktop"
         }
     });
+    let payload = match webhook.payload_format {
+        WebhookPayloadFormat::WhatZapStandard => standard,
+        WebhookPayloadFormat::WakeCompatible => json!({
+            "text": "Test webhook delivery from WhatZap Desktop",
+            "mode": "now",
+            "whatzap": standard,
+        }),
+    };
     let body = serde_json::to_vec(&payload).unwrap_or_default();
     match post_signed_webhook(&webhook, "webhook.test", &delivery_id, body, now).await {
         Ok((status, latency_ms)) => {
@@ -359,25 +533,27 @@ pub async fn run_webhook_worker(
     while let Some(event) = rx.recv().await {
         let now = unix_now();
         let locked_now = app_locked.load(std::sync::atomic::Ordering::Relaxed);
+        let match_input = WebhookMatchInput {
+            event_kind: event.event_kind,
+            account_id: event.account_id.as_str(),
+            chat_id: &event.chat_id,
+            chat_kind: event.chat_kind,
+            is_locked: event.is_locked,
+            app_locked: locked_now,
+            from_me: event.from_me,
+            sender_id: event.sender_id.as_deref(),
+            content_kind: event.content_kind.as_deref(),
+            has_media: event.has_media,
+            has_reply: event.has_reply,
+            text_for_trigger: event.text_for_trigger.as_deref(),
+            now_unix: now,
+        };
         let (matching, log_previews): (Vec<WebhookConfig>, bool) = {
             let cfg = config.read().unwrap_or_else(|p| p.into_inner());
             let matched = cfg
                 .webhooks
                 .iter()
-                .filter(|wh| {
-                    should_dispatch_webhook(
-                        &cfg,
-                        wh,
-                        event.event_kind,
-                        event.account_id.as_str(),
-                        &event.chat_id,
-                        event.chat_kind,
-                        event.is_locked,
-                        locked_now,
-                        event.text_for_trigger.as_deref(),
-                        now,
-                    )
-                })
+                .filter(|wh| should_dispatch_webhook(&cfg, wh, &match_input))
                 .cloned()
                 .collect();
             (matched, cfg.log_message_previews)
@@ -591,17 +767,23 @@ mod tests {
             let mut sig = String::new();
             let mut ts = 0i64;
             let mut ev = String::new();
+            let mut auth = String::new();
             for line in head.lines().skip(1) {
                 if let Some((k, v)) = line.split_once(':') {
                     match k.trim().to_ascii_lowercase().as_str() {
                         "x-whatzap-signature-256" => sig = v.trim().to_string(),
                         "x-whatzap-timestamp" => ts = v.trim().parse().unwrap_or(0),
                         "x-whatzap-event" => ev = v.trim().to_string(),
+                        "authorization" => auth = v.trim().to_string(),
                         _ => {}
                     }
                 }
             }
             assert_eq!(ev, "webhook.test");
+            assert_eq!(auth, "Bearer tok_receiver_42");
+            let parsed_body: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(parsed_body["mode"], "now");
+            assert!(parsed_body["text"].as_str().unwrap().contains("WhatZap Desktop"));
             assert!(crate::mcp::auth::verify_webhook_signature(
                 &expected_secret,
                 ts,
@@ -619,27 +801,11 @@ mod tests {
             name: "Local Test".into(),
             account_id: AccountId::first(),
             url: format!("http://127.0.0.1:{}/hook", addr.port()),
-            enabled: true,
-            network_mode: WebhookNetworkMode::LocalhostOnly,
             signing_secret: secret,
-            events: [WebhookEventKind::MessageReceived].into_iter().collect(),
-            payload_mode: WebhookPayloadMode::Full,
-            chat_scope: Default::default(),
-            include_direct: true,
-            include_groups: true,
-            include_channels: false,
-            trigger_prefix: String::new(),
-            trigger_keywords: Vec::new(),
-            rate_limit_per_min: 60,
-            consecutive_failures: 0,
-            circuit_open_until: None,
-            total_delivered: 0,
-            total_failed: 0,
-            last_status: None,
-            last_latency_ms: None,
-            last_delivered_at: None,
-            last_error: None,
-            created_at: 0,
+            auth_mode: WebhookAuthMode::BearerToken,
+            auth_token: "Bearer tok_receiver_42".into(),
+            payload_format: WebhookPayloadFormat::WakeCompatible,
+            ..Default::default()
         };
 
         let audit = Arc::new(AuditLog::in_memory().unwrap());

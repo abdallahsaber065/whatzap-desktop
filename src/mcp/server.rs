@@ -427,18 +427,31 @@ fn authenticate_request(
     headers: &HashMap<String, String>,
     ctx: &ServerContext,
 ) -> Result<McpAgent, (u16, String, Option<String>, String)> {
-    let Some(auth) = headers.get("authorization") else {
+    let token: &str = if let Some(auth) = headers.get("authorization") {
+        let Some(parsed) = parse_bearer_header(auth) else {
+            return Err((
+                401,
+                "Malformed Authorization header; expected Bearer token".into(),
+                None,
+                "Unknown".into(),
+            ));
+        };
+        parsed.trim().trim_matches('"')
+    } else if let Some(api_key) = headers.get("x-api-key") {
+        let trimmed = api_key.trim().trim_matches('"');
+        if trimmed.is_empty() {
+            return Err((
+                401,
+                "Empty X-API-Key header".into(),
+                None,
+                "Unknown".into(),
+            ));
+        }
+        trimmed
+    } else {
         return Err((
             401,
-            "Missing Authorization: Bearer token".into(),
-            None,
-            "Unknown".into(),
-        ));
-    };
-    let Some(token) = parse_bearer_header(auth) else {
-        return Err((
-            401,
-            "Malformed Authorization header; expected Bearer token".into(),
+            "Missing Authorization: Bearer token (or X-API-Key header)".into(),
             None,
             "Unknown".into(),
         ));
@@ -1133,6 +1146,629 @@ async fn handle_tool_call(
                 started,
             )
             .await
+        }
+
+        "list_webhooks" | "register_webhook" | "update_webhook" | "delete_webhook"
+        | "test_webhook" => {
+            handle_webhook_tool(tool_name, args, &fresh_agent, app_locked, ctx, started).await
+        }
+
+        _ => tool_result_json(&json!({ "error": format!("Unknown tool: {tool_name}") }), true),
+    }
+}
+
+const MAX_WEBHOOKS_PER_AGENT: usize = 10;
+
+fn parse_webhook_event_wire(raw: &str) -> Option<super::config::WebhookEventKind> {
+    use super::config::WebhookEventKind;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "message.received" => Some(WebhookEventKind::MessageReceived),
+        "reaction.received" => Some(WebhookEventKind::ReactionReceived),
+        "mention.received" => Some(WebhookEventKind::MentionReceived),
+        "message.edited" => Some(WebhookEventKind::MessageEdited),
+        "message.deleted" => Some(WebhookEventKind::MessageDeleted),
+        "media.downloaded" => Some(WebhookEventKind::MediaDownloaded),
+        "message.sent" => Some(WebhookEventKind::MessageSent),
+        _ => None,
+    }
+}
+
+fn parse_webhook_network_mode(raw: &str) -> Option<super::config::WebhookNetworkMode> {
+    use super::config::WebhookNetworkMode;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "localhost_only" | "localhost" => Some(WebhookNetworkMode::LocalhostOnly),
+        "https_remote" | "remote" | "https" => Some(WebhookNetworkMode::HttpsRemote),
+        _ => None,
+    }
+}
+
+fn parse_webhook_payload_mode(raw: &str) -> Option<super::config::WebhookPayloadMode> {
+    use super::config::WebhookPayloadMode;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "full" => Some(WebhookPayloadMode::Full),
+        "metadata_only" | "metadata" => Some(WebhookPayloadMode::MetadataOnly),
+        _ => None,
+    }
+}
+
+fn parse_webhook_payload_format(raw: &str) -> Option<super::config::WebhookPayloadFormat> {
+    use super::config::WebhookPayloadFormat;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "whatzap_standard" | "standard" => Some(WebhookPayloadFormat::WhatZapStandard),
+        "wake_compatible" | "wake" | "openclaw" => Some(WebhookPayloadFormat::WakeCompatible),
+        _ => None,
+    }
+}
+
+fn parse_webhook_auth_mode(raw: &str) -> Option<super::config::WebhookAuthMode> {
+    use super::config::WebhookAuthMode;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "none" => Some(WebhookAuthMode::None),
+        "bearer_token" | "bearer" => Some(WebhookAuthMode::BearerToken),
+        "custom_header" | "header" => Some(WebhookAuthMode::CustomHeader),
+        _ => None,
+    }
+}
+
+fn parse_webhook_direction(raw: &str) -> Option<super::config::WebhookDirectionFilter> {
+    use super::config::WebhookDirectionFilter;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "all" => Some(WebhookDirectionFilter::All),
+        "incoming_only" | "incoming" => Some(WebhookDirectionFilter::IncomingOnly),
+        "outgoing_only" | "outgoing" => Some(WebhookDirectionFilter::OutgoingOnly),
+        _ => None,
+    }
+}
+
+fn serialize_webhook_for_agent(wh: &super::config::WebhookConfig, agent_id: &str) -> Value {
+    let mut filter_chat_ids: Vec<&String> = wh.filter_chat_ids.iter().collect();
+    filter_chat_ids.sort();
+    let mut exclude_chat_ids: Vec<&String> = wh.exclude_chat_ids.iter().collect();
+    exclude_chat_ids.sort();
+    let mut filter_sender_ids: Vec<&String> = wh.filter_sender_ids.iter().collect();
+    filter_sender_ids.sort();
+    json!({
+        "webhook_id": wh.id,
+        "name": wh.name,
+        "account_id": wh.account_id.as_str(),
+        "url": wh.url,
+        "enabled": wh.enabled,
+        "owned_by_agent": wh.owner_agent_id.as_deref() == Some(agent_id),
+        "network_mode": match wh.network_mode {
+            super::config::WebhookNetworkMode::LocalhostOnly => "localhost_only",
+            super::config::WebhookNetworkMode::HttpsRemote => "https_remote",
+        },
+        "payload_mode": match wh.payload_mode {
+            super::config::WebhookPayloadMode::Full => "full",
+            super::config::WebhookPayloadMode::MetadataOnly => "metadata_only",
+        },
+        "payload_format": wh.payload_format.wire_name(),
+        "auth_mode": wh.auth_mode.wire_name(),
+        "auth_header_name": if wh.auth_header_name.is_empty() { Value::Null } else { json!(wh.auth_header_name) },
+        "auth_token_preview": wh.masked_auth_token(),
+        "signing_secret_preview": wh.masked_secret(),
+        "custom_header_names": wh.custom_headers.keys().collect::<Vec<_>>(),
+        "events": wh.events.iter().map(|e| e.wire_name()).collect::<Vec<_>>(),
+        "filters": {
+            "include_direct": wh.include_direct,
+            "include_groups": wh.include_groups,
+            "include_channels": wh.include_channels,
+            "from_me_filter": wh.from_me_filter.wire_name(),
+            "filter_chat_ids": filter_chat_ids,
+            "exclude_chat_ids": exclude_chat_ids,
+            "filter_sender_ids": filter_sender_ids,
+            "filter_content_kinds": wh.filter_content_kinds.iter().collect::<Vec<_>>(),
+            "only_with_media": wh.only_with_media,
+            "only_with_reply": wh.only_with_reply,
+            "trigger_prefix": wh.trigger_prefix,
+            "trigger_keywords": wh.trigger_keywords,
+            "trigger_keywords_all": wh.trigger_keywords_all,
+            "case_sensitive": wh.case_sensitive,
+        },
+        "rate_limit_per_min": wh.rate_limit_per_min,
+        "stats": {
+            "total_delivered": wh.total_delivered,
+            "total_failed": wh.total_failed,
+            "consecutive_failures": wh.consecutive_failures,
+            "circuit_open": wh.is_circuit_open(unix_now()),
+            "last_status": wh.last_status,
+            "last_latency_ms": wh.last_latency_ms,
+            "last_delivered_at": wh.last_delivered_at,
+            "last_error": wh.last_error,
+        },
+        "created_at": wh.created_at,
+    })
+}
+
+fn apply_webhook_patch(wh: &mut super::config::WebhookConfig, args: &Value) -> Result<(), String> {
+    if let Some(name) = args.get("name").and_then(Value::as_str) {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 80 {
+            return Err("Webhook name must be 1..=80 characters".into());
+        }
+        wh.name = trimmed.to_owned();
+    }
+    if let Some(enabled) = args.get("enabled").and_then(Value::as_bool) {
+        wh.enabled = enabled;
+        if enabled {
+            wh.consecutive_failures = 0;
+            wh.circuit_open_until = None;
+        }
+    }
+    if let Some(raw_net) = args.get("network_mode").and_then(Value::as_str) {
+        wh.network_mode = parse_webhook_network_mode(raw_net)
+            .ok_or_else(|| format!("Invalid network_mode '{raw_net}'"))?;
+    }
+    if let Some(url) = args.get("url").and_then(Value::as_str) {
+        wh.url = url.trim().to_owned();
+    }
+    super::webhooks::validate_webhook_url_syntax(&wh.url, wh.network_mode)
+        .map_err(|e| e.to_string())?;
+
+    if let Some(events_arr) = args.get("events").and_then(Value::as_array) {
+        let mut parsed = std::collections::BTreeSet::new();
+        for item in events_arr {
+            let Some(s) = item.as_str() else {
+                return Err("Every entry in 'events' must be a string".into());
+            };
+            let ev = parse_webhook_event_wire(s)
+                .ok_or_else(|| format!("Unknown webhook event '{s}'"))?;
+            parsed.insert(ev);
+        }
+        if parsed.is_empty() {
+            return Err("At least one event must be subscribed".into());
+        }
+        wh.events = parsed;
+    }
+    if let Some(raw_pm) = args.get("payload_mode").and_then(Value::as_str) {
+        wh.payload_mode = parse_webhook_payload_mode(raw_pm)
+            .ok_or_else(|| format!("Invalid payload_mode '{raw_pm}'"))?;
+    }
+    if let Some(raw_pf) = args.get("payload_format").and_then(Value::as_str) {
+        wh.payload_format = parse_webhook_payload_format(raw_pf)
+            .ok_or_else(|| format!("Invalid payload_format '{raw_pf}'"))?;
+    }
+    if let Some(raw_am) = args.get("auth_mode").and_then(Value::as_str) {
+        wh.auth_mode = parse_webhook_auth_mode(raw_am)
+            .ok_or_else(|| format!("Invalid auth_mode '{raw_am}'"))?;
+    }
+    if let Some(tok) = args.get("auth_token").and_then(Value::as_str) {
+        wh.auth_token = tok.trim().to_owned();
+        if wh.auth_mode == super::config::WebhookAuthMode::None && !wh.auth_token.is_empty() {
+            wh.auth_mode = super::config::WebhookAuthMode::BearerToken;
+        }
+    }
+    if let Some(hdr) = args.get("auth_header_name").and_then(Value::as_str) {
+        wh.auth_header_name = hdr.trim().to_owned();
+    }
+    if wh.auth_mode == super::config::WebhookAuthMode::CustomHeader {
+        if wh.auth_header_name.trim().is_empty() {
+            return Err("'auth_header_name' is required when auth_mode is 'custom_header'".into());
+        }
+        super::webhooks::validate_custom_header(&wh.auth_header_name, &wh.auth_token)
+            .map_err(|e| e.to_string())?;
+    } else if wh.auth_mode == super::config::WebhookAuthMode::BearerToken
+        && !wh.auth_token.is_empty()
+    {
+        super::webhooks::validate_custom_header("Authorization", &wh.auth_token)
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(obj) = args.get("custom_headers").and_then(Value::as_object) {
+        if obj.len() > 16 {
+            return Err("At most 16 custom headers are allowed".into());
+        }
+        let mut validated = std::collections::BTreeMap::new();
+        for (k, v) in obj {
+            let Some(val) = v.as_str() else {
+                return Err(format!("Custom header '{k}' must have a string value"));
+            };
+            super::webhooks::validate_custom_header(k, val).map_err(|e| e.to_string())?;
+            validated.insert(k.trim().to_owned(), val.trim().to_owned());
+        }
+        wh.custom_headers = validated;
+    }
+    if let Some(v) = args.get("include_direct").and_then(Value::as_bool) {
+        wh.include_direct = v;
+    }
+    if let Some(v) = args.get("include_groups").and_then(Value::as_bool) {
+        wh.include_groups = v;
+    }
+    if let Some(v) = args.get("include_channels").and_then(Value::as_bool) {
+        wh.include_channels = v;
+    }
+    if let Some(raw_dir) = args.get("from_me_filter").and_then(Value::as_str) {
+        wh.from_me_filter = parse_webhook_direction(raw_dir)
+            .ok_or_else(|| format!("Invalid from_me_filter '{raw_dir}'"))?;
+    }
+    if let Some(arr) = args.get("filter_chat_ids").and_then(Value::as_array) {
+        wh.filter_chat_ids = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+    }
+    if let Some(arr) = args.get("exclude_chat_ids").and_then(Value::as_array) {
+        wh.exclude_chat_ids = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+    }
+    if let Some(arr) = args.get("filter_sender_ids").and_then(Value::as_array) {
+        wh.filter_sender_ids = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+    }
+    if let Some(arr) = args.get("filter_content_kinds").and_then(Value::as_array) {
+        wh.filter_content_kinds = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_ascii_lowercase())
+            .collect();
+    }
+    if let Some(v) = args.get("only_with_media").and_then(Value::as_bool) {
+        wh.only_with_media = v;
+    }
+    if let Some(v) = args.get("only_with_reply").and_then(Value::as_bool) {
+        wh.only_with_reply = v;
+    }
+    if let Some(v) = args.get("trigger_prefix").and_then(Value::as_str) {
+        wh.trigger_prefix = v.trim().to_owned();
+    }
+    if let Some(arr) = args.get("trigger_keywords").and_then(Value::as_array) {
+        wh.trigger_keywords = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+    }
+    if let Some(v) = args.get("trigger_keywords_all").and_then(Value::as_bool) {
+        wh.trigger_keywords_all = v;
+    }
+    if let Some(v) = args.get("case_sensitive").and_then(Value::as_bool) {
+        wh.case_sensitive = v;
+    }
+    if let Some(v) = args.get("rate_limit_per_min").and_then(Value::as_u64) {
+        wh.rate_limit_per_min = (v as u32).clamp(1, 300);
+    }
+    Ok(())
+}
+
+async fn handle_webhook_tool(
+    tool_name: &str,
+    args: Value,
+    agent: &McpAgent,
+    app_locked: bool,
+    ctx: &ServerContext,
+    started: Instant,
+) -> Value {
+    {
+        let cfg = ctx.config.read().unwrap_or_else(|p| p.into_inner());
+        if let Err(denial) = check_account_read(&cfg, agent, app_locked) {
+            return record_and_error(
+                ctx,
+                agent,
+                tool_name,
+                None,
+                None,
+                AuditDecision::BlockedByPolicy,
+                denial.message(),
+                None,
+                started,
+            );
+        }
+    }
+
+    match tool_name {
+        "list_webhooks" => {
+            let cfg = ctx.config.read().unwrap_or_else(|p| p.into_inner());
+            let items: Vec<Value> = cfg
+                .webhooks
+                .iter()
+                .filter(|wh| {
+                    wh.owner_agent_id.as_deref() == Some(agent.id.as_str())
+                        || matches!(
+                            &wh.chat_scope,
+                            super::config::WebhookChatScope::LinkedAgent { agent_id }
+                                if agent_id == &agent.id
+                        )
+                })
+                .map(|wh| serialize_webhook_for_agent(wh, &agent.id))
+                .collect();
+            let _ = ctx.audit.record(&AuditEntry {
+                id: 0,
+                timestamp: unix_now(),
+                source: AuditSource::Mcp,
+                actor_id: Some(agent.id.clone()),
+                actor_name: agent.name.clone(),
+                account_id: Some(agent.account_id.as_str().to_string()),
+                action: tool_name.into(),
+                chat_id: None,
+                chat_title: None,
+                decision: AuditDecision::Allowed,
+                detail: Some(format!("{} webhook(s)", items.len())),
+                preview: None,
+                latency_ms: started.elapsed().as_millis() as u64,
+            });
+            tool_result_json(&json!({ "webhooks": items, "count": items.len() }), false)
+        }
+
+        "register_webhook" => {
+            let Some(name) = args
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return tool_result_json(&json!({ "error": "Missing required 'name'" }), true);
+            };
+            let Some(url) = args
+                .get("url")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return tool_result_json(&json!({ "error": "Missing required 'url'" }), true);
+            };
+
+            let signing_secret = match super::auth::generate_webhook_secret() {
+                Ok(secret) => (*secret).clone(),
+                Err(err) => {
+                    return tool_result_json(
+                        &json!({ "error": format!("Could not generate signing secret: {err:#}") }),
+                        true,
+                    );
+                }
+            };
+            let mut wh = super::config::WebhookConfig {
+                id: random_id("wh"),
+                name: name.to_owned(),
+                account_id: agent.account_id.clone(),
+                url: url.to_owned(),
+                signing_secret: signing_secret.clone(),
+                owner_agent_id: Some(agent.id.clone()),
+                chat_scope: super::config::WebhookChatScope::LinkedAgent {
+                    agent_id: agent.id.clone(),
+                },
+                created_at: unix_now(),
+                ..Default::default()
+            };
+            if let Err(err) = apply_webhook_patch(&mut wh, &args) {
+                return record_and_error(
+                    ctx,
+                    agent,
+                    tool_name,
+                    None,
+                    None,
+                    AuditDecision::BlockedByPolicy,
+                    &err,
+                    None,
+                    started,
+                );
+            }
+
+            let summary = serialize_webhook_for_agent(&wh, &agent.id);
+            {
+                let mut cfg = ctx.config.write().unwrap_or_else(|p| p.into_inner());
+                let owned_count = cfg
+                    .webhooks
+                    .iter()
+                    .filter(|w| w.owner_agent_id.as_deref() == Some(agent.id.as_str()))
+                    .count();
+                if owned_count >= MAX_WEBHOOKS_PER_AGENT {
+                    return record_and_error(
+                        ctx,
+                        agent,
+                        tool_name,
+                        None,
+                        None,
+                        AuditDecision::BlockedByPolicy,
+                        &format!(
+                            "Agent webhook limit reached (max {MAX_WEBHOOKS_PER_AGENT} per agent)"
+                        ),
+                        None,
+                        started,
+                    );
+                }
+                cfg.webhooks.push(wh.clone());
+            }
+            (ctx.on_config_dirty)();
+            let _ = ctx.audit.record(&AuditEntry {
+                id: 0,
+                timestamp: unix_now(),
+                source: AuditSource::Mcp,
+                actor_id: Some(agent.id.clone()),
+                actor_name: agent.name.clone(),
+                account_id: Some(agent.account_id.as_str().to_string()),
+                action: tool_name.into(),
+                chat_id: None,
+                chat_title: None,
+                decision: AuditDecision::Allowed,
+                detail: Some(format!("Registered {} ({})", wh.id, wh.url)),
+                preview: None,
+                latency_ms: started.elapsed().as_millis() as u64,
+            });
+            tool_result_json(
+                &json!({
+                    "status": "registered",
+                    "webhook": summary,
+                    "signing_secret": signing_secret,
+                    "note": "Save signing_secret now to verify X-WhatZap-Signature-256 headers; it is only shown once."
+                }),
+                false,
+            )
+        }
+
+        "update_webhook" => {
+            let Some(webhook_id) = args
+                .get("webhook_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return tool_result_json(&json!({ "error": "Missing required 'webhook_id'" }), true);
+            };
+            let updated_summary = {
+                let mut cfg = ctx.config.write().unwrap_or_else(|p| p.into_inner());
+                let Some(wh) = cfg.webhook_mut(webhook_id) else {
+                    return tool_result_json(&json!({ "error": "Webhook not found" }), true);
+                };
+                if wh.owner_agent_id.as_deref() != Some(agent.id.as_str()) {
+                    return record_and_error(
+                        ctx,
+                        agent,
+                        tool_name,
+                        None,
+                        None,
+                        AuditDecision::BlockedByPolicy,
+                        "Only the agent that registered this webhook can modify it via MCP",
+                        None,
+                        started,
+                    );
+                }
+                let mut candidate = wh.clone();
+                if let Err(err) = apply_webhook_patch(&mut candidate, &args) {
+                    return record_and_error(
+                        ctx,
+                        agent,
+                        tool_name,
+                        None,
+                        None,
+                        AuditDecision::BlockedByPolicy,
+                        &err,
+                        None,
+                        started,
+                    );
+                }
+                // Keep agent ownership & scope invariants locked.
+                candidate.owner_agent_id = Some(agent.id.clone());
+                candidate.account_id = agent.account_id.clone();
+                candidate.chat_scope = super::config::WebhookChatScope::LinkedAgent {
+                    agent_id: agent.id.clone(),
+                };
+                *wh = candidate;
+                serialize_webhook_for_agent(wh, &agent.id)
+            };
+            (ctx.on_config_dirty)();
+            let _ = ctx.audit.record(&AuditEntry {
+                id: 0,
+                timestamp: unix_now(),
+                source: AuditSource::Mcp,
+                actor_id: Some(agent.id.clone()),
+                actor_name: agent.name.clone(),
+                account_id: Some(agent.account_id.as_str().to_string()),
+                action: tool_name.into(),
+                chat_id: None,
+                chat_title: None,
+                decision: AuditDecision::Allowed,
+                detail: Some(format!("Updated {webhook_id}")),
+                preview: None,
+                latency_ms: started.elapsed().as_millis() as u64,
+            });
+            tool_result_json(&json!({ "status": "updated", "webhook": updated_summary }), false)
+        }
+
+        "delete_webhook" => {
+            let Some(webhook_id) = args
+                .get("webhook_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return tool_result_json(&json!({ "error": "Missing required 'webhook_id'" }), true);
+            };
+            {
+                let mut cfg = ctx.config.write().unwrap_or_else(|p| p.into_inner());
+                let Some(pos) = cfg.webhooks.iter().position(|w| w.id == webhook_id) else {
+                    return tool_result_json(&json!({ "error": "Webhook not found" }), true);
+                };
+                if cfg.webhooks[pos].owner_agent_id.as_deref() != Some(agent.id.as_str()) {
+                    return record_and_error(
+                        ctx,
+                        agent,
+                        tool_name,
+                        None,
+                        None,
+                        AuditDecision::BlockedByPolicy,
+                        "Only the agent that registered this webhook can delete it via MCP",
+                        None,
+                        started,
+                    );
+                }
+                cfg.webhooks.remove(pos);
+            }
+            (ctx.on_config_dirty)();
+            let _ = ctx.audit.record(&AuditEntry {
+                id: 0,
+                timestamp: unix_now(),
+                source: AuditSource::Mcp,
+                actor_id: Some(agent.id.clone()),
+                actor_name: agent.name.clone(),
+                account_id: Some(agent.account_id.as_str().to_string()),
+                action: tool_name.into(),
+                chat_id: None,
+                chat_title: None,
+                decision: AuditDecision::Allowed,
+                detail: Some(format!("Deleted {webhook_id}")),
+                preview: None,
+                latency_ms: started.elapsed().as_millis() as u64,
+            });
+            tool_result_json(&json!({ "status": "deleted", "webhook_id": webhook_id }), false)
+        }
+
+        "test_webhook" => {
+            let Some(webhook_id) = args
+                .get("webhook_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return tool_result_json(&json!({ "error": "Missing required 'webhook_id'" }), true);
+            };
+            let target_wh = {
+                let cfg = ctx.config.read().unwrap_or_else(|p| p.into_inner());
+                cfg.webhooks
+                    .iter()
+                    .find(|w| {
+                        w.id == webhook_id
+                            && (w.owner_agent_id.as_deref() == Some(agent.id.as_str())
+                                || matches!(
+                                    &w.chat_scope,
+                                    super::config::WebhookChatScope::LinkedAgent { agent_id }
+                                        if agent_id == &agent.id
+                                ))
+                    })
+                    .cloned()
+            };
+            let Some(wh) = target_wh else {
+                return tool_result_json(
+                    &json!({ "error": "Webhook not found or not accessible to this agent" }),
+                    true,
+                );
+            };
+            let outcome = super::webhooks::send_test_event(wh, Arc::clone(&ctx.audit)).await;
+            tool_result_json(
+                &json!({
+                    "webhook_id": outcome.webhook_id,
+                    "ok": outcome.ok,
+                    "status": outcome.status,
+                    "latency_ms": outcome.latency_ms,
+                    "message": outcome.message,
+                }),
+                !outcome.ok,
+            )
         }
 
         _ => tool_result_json(&json!({ "error": format!("Unknown tool: {tool_name}") }), true),
@@ -2828,5 +3464,173 @@ mod tests {
         assert!(msg.contains("Hello Alice!"));
         assert!(msg.contains("/draft"));
         assert!(msg.contains("👍"));
+    }
+
+    #[tokio::test]
+    async fn agent_webhook_registration_and_isolation() {
+        let pepper = [9u8; 32];
+        let gen_a = crate::mcp::auth::generate_agent_key_with_pepper(&pepper).unwrap();
+        let gen_b = crate::mcp::auth::generate_agent_key_with_pepper(&pepper).unwrap();
+
+        let mut cfg = McpConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        let make_agent = |id: &str, name: &str, prefix: String, hmac: String| McpAgent {
+            id: id.into(),
+            name: name.into(),
+            account_id: AccountId::first(),
+            enabled: true,
+            key_prefix: prefix,
+            key_hmac: hmac,
+            allow_read: true,
+            allow_media_download: true,
+            allow_write: true,
+            write_policy: WritePolicy::AlwaysAsk,
+            chat_scope: ChatScopeMode::AllExceptBlocked,
+            allowed_chats: Default::default(),
+            chat_overrides: Default::default(),
+            auto_approved_chats: Default::default(),
+            rate_limit: Default::default(),
+            created_at: 1,
+            last_used_at: None,
+            expires_at: None,
+        };
+        cfg.agents
+            .push(make_agent("ag_a", "Agent A", gen_a.prefix, gen_a.key_hmac));
+        cfg.agents
+            .push(make_agent("ag_b", "Agent B", gen_b.prefix, gen_b.key_hmac));
+
+        let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel::<Command>();
+        let mut accounts = HashMap::new();
+        accounts.insert(AccountId::first(), cmd_tx);
+        let (approval_tx, _approval_rx) = mpsc::unbounded_channel();
+
+        let ctx = Arc::new(ServerContext {
+            config: Arc::new(RwLock::new(cfg)),
+            review_queue: Arc::new(RwLock::new(Vec::new())),
+            relay_sent_ids: Arc::new(RwLock::new(HashSet::new())),
+            popup_active: Arc::new(AtomicBool::new(false)),
+            app_locked: Arc::new(AtomicBool::new(false)),
+            audit: Arc::new(AuditLog::in_memory().unwrap()),
+            rate_limiter: Arc::new(Mutex::new(RateLimiter::default())),
+            accounts: Arc::new(RwLock::new(accounts)),
+            approval_tx,
+            waker: Waker::default(),
+            on_config_dirty: Arc::new(|| {}),
+            on_queue_dirty: Arc::new(|| {}),
+            test_pepper: Some(pepper),
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let server_ctx = Arc::clone(&ctx);
+        tokio::spawn(async move {
+            serve(listener, server_ctx, shutdown_rx).await;
+        });
+
+        // Authenticate using X-API-Key header & register a wake-compatible webhook with Bearer token
+        let reg_req = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "register_webhook",
+                "arguments": {
+                    "name": "OpenBot Wake",
+                    "url": "http://127.0.0.1:9999/hooks/wake",
+                    "auth_mode": "bearer_token",
+                    "auth_token": "secret_wake_tok",
+                    "payload_format": "wake_compatible",
+                    "events": ["message.received", "reaction.received"],
+                    "from_me_filter": "incoming_only",
+                    "only_with_media": true
+                }
+            }
+        });
+        let (st, body) = http_post(
+            addr,
+            "/mcp",
+            &[("X-API-Key", gen_a.raw_key.as_str())],
+            &reg_req.to_string(),
+        )
+        .await;
+        assert_eq!(st, 200);
+        let rpc: Value = serde_json::from_str(&body).unwrap();
+        let payload: Value =
+            serde_json::from_str(rpc["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(payload["status"], "registered");
+        assert!(payload["signing_secret"].as_str().unwrap().starts_with("whsec_"));
+        let wh_id = payload["webhook"]["webhook_id"].as_str().unwrap().to_string();
+        assert_eq!(payload["webhook"]["auth_mode"], "bearer_token");
+        assert_eq!(payload["webhook"]["payload_format"], "wake_compatible");
+        assert_eq!(payload["webhook"]["filters"]["only_with_media"], true);
+
+        // Agent B must NOT be able to modify or delete Agent A's webhook
+        let auth_b = format!("Bearer {}", *gen_b.raw_key);
+        let bad_del = json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "delete_webhook",
+                "arguments": { "webhook_id": wh_id }
+            }
+        });
+        let (st, body) = http_post(
+            addr,
+            "/mcp",
+            &[("Authorization", &auth_b)],
+            &bad_del.to_string(),
+        )
+        .await;
+        assert_eq!(st, 200);
+        let rpc: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(rpc["result"]["isError"], true);
+
+        // Agent A can update and delete its own webhook
+        let upd_req = json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "update_webhook",
+                "arguments": {
+                    "webhook_id": wh_id,
+                    "only_with_media": false,
+                    "trigger_keywords": ["urgent", "deploy"],
+                    "trigger_keywords_all": true
+                }
+            }
+        });
+        let (st, body) = http_post(
+            addr,
+            "/mcp",
+            &[("X-API-Key", gen_a.raw_key.as_str())],
+            &upd_req.to_string(),
+        )
+        .await;
+        assert_eq!(st, 200);
+        let rpc: Value = serde_json::from_str(&body).unwrap();
+        let upd: Value =
+            serde_json::from_str(rpc["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(upd["webhook"]["filters"]["only_with_media"], false);
+        assert_eq!(upd["webhook"]["filters"]["trigger_keywords_all"], true);
+
+        let (st, body) = http_post(
+            addr,
+            "/mcp",
+            &[("X-API-Key", gen_a.raw_key.as_str())],
+            &bad_del.to_string(),
+        )
+        .await;
+        assert_eq!(st, 200);
+        let rpc: Value = serde_json::from_str(&body).unwrap();
+        let del: Value =
+            serde_json::from_str(rpc["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(del["status"], "deleted");
+
+        let _ = shutdown_tx.send(true);
     }
 }

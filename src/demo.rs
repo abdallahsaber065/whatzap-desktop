@@ -2703,10 +2703,12 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     id: "wh_local".into(),
                     name: "Local Agent Wakeup".into(),
                     account_id: acct.clone(),
-                    url: "http://127.0.0.1:8787/hooks/whatzap".into(),
-                    enabled: true,
-                    network_mode: crate::mcp::config::WebhookNetworkMode::LocalhostOnly,
+                    url: "http://127.0.0.1:8787/hooks/wake".into(),
                     signing_secret: "whsec_demo_secret_only".into(),
+                    auth_mode: crate::mcp::config::WebhookAuthMode::BearerToken,
+                    auth_token: "openclaw_demo_token_9876".into(),
+                    payload_format: crate::mcp::config::WebhookPayloadFormat::WakeCompatible,
+                    owner_agent_id: Some("ag_claude".into()),
                     events: [
                         crate::mcp::config::WebhookEventKind::MessageReceived,
                         crate::mcp::config::WebhookEventKind::ReactionReceived,
@@ -2718,21 +2720,14 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     chat_scope: crate::mcp::config::WebhookChatScope::LinkedAgent {
                         agent_id: "ag_claude".into(),
                     },
-                    include_direct: true,
-                    include_groups: true,
-                    include_channels: false,
                     trigger_prefix: "@ai".into(),
-                    trigger_keywords: Vec::new(),
-                    rate_limit_per_min: 60,
-                    consecutive_failures: 0,
-                    circuit_open_until: None,
                     total_delivered: 48,
                     total_failed: 1,
                     last_status: Some(200),
                     last_latency_ms: Some(12),
                     last_delivered_at: Some(1_765_065_000),
-                    last_error: None,
                     created_at: 1_765_000_000,
+                    ..Default::default()
                 });
 
                 let audit = crate::mcp::audit::AuditLog::in_memory().expect("demo audit");
@@ -4372,17 +4367,56 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.gb.video_edits.insert(target, spec);
                 app.composer = "Trimmed clip preview".into();
             }
-            kind @ ("status" | "status-text" | "status-photo" | "status-video") => {
+            kind @ ("status"
+            | "status-text"
+            | "status-photo"
+            | "status-video"
+            | "status-long-text"
+            | "status-own") => {
                 let now = crate::util::now();
                 app.page = crate::model::Page::Status;
                 app.gb.statuses.clear();
+                let me_id = app
+                    .me
+                    .clone()
+                    .unwrap_or_else(|| "491700000000@s.whatsapp.net".into());
+                app.gb.statuses.push(crate::gb::StatusEntry {
+                    id: "demo-st-own".into(),
+                    sender: me_id,
+                    sender_name: Some("You".into()),
+                    timestamp: now.saturating_sub(300),
+                    kind: crate::gb::StatusKind::Text,
+                    text: Some("My shared status update from WhatZap Desktop!".into()),
+                    background_argb: Some(crate::gb::STATUS_TEXT_BACKGROUNDS[1].0),
+                    font: crate::gb::StatusTextFont::Bold,
+                    media_path: None,
+                    mime: None,
+                    viewed: true,
+                    deleted_by_sender: false,
+                    viewers: vec![crate::gb::StatusViewer {
+                        id: "491701111111@s.whatsapp.net".into(),
+                        name: Some("Jonas".into()),
+                        viewed_at: now.saturating_sub(120),
+                    }],
+                    liked: false,
+                    audience_recipients: vec!["491701111111@s.whatsapp.net".into()],
+                });
                 app.gb.statuses.push(crate::gb::StatusEntry {
                     id: "demo-st-1".into(),
                     sender: "491701111111@s.whatsapp.net".into(),
                     sender_name: Some("Jonas".into()),
                     timestamp: now.saturating_sub(900),
                     kind: crate::gb::StatusKind::Text,
-                    text: Some("Good morning from Berlin!".into()),
+                    text: Some(
+                        "دواء الحساسية يحتوي على chlorpheniramine & diphenhydramine بتركيز دقيق.\n\
+                         يجب قراءة الجرعة جيداً قبل الاستخدام مع استشارة الطبيب المختص في حالات الحمل أو القيادة.\n\
+                         Always verify dosage instructions carefully before taking any antihistamine medication, \
+                         especially when combining sedating formulations with other prescriptions or operating machinery.\n\
+                         تجنب الجمع بين أكثر من دواء مضاد للهيستامين في نفس الوقت دون إشراف طبي مباشر.\n\
+                         Keep all medications out of reach of children and store them in a cool, dry place away from direct sunlight.\n\
+                         هذا نص طويل إضافي للتحقق من عدم خروج النص خارج الإطار وإظهار زر عرض المزيد مع إمكانية التمرير بسلاسة داخل بطاقة الحالة."
+                            .into(),
+                    ),
                     background_argb: Some(crate::gb::STATUS_TEXT_BACKGROUNDS[0].0),
                     font: crate::gb::StatusTextFont::Bold,
                     media_path: None,
@@ -4390,6 +4424,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     viewed: false,
                     deleted_by_sender: false,
                     viewers: Vec::new(),
+                    liked: true,
+                    audience_recipients: Vec::new(),
                 });
                 app.gb.statuses.push(crate::gb::StatusEntry {
                     id: "demo-st-2".into(),
@@ -4405,9 +4441,42 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     viewed: true,
                     deleted_by_sender: false,
                     viewers: Vec::new(),
+                    liked: false,
+                    audience_recipients: Vec::new(),
+                });
+                let muted_sender = "491703333333@s.whatsapp.net".to_owned();
+                let acc_id = app.account().id.clone();
+                app.settings.gb.set_status_muted(&acc_id, &muted_sender, true);
+                app.gb.status_muted_section_open = true;
+                app.gb.statuses.push(crate::gb::StatusEntry {
+                    id: "demo-st-muted".into(),
+                    sender: muted_sender,
+                    sender_name: Some("Muted Contact".into()),
+                    timestamp: now.saturating_sub(5400),
+                    kind: crate::gb::StatusKind::Text,
+                    text: Some("Muted contact update".into()),
+                    background_argb: Some(crate::gb::STATUS_TEXT_BACKGROUNDS[4].0),
+                    font: crate::gb::StatusTextFont::Sans,
+                    media_path: None,
+                    mime: None,
+                    viewed: false,
+                    deleted_by_sender: false,
+                    viewers: Vec::new(),
+                    liked: false,
+                    audience_recipients: Vec::new(),
                 });
                 app.gb.status_selected = None;
                 match kind {
+                    "status-long-text" => {
+                        app.gb.status_selected = Some("demo-st-1".into());
+                        app.gb.status_story_paused = true;
+                        app.gb.status_creator = crate::gb::StatusCreatorMode::Closed;
+                    }
+                    "status-own" => {
+                        app.gb.status_selected = Some("demo-st-own".into());
+                        app.gb.status_story_paused = true;
+                        app.gb.status_creator = crate::gb::StatusCreatorMode::Closed;
+                    }
                     "status-text" => {
                         app.gb.status_creator = crate::gb::StatusCreatorMode::Text;
                         app.gb.status_publish_text = "Building WhatZap Desktop!".into();
@@ -4441,6 +4510,52 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     _ => {
                         app.gb.status_creator = crate::gb::StatusCreatorMode::Closed;
                     }
+                }
+            }
+            "chat-ai-pending" => {
+                let now = crate::util::now();
+                app.typing.clear();
+                let acct = app.account().id.clone();
+                if let Some(first_chat) = app.chats.first().cloned() {
+                    app.open_chat = Some(first_chat.id.clone());
+                    app.mcp.push_review_queue_item(
+                        crate::mcp::approval::QueuedWriteItem {
+                            id: "rev_demo_chat".into(),
+                            agent_id: "ag_claude".into(),
+                            agent_name: "Claude Desktop".into(),
+                            agent_prefix: "wzmcp_demo".into(),
+                            agent_color_index: 0,
+                            account_id: acct,
+                            chat_id: first_chat.id.clone(),
+                            chat_title: first_chat.name.clone(),
+                            preview: crate::mcp::approval::McpWritePreview::SendMessage {
+                                text: "Hi! Confirming our meeting at 4:00 PM today — let me know if that works.".into(),
+                                reply_to: None,
+                            },
+                            reason: crate::mcp::approval::QueueReason::PopupTimedOut,
+                            queued_at: now.saturating_sub(90),
+                            phone_relay: None,
+                        },
+                    );
+                }
+                let second_info = if let Some(second_chat) = app.chats.get_mut(1) {
+                    second_chat.unread = second_chat.unread.max(1);
+                    second_chat.last_activity = now;
+                    Some((second_chat.id.clone(), "Mira".to_owned()))
+                } else {
+                    None
+                };
+                if let Some((cid, sender_name)) = second_info {
+                    app.last_reaction_preview.insert(
+                        cid.clone(),
+                        crate::account::ReactionPreview {
+                            sender: cid,
+                            sender_name: Some(sender_name),
+                            emoji: "❤️".into(),
+                            target_summary: Some("See you tomorrow!".into()),
+                            timestamp: now,
+                        },
+                    );
                 }
             }
             "archived" => app.show_archived = true,

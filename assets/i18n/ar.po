@@ -6289,3 +6289,174 @@ msgstr "التفاعلات"
 
 msgid "Access requests"
 msgstr "طلبات الوصول"
+
+msgid "View my statuses"
+msgstr "عرض حالاتي"
+
+msgid "Add photo or video"
+msgstr "إضافة صورة أو فيديو"
+
+msgid "Add text status"
+msgstr "إضافة حالة نصية"
+
+msgid "Mute status updates"
+msgstr "كتم تحديثات الحالة"
+
+msgid "Unmute status updates"
+msgstr "إلغاء كتم تحديثات الحالة"
+
+msgid "Notify on new status"
+msgstr "إشعار عند نشر حالة جديدة"
+
+msgid "Stop status notifications"
+msgstr "إيقاف إشعارات الحالة"
+
+msgid "MUTED UPDATES ({count})"
+msgstr "التحديثات المكتومة ({count})"
+
+msgid "Delete status"
+msgstr "حذف الحالة"
+
+msgid "Status deleted"
+msgstr "تم حذف الحالة"
+
+msgid "Deleting status…"
+msgstr "جارٍ حذف الحالة…"
+
+msgid "Could not delete status: {error}"
+msgstr "تعذر حذف الحالة: {error}"
+
+msgid "Like status"
+msgstr "الإعجاب بالحالة"
+
+msgid "Remove status like"
+msgstr "إزالة الإعجاب بالحالة"
+
+msgid "Could not update status like: {error}"
+msgstr "تعذر تحديث الإعجاب بالحالة: {error}"
+
+msgid "Muted status updates from {name}"
+msgstr "تم كتم تحديثات الحالة من {name}"
+
+msgid "Unmuted status updates from {name}"
+msgstr "تم إلغاء كتم تحديثات الحالة من {name}"
+
+msgid "Show more"
+msgstr "عرض المزيد"
+
+msgid "Show less"
+msgstr "عرض أقل"
+
+msgid "{agent} wants to send: {text}"
+msgstr "{agent} يريد إرسال: {text}"
+
+msgid "{agent} wants to send a message"
+msgstr "{agent} يريد إرسال رسالة"
+
+msgid "{agent} wants to react {emoji}"
+msgstr "{agent} يريد التفاعل بـ {emoji}"
+
+msgid "{agent} wants to remove a reaction"
+msgstr "{agent} يريد إزالة التفاعل"
+
+msgid "{agent} requests chat access"
+msgstr "{agent} يطلب الوصول إلى الدردشة"
+
+msgid "Review Queue ({count})"
+msgstr "قائمة المراجعة ({count})"
+
+msgid "Reacted {emoji} to \"{target}\""
+msgstr "تفاعل بـ {emoji} على \"{target}\""
+
+msgid "Reacted {emoji}"
+msgstr "تفاعل بـ {emoji}"
+
+msgid "{name} reacted {emoji} to \"{target}\""
+msgstr "تفاعل {name} بـ {emoji} على \"{target}\""
+
+msgid "{name} reacted {emoji}"
+msgstr "تفاعل {name} بـ {emoji}"
+
+msgid "HMAC signature only"
+msgstr "توقيع HMAC فقط"
+
+msgid "Bearer token (Authorization)"
+msgstr "رمز Bearer (Authorization)"
+
+msgid "Custom header token"
+msgstr "رمز في ترويسة مخصصة"
+
+msgid "WhatZap Standard JSON"
+msgstr "JSON قياسي من WhatZap"
+
+msgid "Agent Wake Compatible (text + mode)"
+msgstr "متوافق مع إيقاظ الوكيل (text + mode)"
+
+msgid "Incoming & outgoing"
+msgstr "الوارد والصادر"
+
+msgid "Incoming only"
+msgstr "الوارد فقط"
+
+msgid "Outgoing only (self)"
+msgstr "الصادر فقط (مني)"
+
+msgid "Outbound authentication"
+msgstr "مصادقة الطلبات الصادرة"
+
+msgid "Custom auth header name"
+msgstr "اسم ترويسة المصادقة المخصصة"
+
+msgid "Auth token (stored encrypted)"
+msgstr "رمز المصادقة (مخزّن مشفّراً)"
+
+msgid "Paste receiver bearer or API token…"
+msgstr "الصق رمز Bearer أو مفتاح API للمستقبل…"
+
+msgid "Show token"
+msgstr "إظهار الرمز"
+
+msgid "Hide token"
+msgstr "إخفاء الرمز"
+
+msgid "Payload format"
+msgstr "تنسيق البيانات"
+
+msgid "Direction & content filters"
+msgstr "عوامل تصفية الاتجاه والمحتوى"
+
+msgid "Only messages with media"
+msgstr "الرسائل التي تحتوي على وسائط فقط"
+
+msgid "Only quoted replies"
+msgstr "الردود المقتبسة فقط"
+
+msgid "Require all keywords"
+msgstr "اشتراط جميع الكلمات المفتاحية"
+
+msgid "Case-sensitive trigger"
+msgstr "مطابقة حالة الأحرف"
+
+msgid "Wake format"
+msgstr "تنسيق Wake"
+
+msgid "Bearer auth"
+msgstr "مصادقة Bearer"
+
+msgid "Header auth"
+msgstr "مصادقة الترويسة"
+
+msgid "Media only"
+msgstr "وسائط فقط"
+
+msgid "Replies only"
+msgstr "ردود فقط"
+
+msgid "Agent: {name}"
+msgstr "الوكيل: {name}"
+
+msgid "Wake local agents or custom apps with HMAC-SHA256 signed events, bearer/header auth, and SSRF protection."
+msgstr "أيْقظ الوكلاء المحليين أو التطبيقات المخصصة بأحداث موقّعة بـ HMAC-SHA256 ومصادقة Bearer/الترويسة وحماية SSRF."
+
+msgid "Add a localhost or remote HTTPS webhook (or let an agent self-register via MCP) to wake on messages, reactions, @mentions, or downloads. Blocked and locked chats are never sent."
+msgstr "أضف ويب هوك محلياً أو HTTPS بعيداً (أو اسمح للوكيل بالتسجيل الذاتي عبر MCP) للإيقاظ عند الرسائل أو التفاعلات أو الإشارات أو التنزيلات. لا تُرسل الدردشات المحظورة أو المقفلة أبداً."

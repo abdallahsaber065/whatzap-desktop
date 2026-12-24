@@ -127,6 +127,11 @@ pub struct McpWebhookDraft {
     pub url: String,
     pub enabled: bool,
     pub network_mode: WebhookNetworkMode,
+    pub auth_mode: crate::mcp::config::WebhookAuthMode,
+    pub auth_header_name: String,
+    pub auth_token: String,
+    pub show_auth_token: bool,
+    pub payload_format: crate::mcp::config::WebhookPayloadFormat,
     pub events: BTreeSet<WebhookEventKind>,
     pub payload_mode: WebhookPayloadMode,
     /// `Some(agent_id)` links chat scope to that agent; `None` uses custom scope.
@@ -135,8 +140,13 @@ pub struct McpWebhookDraft {
     pub include_direct: bool,
     pub include_groups: bool,
     pub include_channels: bool,
+    pub from_me_filter: crate::mcp::config::WebhookDirectionFilter,
+    pub only_with_media: bool,
+    pub only_with_reply: bool,
     pub trigger_prefix: String,
     pub trigger_keywords_csv: String,
+    pub trigger_keywords_all: bool,
+    pub case_sensitive: bool,
     pub rate_limit_per_min: u32,
 }
 
@@ -149,6 +159,11 @@ impl Default for McpWebhookDraft {
             url: "http://127.0.0.1:8787/webhook".into(),
             enabled: true,
             network_mode: WebhookNetworkMode::LocalhostOnly,
+            auth_mode: crate::mcp::config::WebhookAuthMode::None,
+            auth_header_name: "X-API-Key".into(),
+            auth_token: String::new(),
+            show_auth_token: false,
+            payload_format: crate::mcp::config::WebhookPayloadFormat::WhatZapStandard,
             events: [
                 WebhookEventKind::MessageReceived,
                 WebhookEventKind::ReactionReceived,
@@ -162,8 +177,13 @@ impl Default for McpWebhookDraft {
             include_direct: true,
             include_groups: true,
             include_channels: false,
+            from_me_filter: crate::mcp::config::WebhookDirectionFilter::All,
+            only_with_media: false,
+            only_with_reply: false,
             trigger_prefix: String::new(),
             trigger_keywords_csv: String::new(),
+            trigger_keywords_all: false,
+            case_sensitive: false,
             rate_limit_per_min: 60,
         }
     }
@@ -676,6 +696,15 @@ impl App {
                         url: existing.url,
                         enabled: existing.enabled,
                         network_mode: existing.network_mode,
+                        auth_mode: existing.auth_mode,
+                        auth_header_name: if existing.auth_header_name.is_empty() {
+                            "X-API-Key".into()
+                        } else {
+                            existing.auth_header_name
+                        },
+                        auth_token: existing.auth_token,
+                        show_auth_token: false,
+                        payload_format: existing.payload_format,
                         events: existing.events,
                         payload_mode: existing.payload_mode,
                         linked_agent_id,
@@ -683,8 +712,13 @@ impl App {
                         include_direct: existing.include_direct,
                         include_groups: existing.include_groups,
                         include_channels: existing.include_channels,
+                        from_me_filter: existing.from_me_filter,
+                        only_with_media: existing.only_with_media,
+                        only_with_reply: existing.only_with_reply,
                         trigger_prefix: existing.trigger_prefix,
                         trigger_keywords_csv: existing.trigger_keywords.join(", "),
+                        trigger_keywords_all: existing.trigger_keywords_all,
+                        case_sensitive: existing.case_sensitive,
                         rate_limit_per_min: existing.rate_limit_per_min,
                     };
                 } else {
@@ -714,6 +748,24 @@ impl App {
                     );
                     return true;
                 }
+                if draft.auth_mode == crate::mcp::config::WebhookAuthMode::CustomHeader {
+                    if let Err(err) = crate::mcp::webhooks::validate_custom_header(
+                        &draft.auth_header_name,
+                        &draft.auth_token,
+                    ) {
+                        self.toast_error(format!("{err}"));
+                        return true;
+                    }
+                } else if draft.auth_mode == crate::mcp::config::WebhookAuthMode::BearerToken
+                    && !draft.auth_token.trim().is_empty()
+                    && let Err(err) = crate::mcp::webhooks::validate_custom_header(
+                        "Authorization",
+                        draft.auth_token.trim(),
+                    )
+                {
+                    self.toast_error(format!("{err}"));
+                    return true;
+                }
                 let keywords: Vec<String> = draft
                     .trigger_keywords_csv
                     .split(',')
@@ -739,14 +791,23 @@ impl App {
                             wh.url = draft.url.trim().to_string();
                             wh.enabled = draft.enabled;
                             wh.network_mode = draft.network_mode;
+                            wh.auth_mode = draft.auth_mode;
+                            wh.auth_header_name = draft.auth_header_name.trim().to_string();
+                            wh.auth_token = draft.auth_token.trim().to_string();
+                            wh.payload_format = draft.payload_format;
                             wh.events = draft.events.clone();
                             wh.payload_mode = draft.payload_mode;
                             wh.chat_scope = chat_scope;
                             wh.include_direct = draft.include_direct;
                             wh.include_groups = draft.include_groups;
                             wh.include_channels = draft.include_channels;
+                            wh.from_me_filter = draft.from_me_filter;
+                            wh.only_with_media = draft.only_with_media;
+                            wh.only_with_reply = draft.only_with_reply;
                             wh.trigger_prefix = draft.trigger_prefix.trim().to_string();
                             wh.trigger_keywords = keywords;
+                            wh.trigger_keywords_all = draft.trigger_keywords_all;
+                            wh.case_sensitive = draft.case_sensitive;
                             wh.rate_limit_per_min = draft.rate_limit_per_min.max(1);
                             wh.consecutive_failures = 0;
                             wh.circuit_open_until = None;
@@ -765,24 +826,26 @@ impl App {
                                 enabled: draft.enabled,
                                 network_mode: draft.network_mode,
                                 signing_secret: (*secret).clone(),
+                                auth_mode: draft.auth_mode,
+                                auth_header_name: draft.auth_header_name.trim().to_string(),
+                                auth_token: draft.auth_token.trim().to_string(),
+                                payload_format: draft.payload_format,
                                 events: draft.events,
                                 payload_mode: draft.payload_mode,
                                 chat_scope,
                                 include_direct: draft.include_direct,
                                 include_groups: draft.include_groups,
                                 include_channels: draft.include_channels,
+                                from_me_filter: draft.from_me_filter,
+                                only_with_media: draft.only_with_media,
+                                only_with_reply: draft.only_with_reply,
                                 trigger_prefix: draft.trigger_prefix.trim().to_string(),
                                 trigger_keywords: keywords,
+                                trigger_keywords_all: draft.trigger_keywords_all,
+                                case_sensitive: draft.case_sensitive,
                                 rate_limit_per_min: draft.rate_limit_per_min.max(1),
-                                consecutive_failures: 0,
-                                circuit_open_until: None,
-                                total_delivered: 0,
-                                total_failed: 0,
-                                last_status: None,
-                                last_latency_ms: None,
-                                last_delivered_at: None,
-                                last_error: None,
                                 created_at: unix_now(),
+                                ..Default::default()
                             };
                             self.mcp.update_config(|cfg| cfg.webhooks.push(wh));
                             self.dialog = Some(Dialog::McpRevealSecret {
@@ -1539,6 +1602,7 @@ impl App {
             chat_title,
             chat_kind,
             is_locked,
+            from_me: msg.from_me,
             message_id: Some(msg.id.clone()),
             sender_id: Some(msg.sender.clone()),
             sender_name: msg.sender_name.clone(),
@@ -1566,6 +1630,82 @@ impl App {
         }
     }
 
+    /// Emits `reaction.received` directly from a live `Event::ReactionActivity`,
+    /// working even when the conversation has never been opened in the UI.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn emit_mcp_webhook_for_reaction(
+        &self,
+        chat_id: &str,
+        message_id: &str,
+        sender: &str,
+        sender_name: Option<&str>,
+        emoji: &str,
+        target_summary: Option<&str>,
+        timestamp: i64,
+        from_me: bool,
+    ) {
+        if self.mcp.is_relay_sent_id(message_id) {
+            return;
+        }
+        let account = self.account();
+        let chat = account.chats.iter().find(|c| c.id == chat_id);
+        let chat_title = chat
+            .map(|c| c.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| chat_id.to_string());
+        let chat_kind = chat
+            .map(|c| c.kind)
+            .unwrap_or_else(|| ChatKind::from_id(chat_id));
+        let is_locked = chat.is_some_and(|c| c.locked);
+        let resolved_sender = sender_name.map(str::to_owned).or_else(|| {
+            account.contacts.get(sender).and_then(|c| {
+                c.full_name
+                    .as_deref()
+                    .or(c.first_name.as_deref())
+                    .or(c.push_name.as_deref())
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_owned)
+            })
+        });
+        let trigger_text = if emoji.is_empty() {
+            Some("removed reaction".to_owned())
+        } else if let Some(target) = target_summary.filter(|t| !t.is_empty()) {
+            Some(format!("reacted {emoji} to \"{target}\""))
+        } else {
+            Some(format!("reacted {emoji}"))
+        };
+
+        self.mcp.emit_webhook_event(WebhookTriggerEvent {
+            account_id: account.id.clone(),
+            event_kind: WebhookEventKind::ReactionReceived,
+            chat_id: chat_id.to_string(),
+            chat_title,
+            chat_kind,
+            is_locked,
+            from_me,
+            message_id: Some(message_id.to_string()),
+            sender_id: Some(sender.to_string()),
+            sender_name: resolved_sender.clone(),
+            timestamp,
+            text_for_trigger: trigger_text,
+            content_kind: Some("reaction".into()),
+            has_media: false,
+            has_reply: false,
+            full_data: json!({
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "sender_id": sender,
+                "sender_name": resolved_sender,
+                "emoji": emoji,
+                "removed": emoji.is_empty(),
+                "from_me": from_me,
+                "target_summary": target_summary,
+                "timestamp": timestamp,
+            }),
+        });
+    }
+
     /// Emits `message.deleted` to matching webhooks.
     pub(crate) fn emit_mcp_webhook_for_deleted(&self, chat_id: &str, message_id: &str) {
         let account = self.account();
@@ -1586,6 +1726,7 @@ impl App {
             chat_title,
             chat_kind,
             is_locked,
+            from_me: false,
             message_id: Some(message_id.to_string()),
             sender_id: None,
             sender_name: None,
@@ -1640,6 +1781,7 @@ impl App {
             chat_title,
             chat_kind,
             is_locked,
+            from_me: false,
             message_id: Some(message_id.to_string()),
             sender_id: None,
             sender_name: None,
@@ -1651,6 +1793,106 @@ impl App {
             full_data,
         });
     }
+
+    /// Returns a concise chat-list preview if an AI agent currently has a live approval
+    /// popup or Review Queue item targeting `chat_id` on the active account.
+    pub(crate) fn pending_ai_preview_for_chat(&self, chat_id: &str) -> Option<PendingChatAiSummary> {
+        let account_id = &self.account().id;
+        let locale = self.locale;
+        let format_preview = |agent_name: &str, preview: &McpWritePreview| -> String {
+            match preview {
+                McpWritePreview::SendMessage { text, .. } => {
+                    let single = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    gettext(locale, "{agent} wants to send: {text}")
+                        .replace("{agent}", agent_name)
+                        .replace("{text}", &single)
+                }
+                McpWritePreview::SendReaction { emoji, .. } => {
+                    if emoji.is_empty() {
+                        gettext(locale, "{agent} wants to remove a reaction")
+                            .replace("{agent}", agent_name)
+                    } else {
+                        gettext(locale, "{agent} wants to react {emoji}")
+                            .replace("{agent}", agent_name)
+                            .replace("{emoji}", emoji)
+                    }
+                }
+                McpWritePreview::AccessRequest { .. } => {
+                    gettext(locale, "{agent} requests chat access")
+                        .replace("{agent}", agent_name)
+                }
+            }
+        };
+
+        if let Some(ref active) = self.mcp_ui.active_approval
+            && &active.account_id == account_id
+        {
+            let matches = active.chat_id == chat_id
+                || matches!(
+                    &active.preview,
+                    McpWritePreview::AccessRequest { chats, .. }
+                        if chats.iter().any(|c| c.chat_id == chat_id)
+                );
+            if matches {
+                return Some(PendingChatAiSummary {
+                    line: format_preview(&active.agent_name, &active.preview),
+                });
+            }
+        }
+
+        let queue = self.mcp.review_queue_snapshot();
+        for item in &queue {
+            if &item.account_id != account_id {
+                continue;
+            }
+            let matches = item.chat_id == chat_id
+                || matches!(
+                    &item.preview,
+                    McpWritePreview::AccessRequest { chats, .. }
+                        if chats.iter().any(|c| c.chat_id == chat_id)
+                );
+            if matches {
+                return Some(PendingChatAiSummary {
+                    line: format_preview(&item.agent_name, &item.preview),
+                });
+            }
+        }
+        None
+    }
+
+    /// Returns all Review Queue items (sends/reactions) targeting `chat_id` on the active account
+    /// for inline display right inside the open conversation.
+    pub(crate) fn queued_ai_items_for_chat(&self, chat_id: &str) -> Vec<QueuedWriteItem> {
+        let account_id = &self.account().id;
+        self.mcp
+            .review_queue_snapshot()
+            .into_iter()
+            .filter(|item| {
+                &item.account_id == account_id
+                    && item.chat_id == chat_id
+                    && !item.preview.is_access_request()
+            })
+            .collect()
+    }
+
+    /// Looks up a cached profile picture path for `chat_id` on any linked account,
+    /// requesting it from that account's backend if not yet cached.
+    pub(crate) fn avatar_for(
+        &mut self,
+        account_id: &AccountId,
+        chat_id: &str,
+    ) -> Option<std::path::PathBuf> {
+        self.accounts
+            .iter_mut()
+            .find(|a| &a.id == account_id)
+            .and_then(|acc| acc.avatar(chat_id))
+    }
+}
+
+/// Summary shown on a chat list row when an AI agent has a pending send or request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PendingChatAiSummary {
+    pub line: String,
 }
 
 /// Supported emoji reaction conventions on Phone Approval Relay cards.

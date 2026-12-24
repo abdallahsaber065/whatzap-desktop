@@ -4288,6 +4288,19 @@ pub enum Action {
         status_id: String,
         text: String,
     },
+    /// Deletes (revokes) one of our own published WhatsApp Status updates for everyone.
+    GbDeleteStatus(String),
+    /// Likes or unlikes a contact's WhatsApp Status update natively (no DM sent).
+    GbLikeStatus {
+        sender: ChatId,
+        status_id: String,
+        like: bool,
+    },
+    /// Mutes or unmutes a contact's WhatsApp Status updates (synced with phone).
+    GbToggleMuteStatus {
+        contact: ChatId,
+        muted: bool,
+    },
     /// Toggles desktop notification when a contact comes online.
     GbToggleWatchOnline(ChatId),
     /// Sets or clears a per-chat wallpaper override.

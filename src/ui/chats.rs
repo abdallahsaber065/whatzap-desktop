@@ -1576,6 +1576,26 @@ fn paint_community_sub_badge(
     theme::paint_icon(ui, icon, badge, 10.0, palette.on_accent);
 }
 
+/// Paints a compact amber clock sub-icon at the bottom-left of a chat avatar
+/// when an AI agent has a pending send or approval waiting for this chat.
+fn paint_ai_pending_sub_badge(
+    ui: &egui::Ui,
+    palette: &Palette,
+    avatar_rect: Rect,
+    ring_color: egui::Color32,
+) {
+    let center = pos2(avatar_rect.left() + 6.5, avatar_rect.bottom() - 6.5);
+    let badge = Rect::from_center_size(center, Vec2::splat(16.0));
+    let amber = if palette.dark {
+        egui::Color32::from_rgb(245, 166, 35)
+    } else {
+        egui::Color32::from_rgb(217, 119, 6)
+    };
+    ui.painter().circle_filled(center, 9.5, ring_color);
+    ui.painter().circle_filled(center, 8.0, amber);
+    theme::paint_icon(ui, Icon::Clock, badge, 10.0, egui::Color32::WHITE);
+}
+
 /// Whether the list scrolled by `salt` is near enough its top to follow a sent
 /// message's chat there: at most one row down, so its first row still shows
 /// at least in part. A reader further down is working through older chats, and
@@ -2090,6 +2110,14 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             widgets::row_highlight(ui, &palette, rect, palette.surface_hover);
         }
         let blur_row = app.settings.gb.privacy_blur_mode && !response.hovered();
+        let ai_pending = app.pending_ai_preview_for_chat(&chat.id);
+        let row_ring = if selected {
+            palette.surface_active
+        } else if response.hovered() {
+            palette.surface_hover
+        } else {
+            palette.sidebar()
+        };
         let avatar_rect =
             Rect::from_center_size(pos2(rect.left() + 38.0, rect.center().y), Vec2::splat(48.0));
         if blur_row {
@@ -2126,14 +2154,17 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                 } else {
                     Icon::Users
                 };
-                let ring = if selected {
-                    palette.surface_active
-                } else if response.hovered() {
-                    palette.surface_hover
-                } else {
-                    palette.sidebar()
-                };
-                paint_community_sub_badge(ui, &palette, avatar_rect, badge_icon, ring, has_timer);
+                paint_community_sub_badge(
+                    ui,
+                    &palette,
+                    avatar_rect,
+                    badge_icon,
+                    row_ring,
+                    has_timer,
+                );
+            }
+            if ai_pending.is_some() {
+                paint_ai_pending_sub_badge(ui, &palette, avatar_rect, row_ring);
             }
         }
 
@@ -2214,6 +2245,10 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         } else {
             palette.dim
         };
+        let reaction_preview = app
+            .last_reaction_preview
+            .get(&chat.id)
+            .filter(|react| react.timestamp >= chat.last_activity);
         let preview = if blur_row {
             widgets::line(
                 ui,
@@ -2244,6 +2279,23 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                 badge_right - x,
                 1,
             )
+        } else if let Some(ref ai) = ai_pending {
+            let ai_color = if palette.dark {
+                egui::Color32::from_rgb(245, 179, 66)
+            } else {
+                egui::Color32::from_rgb(180, 98, 0)
+            };
+            let icon_rect = Rect::from_center_size(pos2(x + 7.0, line_y + 8.0), Vec2::splat(13.0));
+            theme::paint_icon(ui, Icon::Clock, icon_rect, 12.5, ai_color);
+            x += 17.0;
+            widgets::line(
+                ui,
+                &ai.line,
+                theme::medium(13.0),
+                ai_color,
+                (badge_right - x).max(0.0),
+                1,
+            )
         } else if let Some(draft) = app.draft_preview(&chat.id) {
             // Unsent text waits here as in WhatsApp, marked in the accent.
             let label = format!("{} ", crate::i18n::gettext(app.locale, "Draft:"));
@@ -2262,6 +2314,40 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                 ui,
                 &draft,
                 theme::regular(13.0),
+                preview_color,
+                (badge_right - x).max(0.0),
+                1,
+            )
+        } else if let Some(react) = reaction_preview {
+            let react_text = if chat.is_group() {
+                let sender_full = app.display_name_or(&react.sender, react.sender_name.as_deref());
+                let short = app.short_name(&react.sender, &sender_full);
+                if let Some(target) = react.target_summary.as_deref().filter(|s| !s.is_empty()) {
+                    crate::i18n::gettext(app.locale, "{name} reacted {emoji} to \"{target}\"")
+                        .replace("{name}", short)
+                        .replace("{emoji}", &react.emoji)
+                        .replace("{target}", target)
+                } else {
+                    crate::i18n::gettext(app.locale, "{name} reacted {emoji}")
+                        .replace("{name}", short)
+                        .replace("{emoji}", &react.emoji)
+                }
+            } else if let Some(target) = react.target_summary.as_deref().filter(|s| !s.is_empty()) {
+                crate::i18n::gettext(app.locale, "Reacted {emoji} to \"{target}\"")
+                    .replace("{emoji}", &react.emoji)
+                    .replace("{target}", target)
+            } else {
+                crate::i18n::gettext(app.locale, "Reacted {emoji}")
+                    .replace("{emoji}", &react.emoji)
+            };
+            widgets::line(
+                ui,
+                &react_text,
+                if unread {
+                    theme::medium(13.0)
+                } else {
+                    theme::regular(13.0)
+                },
                 preview_color,
                 (badge_right - x).max(0.0),
                 1,

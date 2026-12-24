@@ -191,38 +191,51 @@ pub fn check_write(
     WriteDecision::NeedsConfirmation
 }
 
+/// Event metadata evaluated against a webhook's policy and advanced filters.
+#[derive(Clone, Copy, Debug)]
+pub struct WebhookMatchInput<'a> {
+    pub event_kind: WebhookEventKind,
+    pub account_id: &'a str,
+    pub chat_id: &'a ChatId,
+    pub chat_kind: ChatKind,
+    pub is_locked: bool,
+    pub app_locked: bool,
+    pub from_me: bool,
+    pub sender_id: Option<&'a str>,
+    pub content_kind: Option<&'a str>,
+    pub has_media: bool,
+    pub has_reply: bool,
+    pub text_for_trigger: Option<&'a str>,
+    pub now_unix: i64,
+}
+
 /// Checks whether a live WhatsApp event should be dispatched to a given webhook.
-#[allow(clippy::too_many_arguments)]
 pub fn should_dispatch_webhook(
     config: &McpConfig,
     webhook: &WebhookConfig,
-    event_kind: WebhookEventKind,
-    account_id: &str,
-    chat_id: &ChatId,
-    chat_kind: ChatKind,
-    is_locked: bool,
-    app_locked: bool,
-    text_for_trigger: Option<&str>,
-    now_unix: i64,
+    input: &WebhookMatchInput<'_>,
 ) -> bool {
-    if !webhook.enabled || webhook.is_circuit_open(now_unix) {
+    use super::config::WebhookDirectionFilter;
+
+    if !webhook.enabled || webhook.is_circuit_open(input.now_unix) {
         return false;
     }
-    if app_locked && config.pause_when_locked {
+    if input.app_locked && config.pause_when_locked {
         return false;
     }
-    if webhook.account_id.as_str() != account_id {
+    if webhook.account_id.as_str() != input.account_id {
         return false;
     }
-    if !webhook.events.contains(&event_kind) {
+    if !webhook.events.contains(&input.event_kind) {
         return false;
     }
     // Locked chats and globally blocked chats NEVER leak to webhooks.
-    if is_locked || config.global_chat_level(&webhook.account_id, chat_id) == ChatAccessLevel::Blocked
+    if input.is_locked
+        || config.global_chat_level(&webhook.account_id, input.chat_id) == ChatAccessLevel::Blocked
     {
         return false;
     }
-    let kind_ok = match chat_kind {
+    let kind_ok = match input.chat_kind {
         ChatKind::Direct => webhook.include_direct,
         ChatKind::Group => webhook.include_groups,
         ChatKind::Broadcast => webhook.include_channels,
@@ -238,7 +251,9 @@ pub fn should_dispatch_webhook(
             if !agent.enabled || !agent.allow_read {
                 return false;
             }
-            if effective_chat_access(config, agent, chat_id, is_locked) == ChatAccessLevel::Blocked {
+            if effective_chat_access(config, agent, input.chat_id, input.is_locked)
+                == ChatAccessLevel::Blocked
+            {
                 return false;
             }
         }
@@ -247,41 +262,121 @@ pub fn should_dispatch_webhook(
             allowed_chats,
             blocked_chats,
         } => {
-            if blocked_chats.contains(chat_id) {
+            if blocked_chats.contains(input.chat_id) {
                 return false;
             }
-            if *scope_mode == ChatScopeMode::AllowlistOnly && !allowed_chats.contains(chat_id) {
+            if *scope_mode == ChatScopeMode::AllowlistOnly
+                && !allowed_chats.contains(input.chat_id)
+            {
                 return false;
             }
         }
     }
 
-    // Optional wake trigger filters apply to message events (never block non-text
-    // events like reaction/delete/media_downloaded when no text is present unless
-    // the event is MessageReceived).
+    // Advanced direction, chat, sender, content-kind, media & reply filters.
+    match webhook.from_me_filter {
+        WebhookDirectionFilter::All => {}
+        WebhookDirectionFilter::IncomingOnly => {
+            if input.from_me {
+                return false;
+            }
+        }
+        WebhookDirectionFilter::OutgoingOnly => {
+            if !input.from_me {
+                return false;
+            }
+        }
+    }
+    if !webhook.exclude_chat_ids.is_empty() && webhook.exclude_chat_ids.contains(input.chat_id) {
+        return false;
+    }
+    if !webhook.filter_chat_ids.is_empty() && !webhook.filter_chat_ids.contains(input.chat_id) {
+        return false;
+    }
+    if !webhook.filter_sender_ids.is_empty() {
+        let Some(sender) = input.sender_id else {
+            return false;
+        };
+        if !webhook.filter_sender_ids.contains(sender) {
+            return false;
+        }
+    }
+    if !webhook.filter_content_kinds.is_empty() {
+        let Some(kind) = input.content_kind else {
+            return false;
+        };
+        if !webhook
+            .filter_content_kinds
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(kind))
+        {
+            return false;
+        }
+    }
+    if webhook.only_with_media && !input.has_media {
+        return false;
+    }
+    if webhook.only_with_reply && !input.has_reply {
+        return false;
+    }
+
+    // Optional wake trigger filters apply to message events.
     let has_prefix = !webhook.trigger_prefix.trim().is_empty();
-    let has_keywords = webhook
+    let active_keywords: Vec<&str> = webhook
         .trigger_keywords
         .iter()
-        .any(|k| !k.trim().is_empty());
-    if (has_prefix || has_keywords) && event_kind == WebhookEventKind::MessageReceived {
-        let Some(text) = text_for_trigger else {
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .collect();
+    let has_keywords = !active_keywords.is_empty();
+    if (has_prefix || has_keywords)
+        && matches!(
+            input.event_kind,
+            WebhookEventKind::MessageReceived | WebhookEventKind::MessageSent
+        )
+    {
+        let Some(text) = input.text_for_trigger else {
             return false;
         };
         let trimmed = text.trim_start();
+        let prefix = webhook.trigger_prefix.trim();
         let prefix_match = has_prefix
-            && trimmed
-                .to_lowercase()
-                .starts_with(&webhook.trigger_prefix.trim().to_lowercase());
+            && if webhook.case_sensitive {
+                trimmed.starts_with(prefix)
+            } else {
+                trimmed.to_lowercase().starts_with(&prefix.to_lowercase())
+            };
         let keyword_match = has_keywords && {
-            let lower = text.to_lowercase();
-            webhook
-                .trigger_keywords
-                .iter()
-                .filter(|k| !k.trim().is_empty())
-                .any(|kw| lower.contains(&kw.trim().to_lowercase()))
+            if webhook.case_sensitive {
+                if webhook.trigger_keywords_all {
+                    active_keywords.iter().all(|kw| text.contains(kw))
+                } else {
+                    active_keywords.iter().any(|kw| text.contains(kw))
+                }
+            } else {
+                let lower = text.to_lowercase();
+                if webhook.trigger_keywords_all {
+                    active_keywords
+                        .iter()
+                        .all(|kw| lower.contains(&kw.to_lowercase()))
+                } else {
+                    active_keywords
+                        .iter()
+                        .any(|kw| lower.contains(&kw.to_lowercase()))
+                }
+            }
         };
-        if !prefix_match && !keyword_match {
+        let matched = if has_prefix && has_keywords {
+            if webhook.trigger_keywords_all {
+                prefix_match && keyword_match
+            } else {
+                prefix_match || keyword_match
+            }
+        } else {
+            prefix_match || keyword_match
+        };
+        if !matched {
             return false;
         }
     }
@@ -292,7 +387,7 @@ pub fn should_dispatch_webhook(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mcp::config::{RateLimitConfig, WebhookNetworkMode, WebhookPayloadMode};
+    use crate::mcp::config::RateLimitConfig;
     use crate::model::AccountId;
 
     fn mk_agent(id: &str, policy: WritePolicy) -> McpAgent {
@@ -404,69 +499,73 @@ mod tests {
             name: "Wake Claude".into(),
             account_id: AccountId::first(),
             url: "http://127.0.0.1:8787/hook".into(),
-            enabled: true,
-            network_mode: WebhookNetworkMode::LocalhostOnly,
             signing_secret: "whsec_x".into(),
             events: [WebhookEventKind::MessageReceived].into_iter().collect(),
-            payload_mode: WebhookPayloadMode::Full,
             chat_scope: WebhookChatScope::LinkedAgent {
                 agent_id: "agent_a".into(),
             },
-            include_direct: true,
-            include_groups: true,
-            include_channels: false,
             trigger_prefix: "@ai".into(),
-            trigger_keywords: Vec::new(),
-            rate_limit_per_min: 60,
-            consecutive_failures: 0,
-            circuit_open_until: None,
-            total_delivered: 0,
-            total_failed: 0,
-            last_status: None,
-            last_latency_ms: None,
-            last_delivered_at: None,
-            last_error: None,
-            created_at: 0,
+            ..Default::default()
+        };
+
+        let first_account = AccountId::first();
+        let allowed_chat: ChatId = "allowed@s.whatsapp.net".into();
+        let mk_input = |is_locked: bool, text: Option<&'static str>| WebhookMatchInput {
+            event_kind: WebhookEventKind::MessageReceived,
+            account_id: first_account.as_str(),
+            chat_id: &allowed_chat,
+            chat_kind: ChatKind::Direct,
+            is_locked,
+            app_locked: false,
+            from_me: false,
+            sender_id: Some("allowed@s.whatsapp.net"),
+            content_kind: Some("text"),
+            has_media: false,
+            has_reply: false,
+            text_for_trigger: text,
+            now_unix: 100,
         };
 
         // Allowed chat + matching prefix -> fires
         assert!(should_dispatch_webhook(
             &cfg,
             &webhook,
-            WebhookEventKind::MessageReceived,
-            AccountId::first().as_str(),
-            &"allowed@s.whatsapp.net".into(),
-            ChatKind::Direct,
-            false,
-            false,
-            Some("@ai summarize today"),
-            100,
+            &mk_input(false, Some("@ai summarize today")),
         ));
         // Wrong prefix -> suppressed
         assert!(!should_dispatch_webhook(
             &cfg,
             &webhook,
-            WebhookEventKind::MessageReceived,
-            AccountId::first().as_str(),
-            &"allowed@s.whatsapp.net".into(),
-            ChatKind::Direct,
-            false,
-            false,
-            Some("regular chat message"),
-            100,
+            &mk_input(false, Some("regular chat message")),
         ));
         // Locked chat -> never fires
         assert!(!should_dispatch_webhook(
             &cfg,
             &webhook,
-            WebhookEventKind::MessageReceived,
-            AccountId::first().as_str(),
-            &"allowed@s.whatsapp.net".into(),
-            ChatKind::Direct,
-            true,
-            false,
-            Some("@ai secret"),
-            100,
+            &mk_input(true, Some("@ai secret")),
         ));
+
+        // Advanced filters: media-only, content_kind, direction, and keywords ALL
+        let mut adv = webhook.clone();
+        adv.trigger_prefix.clear();
+        adv.trigger_keywords = vec!["invoice".into(), "urgent".into()];
+        adv.trigger_keywords_all = true;
+        adv.only_with_media = true;
+        adv.filter_content_kinds.insert("document".into());
+        adv.from_me_filter = super::super::config::WebhookDirectionFilter::IncomingOnly;
+
+        let mut adv_input = mk_input(false, Some("URGENT invoice attached"));
+        adv_input.has_media = true;
+        adv_input.content_kind = Some("document");
+        assert!(should_dispatch_webhook(&cfg, &adv, &adv_input));
+
+        adv_input.from_me = true;
+        assert!(!should_dispatch_webhook(&cfg, &adv, &adv_input));
+        adv_input.from_me = false;
+        adv_input.has_media = false;
+        assert!(!should_dispatch_webhook(&cfg, &adv, &adv_input));
+        adv_input.has_media = true;
+        adv_input.text_for_trigger = Some("just invoice");
+        assert!(!should_dispatch_webhook(&cfg, &adv, &adv_input));
     }
 }

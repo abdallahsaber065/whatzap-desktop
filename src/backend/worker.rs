@@ -5946,6 +5946,13 @@ impl Worker {
             E::FavoriteStickerUpdate(update) => self.favorite_sticker_update(update),
             E::FavoritesUpdate(update) => self.favorite_chats_update(update),
             E::StatusPrivacyUpdate(update) => self.emit_status_privacy_action(&update.action),
+            E::UserStatusMuteUpdate(update) => {
+                let contact = self.canonical(&update.jid);
+                self.emit(Event::UserStatusMuteUpdated {
+                    contact,
+                    muted: update.muted,
+                });
+            }
             E::StarUpdate(update) => self.star_update(update),
             E::LockChatUpdate(update) => {
                 let chat = self.canonical(&update.jid);
@@ -6717,6 +6724,8 @@ impl Worker {
                 viewers: Vec::new(),
                 background_argb: None,
                 font: crate::gb::StatusTextFont::Sans,
+                liked: false,
+                audience_recipients: Vec::new(),
             };
             self.emit(Event::StatusUpdate(entry.clone()));
             if let Some(client) = self.client.clone() {
@@ -6769,6 +6778,8 @@ impl Worker {
                 viewers: Vec::new(),
                 background_argb: None,
                 font: crate::gb::StatusTextFont::Sans,
+                liked: false,
+                audience_recipients: Vec::new(),
             };
             self.emit(Event::StatusUpdate(entry.clone()));
             if let Some(client) = self.client.clone() {
@@ -6836,6 +6847,8 @@ impl Worker {
                     viewers: Vec::new(),
                     background_argb,
                     font,
+                    liked: false,
+                    audience_recipients: Vec::new(),
                 }));
             }
         }
@@ -7374,23 +7387,49 @@ impl Worker {
         } = reaction;
         if let Some(updated) = self.apply_reaction(&chat, &target, &sender, from_me, body, secrets)
         {
-            // As on WhatsApp, someone reacting to one of our messages brings
-            // the chat up the list; history (which passes its secrets) and a
-            // removed reaction do not.
-            let raised = secrets.is_none()
-                && !from_me
-                && updated.from_me
-                && updated
-                    .reactions
-                    .iter()
-                    .any(|reaction| reaction.sender == sender && !reaction.emoji.is_empty());
+            let emoji = updated
+                .reactions
+                .iter()
+                .find(|reaction| reaction.sender == sender)
+                .map(|reaction| reaction.emoji.clone())
+                .unwrap_or_default();
+            let live = secrets.is_none() && !self.syncing;
+            let at = if sent_at > 0 {
+                (sent_at / 1000).min(crate::util::now())
+            } else {
+                crate::util::now()
+            };
+            let target_summary = {
+                let summary = updated.content.summary();
+                let trimmed = summary.trim();
+                (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            };
+            let sender_name = if from_me {
+                None
+            } else {
+                self.contact_name(&sender)
+            };
             self.emit(Event::MessageUpdated(Box::new(updated)));
-            if raised {
-                let at = (sent_at / 1000).min(crate::util::now());
-                if let Err(error) = self.archive.touch_activity(&chat, at) {
-                    log::warn!("could not date a chat by its reaction: {error}");
+            if live {
+                if !from_me && !emoji.is_empty() {
+                    if let Err(error) = self.archive.touch_activity(&chat, at) {
+                        log::warn!("could not date a chat by its reaction: {error}");
+                    }
+                    if let Err(error) = self.archive.bump_unread(&chat) {
+                        log::warn!("could not bump unread for reaction: {error}");
+                    }
+                    self.emit_chat(&chat);
                 }
-                self.emit_chat(&chat);
+                self.emit(Event::ReactionActivity {
+                    chat,
+                    message_id: target,
+                    sender,
+                    sender_name,
+                    emoji,
+                    target_summary,
+                    timestamp: at,
+                    from_me,
+                });
             }
         }
     }
@@ -10878,6 +10917,15 @@ impl Worker {
                 status_text,
                 text,
             } => self.reply_status(sender, status_id, status_kind, status_text, text),
+            Command::DeleteStatus { id, recipients } => self.delete_status(id, recipients),
+            Command::LikeStatus {
+                author,
+                status_id,
+                like,
+            } => self.like_status(author, status_id, like),
+            Command::SetUserStatusMute { contact, muted } => {
+                self.set_user_status_mute(contact, muted);
+            }
             Command::PreviewSelectiveCleanup { filter } => {
                 self.preview_selective_cleanup(filter);
             }
@@ -15438,19 +15486,14 @@ impl Worker {
         use wa::sync_action_value::status_privacy_action::StatusDistributionMode;
         use whatsapp_rust::StatusPrivacySetting;
 
-        // Build reverse PN -> LID lookup from archive mappings so we hand
-        // whatsapp-rust ready LID JIDs whenever we already know them.
-        let mut pn_to_lid: HashMap<&str, &str> = HashMap::with_capacity(self.lid_to_pn.len());
-        for (lid, pn) in &self.lid_to_pn {
-            pn_to_lid.entry(pn.as_str()).or_insert(lid.as_str());
-        }
-
         let is_eligible_user = |jid: &Jid| -> bool {
             if jid.is_group()
                 || jid.is_newsletter()
                 || jid.is_status_broadcast()
                 || jid.is_psa()
                 || jid.user == "0"
+                || jid.user.is_empty()
+                || !jid.user.chars().all(|c| c.is_ascii_digit())
             {
                 return false;
             }
@@ -15475,13 +15518,16 @@ impl Worker {
             if !seen.insert(canonical.clone()) {
                 return;
             }
-            // Prefer known @lid JID when archive already mapped PN -> LID.
-            let preferred = if bare.server.as_str() == "s.whatsapp.net" {
-                pn_to_lid
-                    .get(canonical.as_str())
-                    .or_else(|| pn_to_lid.get(bare.to_string().as_str()))
-                    .and_then(|lid| lid.parse::<Jid>().ok())
-                    .map(|lid| lid.to_non_ad())
+            // Keep @s.whatsapp.net PN JIDs intact (and resolve @lid -> PN when known) so
+            // whatsapp-rust's send_status_message builds a complete lid_to_pn_map and resolves
+            // contact & own devices via PN usync instead of failing SKDM distribution.
+            let preferred = if bare.server.as_str() == "lid" {
+                self.lid_to_pn
+                    .get(&bare.to_string())
+                    .or_else(|| self.lid_to_pn.get(canonical.as_str()))
+                    .and_then(|pn| pn.parse::<Jid>().ok())
+                    .map(|pn| pn.to_non_ad())
+                    .filter(|pn| pn.server.as_str() == "s.whatsapp.net")
                     .unwrap_or(bare)
             } else {
                 bare
@@ -15627,48 +15673,52 @@ impl Worker {
         }
     }
 
-    /// Best-effort async PN -> LID warm-up so `send_status_message` does not drop
-    /// valid contacts whose LID has not yet been learned by `session.db`.
-    async fn warmup_status_recipient_lids(client: &Client, recipients: Vec<Jid>) -> Vec<Jid> {
-        let mut pn_missing: Vec<Jid> = Vec::new();
-        for jid in &recipients {
-            if jid.server.as_str() == "s.whatsapp.net" && !jid.is_psa() && jid.user != "0" {
-                pn_missing.push(jid.clone());
+    /// Best-effort warm-up before publishing or revoking a Status:
+    /// 1. Refreshes our own account's device list (primary phone + linked devices) and asserts
+    ///    Signal E2E sessions so the primary phone reliably receives the Status SKDM and displays
+    ///    statuses posted from WhatZap Desktop.
+    /// 2. Queries `get_user_info` for PN recipients so `whatsapp-rust`'s internal `lid_pn_cache`
+    ///    learns their LIDs while keeping the returned `recipients` as PN JIDs (so
+    ///    `send_status_message` builds a complete `lid_to_pn_map` for device lookup).
+    async fn warmup_status_recipient_lids(
+        client: &Client,
+        own_pn: Option<Jid>,
+        recipients: Vec<Jid>,
+    ) -> Vec<Jid> {
+        if let Some(own_pn) = own_pn {
+            let own_pn_bare = own_pn.to_non_ad();
+            let _ = tokio::time::timeout(
+                Duration::from_secs(8),
+                client.contacts().get_user_info(std::slice::from_ref(&own_pn_bare)),
+            )
+            .await;
+            if let Ok(Ok(own_devices)) = tokio::time::timeout(
+                Duration::from_secs(8),
+                client.signal().get_user_devices(std::slice::from_ref(&own_pn_bare)),
+            )
+            .await
+                && !own_devices.is_empty()
+            {
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(10),
+                    client.signal().assert_sessions(&own_devices),
+                )
+                .await;
             }
         }
-        if pn_missing.is_empty() {
-            return recipients;
-        }
-        let mut learned: HashMap<String, Jid> = HashMap::new();
-        for chunk in pn_missing.chunks(50) {
-            if let Ok(Ok(infos)) = tokio::time::timeout(
+        let pn_jids: Vec<Jid> = recipients
+            .iter()
+            .filter(|jid| jid.server.as_str() == "s.whatsapp.net" && !jid.is_psa() && jid.user != "0")
+            .cloned()
+            .collect();
+        for chunk in pn_jids.chunks(50) {
+            let _ = tokio::time::timeout(
                 Duration::from_secs(12),
                 client.contacts().get_user_info(chunk),
             )
-            .await
-            {
-                for (pn_jid, info) in infos {
-                    if let Some(lid) = info.lid {
-                        learned.insert(pn_jid.to_non_ad().to_string(), lid.to_non_ad());
-                    }
-                }
-            }
+            .await;
         }
-        if learned.is_empty() {
-            return recipients;
-        }
-        let mut seen = HashSet::new();
-        let mut out = Vec::with_capacity(recipients.len());
-        for jid in recipients {
-            let resolved = learned
-                .get(&jid.to_non_ad().to_string())
-                .cloned()
-                .unwrap_or(jid);
-            if seen.insert(resolved.to_string()) {
-                out.push(resolved);
-            }
-        }
-        out
+        recipients
     }
 
     /// Publishes a text Status update to `status@broadcast`.
@@ -15717,6 +15767,11 @@ impl Worker {
         };
         let text = trimmed.to_owned();
         let me = self.me();
+        let own_pn = self
+            .me_pn
+            .as_deref()
+            .and_then(|raw| raw.parse::<Jid>().ok())
+            .map(|jid| jid.to_non_ad());
         let events = self.events.clone();
         let waker = self.waker.clone();
         self.status_publish_task = Some(tokio::spawn(async move {
@@ -15740,7 +15795,9 @@ impl Worker {
                 waker: waker.clone(),
                 sent: false,
             };
-            let recipients = Self::warmup_status_recipient_lids(&client, recipients).await;
+            let recipients = Self::warmup_status_recipient_lids(&client, own_pn, recipients).await;
+            let audience_recipients: Vec<String> =
+                recipients.iter().map(ToString::to_string).collect();
             // Use default Freshness::CachePreferred so a single deleted/unregistered contact
             // does not trigger StrictRefresh CompleteDeviceListSpec failure for the entire post.
             let options = whatsapp_rust::StatusSendOptions::default().with_privacy(privacy);
@@ -15767,6 +15824,8 @@ impl Worker {
                         viewers: Vec::new(),
                         background_argb: Some(bg),
                         font,
+                        liked: false,
+                        audience_recipients,
                     }));
                     Ok(1usize)
                 }
@@ -15806,6 +15865,11 @@ impl Worker {
         }
         let caption = caption.filter(|c| !c.trim().is_empty());
         let me = self.me();
+        let own_pn = self
+            .me_pn
+            .as_deref()
+            .and_then(|raw| raw.parse::<Jid>().ok())
+            .map(|jid| jid.to_non_ad());
         let status_dir = self.dirs.media_cache_dir().join("statuses");
         let events = self.events.clone();
         let waker = self.waker.clone();
@@ -15830,7 +15894,9 @@ impl Worker {
                 waker: waker.clone(),
                 sent: false,
             };
-            let recipients = Self::warmup_status_recipient_lids(&client, recipients).await;
+            let recipients = Self::warmup_status_recipient_lids(&client, own_pn, recipients).await;
+            let audience_recipients: Vec<String> =
+                recipients.iter().map(ToString::to_string).collect();
             let options = whatsapp_rust::StatusSendOptions::default().with_privacy(privacy);
             let result: Result<usize, String> = if super::status_publisher::is_video_path(&path) {
                 async {
@@ -15926,6 +15992,8 @@ impl Worker {
                             viewers: Vec::new(),
                             background_argb: None,
                             font: crate::gb::StatusTextFont::Sans,
+                            liked: false,
+                            audience_recipients: audience_recipients.clone(),
                         }));
                         waker.wake();
                         if part < total {
@@ -16007,6 +16075,8 @@ impl Worker {
                         viewers: Vec::new(),
                         background_argb: None,
                         font: crate::gb::StatusTextFont::Sans,
+                        liked: false,
+                        audience_recipients,
                     }));
                     Ok(1)
                 }
@@ -16016,6 +16086,131 @@ impl Worker {
             let _ = events.send(Event::StatusPublished(result));
             waker.wake();
         }));
+    }
+
+    /// Revokes (deletes) one of our own published Status updates for everyone.
+    fn delete_status(&mut self, id: String, saved_recipients: Vec<ChatId>) {
+        let Some(client) = self.connected_client() else {
+            self.emit(Event::StatusDeleted(Err(
+                "Not connected to WhatsApp".to_owned()
+            )));
+            return;
+        };
+        let Ok(message_id) = whatsapp_rust::MessageId::new(&id) else {
+            self.emit(Event::StatusDeleted(Err("Invalid status message ID".to_owned())));
+            return;
+        };
+        let mut recipients: Vec<Jid> = saved_recipients
+            .iter()
+            .filter_map(|raw| raw.parse::<Jid>().ok())
+            .map(|jid| jid.to_non_ad())
+            .filter(|jid| jid.is_pn() || jid.is_lid())
+            .collect();
+        if recipients.is_empty() {
+            match self.resolve_status_recipients(&client, crate::gb::StatusAudienceSpec::default())
+            {
+                Ok((resolved, _)) => recipients = resolved,
+                Err(error) => {
+                    self.emit(Event::StatusDeleted(Err(error)));
+                    return;
+                }
+            }
+        }
+        let own_pn = self
+            .me_pn
+            .as_deref()
+            .and_then(|raw| raw.parse::<Jid>().ok())
+            .map(|jid| jid.to_non_ad());
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let recipients = Self::warmup_status_recipient_lids(&client, own_pn, recipients).await;
+            let result = match tokio::time::timeout(
+                Duration::from_secs(60),
+                client.status().revoke(
+                    message_id,
+                    &recipients,
+                    whatsapp_rust::StatusSendOptions::default(),
+                ),
+            )
+            .await
+            {
+                Ok(Ok(_)) => Ok(id),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(_) => Err("Timed out while deleting status.".to_owned()),
+            };
+            let _ = events.send(Event::StatusDeleted(result));
+            waker.wake();
+        });
+    }
+
+    /// Sends or removes a native WhatsApp heart reaction (`💚`) on a contact's Status update
+    /// (`status@broadcast`) without creating a DM message.
+    fn like_status(&mut self, author: ChatId, status_id: String, like: bool) {
+        let Some(client) = self.connected_client() else {
+            self.emit(Event::StatusLiked {
+                status_id,
+                liked: !like,
+                error: Some("Not connected to WhatsApp".to_owned()),
+            });
+            return;
+        };
+        let Ok(author_jid) = author.parse::<Jid>() else {
+            self.emit(Event::StatusLiked {
+                status_id,
+                liked: !like,
+                error: Some("Invalid status author".to_owned()),
+            });
+            return;
+        };
+        let participant = author_jid.to_non_ad().to_string();
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let mut key = wa::MessageKey::default();
+            key.remote_jid = Some(Jid::status_broadcast().to_string());
+            key.from_me = Some(false);
+            key.id = Some(status_id.clone());
+            key.participant = Some(participant);
+            let emoji = if like { "💚" } else { "" };
+            let error = match tokio::time::timeout(
+                Duration::from_secs(30),
+                client.send_reaction_raw(Jid::status_broadcast(), key, emoji),
+            )
+            .await
+            {
+                Ok(Ok(_)) => None,
+                Ok(Err(err)) => Some(err.to_string()),
+                Err(_) => Some("Timed out while sending status reaction.".to_owned()),
+            };
+            let _ = events.send(Event::StatusLiked {
+                status_id,
+                liked: if error.is_none() { like } else { !like },
+                error,
+            });
+            waker.wake();
+        });
+    }
+
+    /// Mutes or unmutes a contact's Status updates via WhatsApp's `USER_STATUS_MUTE` app-state action.
+    fn set_user_status_mute(&mut self, contact: ChatId, muted: bool) {
+        let Some(client) = self.connected_client() else {
+            return;
+        };
+        let Ok(jid) = contact.parse::<Jid>() else {
+            return;
+        };
+        let bare = jid.to_non_ad();
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            if let Err(error) = client.chat_actions().set_user_status_mute(&bare, muted).await {
+                log::warn!("status mute sync failed: {error}");
+                return;
+            }
+            let _ = events.send(Event::UserStatusMuteUpdated { contact, muted });
+            waker.wake();
+        });
     }
 
     /// Dispatches a sticker with its explicit quote and returns both on refusal.

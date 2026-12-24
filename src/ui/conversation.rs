@@ -1709,6 +1709,173 @@ fn attachment_review(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Option<bo
     reviewing_attachments(app, chat).then(|| super::attachment_preview::bar(app, ui))
 }
 
+/// Inline WhatsApp-themed card shown right above the composer when an AI agent
+/// has pending message sends or reactions queued for this conversation.
+fn pending_ai_cards(app: &mut App, ui: &mut egui::Ui, chat_id: &str) {
+    let items = app.queued_ai_items_for_chat(chat_id);
+    if items.is_empty() {
+        return;
+    }
+    let palette = app.palette;
+    let locale = app.locale;
+    let amber = if palette.dark {
+        Color32::from_rgb(245, 179, 66)
+    } else {
+        Color32::from_rgb(196, 114, 0)
+    };
+    let card_bg = if palette.dark {
+        Color32::from_rgba_unmultiplied(36, 44, 49, 245)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 250, 240, 250)
+    };
+    let total = items.len();
+    for item in items.iter().take(2) {
+        let heading = match &item.preview {
+            crate::mcp::approval::McpWritePreview::SendMessage { .. } => {
+                crate::i18n::gettext(locale, "{agent} wants to send a message")
+                    .replace("{agent}", &item.agent_name)
+            }
+            crate::mcp::approval::McpWritePreview::SendReaction { emoji, .. } => {
+                if emoji.is_empty() {
+                    crate::i18n::gettext(locale, "{agent} wants to remove a reaction")
+                        .replace("{agent}", &item.agent_name)
+                } else {
+                    crate::i18n::gettext(locale, "{agent} wants to react {emoji}")
+                        .replace("{agent}", &item.agent_name)
+                        .replace("{emoji}", emoji)
+                }
+            }
+            crate::mcp::approval::McpWritePreview::AccessRequest { .. } => {
+                crate::i18n::gettext(locale, "{agent} requests chat access")
+                    .replace("{agent}", &item.agent_name)
+            }
+        };
+        Frame::new()
+            .fill(card_bg)
+            .stroke(Stroke::new(1.0, amber.gamma_multiply(0.55)))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(Margin::symmetric(12, 9))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    theme::icon(ui, Icon::Clock, 15.0, amber);
+                    theme::text(ui, &heading, theme::semibold(13.0), palette.text);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(
+                            ui,
+                            Icon::X,
+                            14.0,
+                            palette.dim,
+                            palette.danger,
+                            &crate::i18n::gettext(locale, "Dismiss"),
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::McpQueueDismiss(item.id.clone()));
+                        }
+                        if total > 2
+                            && theme::soft_button(
+                                ui,
+                                &palette,
+                                None,
+                                &crate::i18n::gettext(locale, "Review Queue ({count})")
+                                    .replace("{count}", &total.to_string()),
+                                false,
+                            )
+                            .clicked()
+                        {
+                            app.page = crate::model::Page::McpQueue;
+                        }
+                    });
+                });
+                match &item.preview {
+                    crate::mcp::approval::McpWritePreview::SendMessage { text, reply_to } => {
+                        if let Some(quoted) = reply_to {
+                            ui.add_space(3.0);
+                            theme::text(
+                                ui,
+                                format!("↩ {}: {}", quoted.sender_name, quoted.summary),
+                                theme::regular(11.5),
+                                palette.secondary,
+                            );
+                        }
+                        ui.add_space(4.0);
+                        let clipped = {
+                            let trimmed = text.trim();
+                            let mut s: String = trimmed.chars().take(220).collect();
+                            if trimmed.chars().count() > 220 {
+                                s.push('…');
+                            }
+                            s
+                        };
+                        Frame::new()
+                            .fill(palette.surface)
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(10, 6))
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                theme::paragraph(ui, &clipped, theme::regular(13.0), palette.text);
+                            });
+                    }
+                    crate::mcp::approval::McpWritePreview::SendReaction {
+                        target_summary: Some(target),
+                        ..
+                    } if !target.is_empty() => {
+                        ui.add_space(3.0);
+                        theme::paragraph(
+                            ui,
+                            format!("\"{target}\""),
+                            theme::regular(12.5),
+                            palette.secondary,
+                        );
+                    }
+                    _ => {}
+                }
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if theme::pill_button(
+                        ui,
+                        &palette,
+                        &crate::i18n::gettext(locale, "Send now"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::McpQueueApprove {
+                            item_id: item.id.clone(),
+                            trust: None,
+                        });
+                    }
+                    if item.preview.is_message()
+                        && theme::soft_button(
+                            ui,
+                            &palette,
+                            Some(Icon::SquarePen),
+                            &crate::i18n::gettext(locale, "Save as Draft"),
+                            false,
+                        )
+                        .clicked()
+                    {
+                        app.actions.push(Action::McpQueueSaveDraft(item.id.clone()));
+                    }
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        Some(Icon::Clock),
+                        &crate::i18n::gettext(locale, "Review Queue"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        app.page = crate::model::Page::McpQueue;
+                    }
+                });
+            });
+        ui.add_space(6.0);
+    }
+}
+
 /// Draws the composer and queues sends with the originating account and selected mentions.
 fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<bool>) {
     let palette = app.palette;
@@ -1725,6 +1892,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 }),
         )
         .show(ui, |ui| {
+            // Pending AI agent sends/reactions waiting for approval in this chat.
+            pending_ai_cards(app, ui, &chat.id);
             // An upload already under way stays cancellable while messages are
             // selected or if the chat turns read-only.
             upload_strips(app, ui, &chat.id);

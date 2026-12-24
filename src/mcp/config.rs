@@ -285,6 +285,95 @@ impl Default for WebhookChatScope {
     }
 }
 
+/// Outbound authentication sent with every webhook HTTP POST so receivers
+/// expecting a bearer token or custom header (e.g. OpenClaw `/hooks/wake`,
+/// n8n, FastAPI) never reject deliveries with `401 Unauthorized`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookAuthMode {
+    /// Only `X-WhatZap-Signature-256` HMAC signing (no `Authorization` header).
+    #[default]
+    None,
+    /// Sends `Authorization: Bearer <auth_token>` alongside HMAC signing.
+    BearerToken,
+    /// Sends `<auth_header_name>: <auth_token>` alongside HMAC signing.
+    CustomHeader,
+}
+
+impl WebhookAuthMode {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::None => "HMAC signature only",
+            Self::BearerToken => "Bearer token (Authorization)",
+            Self::CustomHeader => "Custom header token",
+        }
+    }
+
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::BearerToken => "bearer_token",
+            Self::CustomHeader => "custom_header",
+        }
+    }
+}
+
+/// JSON envelope format emitted on outbound webhook POSTs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookPayloadFormat {
+    /// Standard WhatZap Desktop structured JSON (`delivery_id`, `event`, `sent_at`, `meta`, `data`).
+    #[default]
+    WhatZapStandard,
+    /// Adds top-level `"text"` and `"mode": "now"` alongside `"whatzap"` metadata so
+    /// agent wake endpoints (e.g. OpenClaw `/hooks/wake`) work directly out of the box.
+    WakeCompatible,
+}
+
+impl WebhookPayloadFormat {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::WhatZapStandard => "WhatZap Standard JSON",
+            Self::WakeCompatible => "Agent Wake Compatible (text + mode)",
+        }
+    }
+
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::WhatZapStandard => "whatzap_standard",
+            Self::WakeCompatible => "wake_compatible",
+        }
+    }
+}
+
+/// Direction filter for message/reaction events dispatched to a webhook.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookDirectionFilter {
+    #[default]
+    All,
+    IncomingOnly,
+    OutgoingOnly,
+}
+
+impl WebhookDirectionFilter {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "Incoming & outgoing",
+            Self::IncomingOnly => "Incoming only",
+            Self::OutgoingOnly => "Outgoing only (self)",
+        }
+    }
+
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::IncomingOnly => "incoming_only",
+            Self::OutgoingOnly => "outgoing_only",
+        }
+    }
+}
+
 /// Outbound webhook subscription to wake agents or integrate custom apps.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WebhookConfig {
@@ -298,6 +387,24 @@ pub struct WebhookConfig {
     pub network_mode: WebhookNetworkMode,
     /// Signing secret (`whsec_...`) stored inside the AES-256-GCM encrypted config file.
     pub signing_secret: String,
+    /// Outbound HTTP authentication mode (`None`, `BearerToken`, or `CustomHeader`).
+    #[serde(default)]
+    pub auth_mode: WebhookAuthMode,
+    /// Custom header name used when `auth_mode == WebhookAuthMode::CustomHeader` (e.g. `X-OpenClaw-Token`).
+    #[serde(default)]
+    pub auth_header_name: String,
+    /// Outbound bearer/API token stored inside the AES-256-GCM encrypted config file.
+    #[serde(default)]
+    pub auth_token: String,
+    /// Optional additional HTTP headers validated against CRLF/reserved header injection.
+    #[serde(default)]
+    pub custom_headers: BTreeMap<String, String>,
+    /// Payload envelope shape (`WhatZapStandard` or `WakeCompatible`).
+    #[serde(default)]
+    pub payload_format: WebhookPayloadFormat,
+    /// Set when registered programmatically by an authenticated MCP agent.
+    #[serde(default)]
+    pub owner_agent_id: Option<String>,
     #[serde(default = "default_webhook_events")]
     pub events: BTreeSet<WebhookEventKind>,
     #[serde(default)]
@@ -310,12 +417,39 @@ pub struct WebhookConfig {
     pub include_groups: bool,
     #[serde(default)]
     pub include_channels: bool,
+    /// Filter by message/reaction direction (`All`, `IncomingOnly`, `OutgoingOnly`).
+    #[serde(default)]
+    pub from_me_filter: WebhookDirectionFilter,
+    /// Optional subset of chat IDs (within the webhook's allowed scope) to fire for.
+    #[serde(default)]
+    pub filter_chat_ids: HashSet<ChatId>,
+    /// Optional chat IDs explicitly excluded from this webhook.
+    #[serde(default)]
+    pub exclude_chat_ids: HashSet<ChatId>,
+    /// Optional sender JIDs filter (e.g. only fire when a specific contact speaks in a group).
+    #[serde(default)]
+    pub filter_sender_ids: HashSet<String>,
+    /// Optional content kind filter (`"text"`, `"image"`, `"video"`, `"audio"`, `"document"`, `"sticker"`).
+    #[serde(default)]
+    pub filter_content_kinds: BTreeSet<String>,
+    /// Only fire on events carrying a media attachment.
+    #[serde(default)]
+    pub only_with_media: bool,
+    /// Only fire on events quoting/replying to another message.
+    #[serde(default)]
+    pub only_with_reply: bool,
     /// Optional prefix (e.g. `@ai ` or `/ask`) required on incoming text to fire.
     #[serde(default)]
     pub trigger_prefix: String,
-    /// Optional case-insensitive keywords (any match triggers).
+    /// Optional keywords (matches ANY by default, or ALL when `trigger_keywords_all` is true).
     #[serde(default)]
     pub trigger_keywords: Vec<String>,
+    /// When true, ALL `trigger_keywords` must appear in the text instead of ANY.
+    #[serde(default)]
+    pub trigger_keywords_all: bool,
+    /// When true, `trigger_prefix` and `trigger_keywords` matching is case-sensitive.
+    #[serde(default)]
+    pub case_sensitive: bool,
     #[serde(default = "default_webhook_rate")]
     pub rate_limit_per_min: u32,
     #[serde(default)]
@@ -337,6 +471,53 @@ pub struct WebhookConfig {
     pub created_at: i64,
 }
 
+impl Default for WebhookConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            account_id: AccountId::first(),
+            url: String::new(),
+            enabled: true,
+            network_mode: WebhookNetworkMode::LocalhostOnly,
+            signing_secret: String::new(),
+            auth_mode: WebhookAuthMode::None,
+            auth_header_name: String::new(),
+            auth_token: String::new(),
+            custom_headers: BTreeMap::new(),
+            payload_format: WebhookPayloadFormat::WhatZapStandard,
+            owner_agent_id: None,
+            events: default_webhook_events(),
+            payload_mode: WebhookPayloadMode::Full,
+            chat_scope: WebhookChatScope::default(),
+            include_direct: true,
+            include_groups: true,
+            include_channels: false,
+            from_me_filter: WebhookDirectionFilter::All,
+            filter_chat_ids: HashSet::new(),
+            exclude_chat_ids: HashSet::new(),
+            filter_sender_ids: HashSet::new(),
+            filter_content_kinds: BTreeSet::new(),
+            only_with_media: false,
+            only_with_reply: false,
+            trigger_prefix: String::new(),
+            trigger_keywords: Vec::new(),
+            trigger_keywords_all: false,
+            case_sensitive: false,
+            rate_limit_per_min: default_webhook_rate(),
+            consecutive_failures: 0,
+            circuit_open_until: None,
+            total_delivered: 0,
+            total_failed: 0,
+            last_status: None,
+            last_latency_ms: None,
+            last_delivered_at: None,
+            last_error: None,
+            created_at: 0,
+        }
+    }
+}
+
 impl WebhookConfig {
     /// Returns true while the circuit breaker is open.
     pub fn is_circuit_open(&self, now: i64) -> bool {
@@ -347,6 +528,16 @@ impl WebhookConfig {
     pub fn masked_secret(&self) -> String {
         let prefix: String = self.signing_secret.chars().take(12).collect();
         format!("{prefix}…")
+    }
+
+    /// Masked outbound auth token preview safe for UI / MCP display.
+    pub fn masked_auth_token(&self) -> Option<String> {
+        let trimmed = self.auth_token.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let prefix: String = trimmed.chars().take(6).collect();
+        Some(format!("{prefix}••••"))
     }
 }
 
@@ -579,33 +770,18 @@ mod tests {
             name: "Local Agent".into(),
             account_id: AccountId::first(),
             url: "http://127.0.0.1:8787/hook".into(),
-            enabled: true,
-            network_mode: WebhookNetworkMode::LocalhostOnly,
             signing_secret: "whsec_super_secret_value_12345".into(),
-            events: default_webhook_events(),
-            payload_mode: WebhookPayloadMode::Full,
-            chat_scope: WebhookChatScope::default(),
-            include_direct: true,
-            include_groups: true,
-            include_channels: false,
-            trigger_prefix: String::new(),
-            trigger_keywords: Vec::new(),
-            rate_limit_per_min: 60,
-            consecutive_failures: 0,
-            circuit_open_until: None,
-            total_delivered: 0,
-            total_failed: 0,
-            last_status: None,
-            last_latency_ms: None,
-            last_delivered_at: None,
-            last_error: None,
+            auth_mode: WebhookAuthMode::BearerToken,
+            auth_token: "tok_secret_bearer_999".into(),
             created_at: 1_700_000_000,
+            ..Default::default()
         });
 
         cfg.save(&path).unwrap();
         let on_disk = fs::read_to_string(&path).unwrap();
         assert!(crate::archive::is_encrypted_blob(&on_disk));
         assert!(!on_disk.contains("whsec_super_secret_value_12345"));
+        assert!(!on_disk.contains("tok_secret_bearer_999"));
         assert!(!on_disk.contains("127.0.0.1:8787"));
 
         let loaded = McpConfig::load(&path).unwrap();

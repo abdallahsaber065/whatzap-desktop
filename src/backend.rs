@@ -1411,6 +1411,22 @@ pub enum Command {
         status_text: Option<String>,
         text: String,
     },
+    /// Revokes (deletes) one of our own published WhatsApp Status updates.
+    DeleteStatus {
+        id: String,
+        recipients: Vec<ChatId>,
+    },
+    /// Sends or removes a native heart reaction on a contact's WhatsApp Status (`status@broadcast`) without DMing.
+    LikeStatus {
+        author: ChatId,
+        status_id: String,
+        like: bool,
+    },
+    /// Mutes or unmutes a contact's Status updates via WhatsApp app-state (`USER_STATUS_MUTE`).
+    SetUserStatusMute {
+        contact: ChatId,
+        muted: bool,
+    },
     /// Counts messages and cached media matching `filter` without deleting anything.
     PreviewSelectiveCleanup {
         filter: crate::archive::cleanup::SelectiveCleanFilter,
@@ -2004,6 +2020,30 @@ pub enum Event {
     StatusPrivacy(crate::gb::SyncedStatusPrivacy),
     /// Result of pushing updated Status privacy settings back to the phone.
     StatusPrivacySaved(Result<(), String>),
+    /// Result of deleting one of our own published Status updates (`Ok(status_id)`).
+    StatusDeleted(Result<String, String>),
+    /// Result of liking/unliking a contact's Status update natively.
+    StatusLiked {
+        status_id: String,
+        liked: bool,
+        error: Option<String>,
+    },
+    /// Phone-synced or locally-applied per-contact Status mute update (`USER_STATUS_MUTE`).
+    UserStatusMuteUpdated {
+        contact: ChatId,
+        muted: bool,
+    },
+    /// Live reaction received or sent on a message (used for chat-list previews, unread counts, and webhooks).
+    ReactionActivity {
+        chat: ChatId,
+        message_id: String,
+        sender: String,
+        sender_name: Option<String>,
+        emoji: String,
+        target_summary: Option<String>,
+        timestamp: i64,
+        from_me: bool,
+    },
     /// Dry-run counts for a selective cleanup filter.
     SelectiveCleanupPreview(Result<crate::archive::cleanup::SelectiveCleanupPreview, String>),
     /// Completed selective cleanup summary.
