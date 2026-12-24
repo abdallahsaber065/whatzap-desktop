@@ -151,6 +151,18 @@ pub enum McpReadRequest {
         reply_to_message_id: Option<String>,
         reaction_target_id: Option<String>,
     },
+    ListScheduledMessages {
+        chat_id: Option<ChatId>,
+        blocked_chats: HashSet<ChatId>,
+        allowed_only: Option<HashSet<ChatId>>,
+    },
+    ListStatuses {
+        sender_id: Option<ChatId>,
+        include_own: bool,
+        limit: usize,
+        blocked_chats: HashSet<ChatId>,
+        allowed_only: Option<HashSet<ChatId>>,
+    },
 }
 
 /// Media download request dispatched from MCP `download_media` to an account worker.
@@ -178,6 +190,75 @@ pub enum McpWriteRequest {
     SaveDraft {
         chat_id: ChatId,
         text: String,
+    },
+    DeleteDraft {
+        chat_id: ChatId,
+    },
+    ScheduleMessage {
+        chat_id: ChatId,
+        text: String,
+        send_at: i64,
+        allow_local_fallback: bool,
+    },
+    CancelScheduledMessage {
+        chat_id: ChatId,
+        message_id: String,
+        reveal_key_id: String,
+    },
+    EditMessage {
+        chat_id: ChatId,
+        message_id: String,
+        text: String,
+    },
+    DeleteMessage {
+        chat_id: ChatId,
+        message_id: String,
+        for_everyone: bool,
+    },
+    ForwardMessage {
+        from_chat_id: ChatId,
+        message_id: String,
+        to_chat_id: ChatId,
+    },
+    StarMessage {
+        chat_id: ChatId,
+        message_id: String,
+        starred: bool,
+    },
+    PinMessage {
+        chat_id: ChatId,
+        message_id: String,
+        pinned: bool,
+    },
+    SendPoll {
+        chat_id: ChatId,
+        question: String,
+        options: Vec<String>,
+        allow_multiple: bool,
+    },
+    VotePoll {
+        chat_id: ChatId,
+        message_id: String,
+        option_indices: Vec<usize>,
+    },
+    SetChatState {
+        chat_id: ChatId,
+        pinned: Option<bool>,
+        archived: Option<bool>,
+        favorite: Option<bool>,
+        muted_until: Option<Option<i64>>,
+    },
+    PublishStatus {
+        text: String,
+        background_argb: Option<u32>,
+    },
+    LikeStatus {
+        status_id: String,
+        sender_id: ChatId,
+        like: bool,
+    },
+    DeleteStatus {
+        status_id: String,
     },
 }
 
@@ -655,7 +736,7 @@ impl McpManager {
         {
             let mut guard = self.review_queue.write().unwrap_or_else(|p| p.into_inner());
             if let Some(item) = guard.iter_mut().find(|i| i.id == id)
-                && let approval::McpWritePreview::SendMessage { ref mut text, .. } = item.preview
+                && let Some(text) = item.preview.editable_text_mut()
                 && *text != new_text
             {
                 *text = new_text;

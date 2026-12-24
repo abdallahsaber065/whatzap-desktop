@@ -1,7 +1,7 @@
 //! Application-layer MCP & Webhook state, action handlers, write-approval
 //! polling, and live WhatsApp event forwarding for outbound webhooks.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -220,6 +220,9 @@ pub struct McpUiState {
     pub queue_access_choices: HashMap<String, Vec<(ChatId, bool, ChatAccessLevel)>>,
     pub queue_filter: McpQueueFilter,
     pub queue_search: String,
+    pub queue_agent_filter: Option<String>,
+    pub queue_selected: HashSet<String>,
+    pub queue_sort_oldest_first: bool,
     /// Inline message editor state for a Review Queue card: `(item_id, draft_text)`.
     pub queue_editing: Option<(String, String)>,
     pub webhook_test_results: HashMap<String, WebhookTestOutcome>,
@@ -252,6 +255,9 @@ impl Default for McpUiState {
             queue_access_choices: HashMap::new(),
             queue_filter: McpQueueFilter::All,
             queue_search: String::new(),
+            queue_agent_filter: None,
+            queue_selected: HashSet::new(),
+            queue_sort_oldest_first: false,
             queue_editing: None,
             webhook_test_results: HashMap::new(),
             copied_feedback_until: None,
@@ -638,7 +644,9 @@ impl App {
                     self.mcp_ui.access_draft_choices.clear();
                     match &decision {
                         ApprovalDecision::SaveAsDraft => {
-                            if let McpWritePreview::SendMessage { ref text, .. } = req.preview {
+                            if let McpWritePreview::SendMessage { ref text, .. }
+                            | McpWritePreview::ScheduleMessage { ref text, .. } = req.preview
+                            {
                                 self.save_mcp_draft(
                                     &req.account_id,
                                     &req.chat_id,
@@ -962,6 +970,7 @@ impl App {
                 }
             }
             Action::McpQueueApprove { item_id, trust } => {
+                self.mcp_ui.queue_selected.remove(&item_id);
                 // Commit any unsaved inline edit on this item before sending.
                 if let Some((editing_id, draft_text)) = self.mcp_ui.queue_editing.take() {
                     if editing_id == item_id && !draft_text.trim().is_empty() {
@@ -987,6 +996,7 @@ impl App {
                 }
             }
             Action::McpQueueSaveDraft(item_id) => {
+                self.mcp_ui.queue_selected.remove(&item_id);
                 if let Some((editing_id, draft_text)) = self.mcp_ui.queue_editing.take() {
                     if editing_id == item_id && !draft_text.trim().is_empty() {
                         self.mcp
@@ -997,7 +1007,8 @@ impl App {
                 }
                 if let Some(item) = self.mcp.take_review_queue_item(&item_id) {
                     match &item.preview {
-                        McpWritePreview::SendMessage { text, .. } => {
+                        McpWritePreview::SendMessage { text, .. }
+                        | McpWritePreview::ScheduleMessage { text, .. } => {
                             self.save_mcp_draft(&item.account_id, &item.chat_id, text.clone(), true);
                             self.record_queue_audit(
                                 &item,
@@ -1009,9 +1020,8 @@ impl App {
                                     .replace("{chat}", &item.chat_title),
                             );
                         }
-                        McpWritePreview::SendReaction { .. }
-                        | McpWritePreview::AccessRequest { .. } => {
-                            // Reactions and access requests cannot be saved as composer drafts — keep in queue.
+                        _ => {
+                            // Non-message items cannot be saved as composer drafts — keep in queue.
                             self.mcp.push_review_queue_item(item);
                             self.toast_error(
                                 gettext(
@@ -1025,6 +1035,7 @@ impl App {
                 }
             }
             Action::McpQueueDismiss(item_id) => {
+                self.mcp_ui.queue_selected.remove(&item_id);
                 if self
                     .mcp_ui
                     .queue_editing
@@ -1044,6 +1055,7 @@ impl App {
                 }
             }
             Action::McpQueueGrantAccess { item_id, grants } => {
+                self.mcp_ui.queue_selected.remove(&item_id);
                 self.mcp_ui.queue_access_choices.remove(&item_id);
                 if let Some(item) = self.mcp.take_review_queue_item(&item_id) {
                     let count = grants.len();
@@ -1080,6 +1092,7 @@ impl App {
                 }
             }
             Action::McpQueueApproveAll => {
+                self.mcp_ui.queue_selected.clear();
                 self.mcp_ui.queue_editing = None;
                 self.mcp_ui.queue_access_choices.clear();
                 let items = self.mcp.take_all_review_queue();
@@ -1105,12 +1118,43 @@ impl App {
                     );
                 }
             }
+            Action::McpQueueApproveSelected(ids) => {
+                self.mcp_ui.queue_editing = None;
+                let mut sent = 0usize;
+                let mut failed = 0usize;
+                for id in ids.into_iter().rev() {
+                    self.mcp_ui.queue_selected.remove(&id);
+                    self.mcp_ui.queue_access_choices.remove(&id);
+                    if let Some(item) = self.mcp.take_review_queue_item(&id) {
+                        if self.execute_queued_item(&item, None).is_ok() {
+                            sent += 1;
+                        } else {
+                            failed += 1;
+                        }
+                    }
+                }
+                if failed == 0 {
+                    self.toast(
+                        gettext(self.locale, "Approved {count} selected requests")
+                            .replace("{count}", &sent.to_string()),
+                    );
+                } else {
+                    self.toast_error(
+                        gettext(self.locale, "Sent {sent}, blocked {failed} by policy")
+                            .replace("{sent}", &sent.to_string())
+                            .replace("{failed}", &failed.to_string()),
+                    );
+                }
+            }
             Action::McpQueueSaveAllDrafts => {
+                self.mcp_ui.queue_selected.clear();
                 self.mcp_ui.queue_editing = None;
                 let items = self.mcp.take_all_review_queue();
                 let mut saved = 0usize;
                 for item in items.into_iter().rev() {
-                    if let McpWritePreview::SendMessage { ref text, .. } = item.preview {
+                    if let McpWritePreview::SendMessage { ref text, .. }
+                    | McpWritePreview::ScheduleMessage { ref text, .. } = item.preview
+                    {
                         self.save_mcp_draft(&item.account_id, &item.chat_id, text.clone(), true);
                         self.record_queue_audit(
                             &item,
@@ -1135,6 +1179,7 @@ impl App {
                 }
             }
             Action::McpQueueDismissAll => {
+                self.mcp_ui.queue_selected.clear();
                 self.mcp_ui.queue_editing = None;
                 self.mcp_ui.queue_access_choices.clear();
                 let items = self.mcp.take_all_review_queue();
@@ -1149,6 +1194,28 @@ impl App {
                 if count > 0 {
                     self.toast(
                         gettext(self.locale, "Dismissed {count} queued requests")
+                            .replace("{count}", &count.to_string()),
+                    );
+                }
+            }
+            Action::McpQueueDismissSelected(ids) => {
+                self.mcp_ui.queue_editing = None;
+                let mut count = 0usize;
+                for id in ids {
+                    self.mcp_ui.queue_selected.remove(&id);
+                    self.mcp_ui.queue_access_choices.remove(&id);
+                    if let Some(item) = self.mcp.take_review_queue_item(&id) {
+                        self.record_queue_audit(
+                            &item,
+                            AuditDecision::DeniedByUser,
+                            Some("Dismissed selected from Review Queue".into()),
+                        );
+                        count += 1;
+                    }
+                }
+                if count > 0 {
+                    self.toast(
+                        gettext(self.locale, "Dismissed {count} selected requests")
                             .replace("{count}", &count.to_string()),
                     );
                 }
@@ -1249,29 +1316,31 @@ impl App {
                 gettext(self.locale, "Target WhatsApp account is no longer linked").into_owned(),
             );
         };
-        let is_locked = target
-            .chats
-            .iter()
-            .find(|c| c.id == item.chat_id)
-            .is_some_and(|c| c.locked);
-        if is_locked {
-            self.record_queue_audit(
-                item,
-                AuditDecision::BlockedByPolicy,
-                Some("Chat is locked".into()),
-            );
-            return Err(gettext(self.locale, "Blocked: target chat is locked").into_owned());
-        }
-        let global_level = cfg.global_chat_level(&item.account_id, &item.chat_id);
-        if global_level != ChatAccessLevel::Full {
-            self.record_queue_audit(
-                item,
-                AuditDecision::BlockedByPolicy,
-                Some("Chat is restricted by global MCP policy".into()),
-            );
-            return Err(
-                gettext(self.locale, "Blocked: chat access is Read-only or Blocked").into_owned(),
-            );
+        if item.chat_id != "status@broadcast" {
+            let is_locked = target
+                .chats
+                .iter()
+                .find(|c| c.id == item.chat_id)
+                .is_some_and(|c| c.locked);
+            if is_locked {
+                self.record_queue_audit(
+                    item,
+                    AuditDecision::BlockedByPolicy,
+                    Some("Chat is locked".into()),
+                );
+                return Err(gettext(self.locale, "Blocked: target chat is locked").into_owned());
+            }
+            let global_level = cfg.global_chat_level(&item.account_id, &item.chat_id);
+            if global_level != ChatAccessLevel::Full {
+                self.record_queue_audit(
+                    item,
+                    AuditDecision::BlockedByPolicy,
+                    Some("Chat is restricted by global MCP policy".into()),
+                );
+                return Err(
+                    gettext(self.locale, "Blocked: chat access is Read-only or Blocked").into_owned(),
+                );
+            }
         }
 
         if let Some(grant) = trust {
@@ -1303,6 +1372,116 @@ impl App {
                 chat_id: item.chat_id.clone(),
                 message_id: message_id.clone(),
                 emoji: emoji.clone(),
+            },
+            McpWritePreview::ScheduleMessage {
+                text,
+                send_at,
+                allow_local_fallback,
+            } => McpWriteRequest::ScheduleMessage {
+                chat_id: item.chat_id.clone(),
+                text: text.clone(),
+                send_at: *send_at,
+                allow_local_fallback: *allow_local_fallback,
+            },
+            McpWritePreview::CancelScheduledMessage {
+                message_id,
+                reveal_key_id,
+                ..
+            } => McpWriteRequest::CancelScheduledMessage {
+                chat_id: item.chat_id.clone(),
+                message_id: message_id.clone(),
+                reveal_key_id: reveal_key_id.clone(),
+            },
+            McpWritePreview::EditMessage {
+                message_id, text, ..
+            } => McpWriteRequest::EditMessage {
+                chat_id: item.chat_id.clone(),
+                message_id: message_id.clone(),
+                text: text.clone(),
+            },
+            McpWritePreview::DeleteMessage {
+                message_id,
+                for_everyone,
+                ..
+            } => McpWriteRequest::DeleteMessage {
+                chat_id: item.chat_id.clone(),
+                message_id: message_id.clone(),
+                for_everyone: *for_everyone,
+            },
+            McpWritePreview::ForwardMessage {
+                from_chat_id,
+                message_id,
+                ..
+            } => McpWriteRequest::ForwardMessage {
+                from_chat_id: from_chat_id.clone(),
+                message_id: message_id.clone(),
+                to_chat_id: item.chat_id.clone(),
+            },
+            McpWritePreview::StarMessage {
+                message_id,
+                starred,
+                ..
+            } => McpWriteRequest::StarMessage {
+                chat_id: item.chat_id.clone(),
+                message_id: message_id.clone(),
+                starred: *starred,
+            },
+            McpWritePreview::PinMessage {
+                message_id, pinned, ..
+            } => McpWriteRequest::PinMessage {
+                chat_id: item.chat_id.clone(),
+                message_id: message_id.clone(),
+                pinned: *pinned,
+            },
+            McpWritePreview::SendPoll {
+                question,
+                options,
+                allow_multiple,
+            } => McpWriteRequest::SendPoll {
+                chat_id: item.chat_id.clone(),
+                question: question.clone(),
+                options: options.clone(),
+                allow_multiple: *allow_multiple,
+            },
+            McpWritePreview::VotePoll {
+                message_id,
+                option_indices,
+                ..
+            } => McpWriteRequest::VotePoll {
+                chat_id: item.chat_id.clone(),
+                message_id: message_id.clone(),
+                option_indices: option_indices.clone(),
+            },
+            McpWritePreview::SetChatState {
+                pinned,
+                archived,
+                favorite,
+                muted_until,
+            } => McpWriteRequest::SetChatState {
+                chat_id: item.chat_id.clone(),
+                pinned: *pinned,
+                archived: *archived,
+                favorite: *favorite,
+                muted_until: *muted_until,
+            },
+            McpWritePreview::PublishStatus {
+                text,
+                background_argb,
+            } => McpWriteRequest::PublishStatus {
+                text: text.clone(),
+                background_argb: *background_argb,
+            },
+            McpWritePreview::LikeStatus {
+                status_id,
+                sender_id,
+                like,
+            } => McpWriteRequest::LikeStatus {
+                status_id: status_id.clone(),
+                sender_id: sender_id.clone(),
+                like: *like,
+            },
+            McpWritePreview::DeleteStatus { status_id } => McpWriteRequest::DeleteStatus {
+                status_id: status_id.clone(),
             },
             McpWritePreview::AccessRequest { .. } => unreachable!(),
         };
@@ -1379,7 +1558,9 @@ impl App {
                 }
             }
             PhoneRelayReactionKind::SaveDraft => {
-                if let McpWritePreview::SendMessage { ref text, .. } = item.preview {
+                if let McpWritePreview::SendMessage { ref text, .. }
+                | McpWritePreview::ScheduleMessage { ref text, .. } = item.preview
+                {
                     self.save_mcp_draft(&item.account_id, &item.chat_id, text.clone(), true);
                     self.record_queue_audit(
                         &item,
@@ -1483,7 +1664,9 @@ impl App {
                 }
             }
             PhoneRelayReplyAction::SaveDraft(edited) => {
-                if let McpWritePreview::SendMessage { ref text, .. } = item.preview {
+                if let McpWritePreview::SendMessage { ref text, .. }
+                | McpWritePreview::ScheduleMessage { ref text, .. } = item.preview
+                {
                     let final_text = edited.unwrap_or_else(|| text.clone());
                     self.save_mcp_draft(&item.account_id, &item.chat_id, final_text, true);
                     self.record_queue_audit(
@@ -1506,7 +1689,7 @@ impl App {
                     self.mcp.push_review_queue_item(item);
                     return;
                 }
-                if let McpWritePreview::SendMessage { ref mut text, .. } = item.preview {
+                if let Some(text) = item.preview.editable_text_mut() {
                     *text = new_text;
                     match self.execute_queued_item(&item, None) {
                         Ok(()) => {
@@ -1820,6 +2003,9 @@ impl App {
                 McpWritePreview::AccessRequest { .. } => {
                     gettext(locale, "{agent} requests chat access")
                         .replace("{agent}", agent_name)
+                }
+                other => {
+                    format!("{agent_name}: {}", other.short_summary())
                 }
             }
         };

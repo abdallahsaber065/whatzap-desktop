@@ -6876,6 +6876,68 @@ impl App {
                     ));
                 }
             }
+            Event::NativeScheduledList(list) => {
+                self.native_scheduled = list;
+            }
+            Event::ScheduledCapabilities(caps) => {
+                self.scheduled_capabilities = caps;
+            }
+            Event::NativeScheduledResult {
+                chat,
+                text,
+                send_at,
+                result,
+                fallback_to_local,
+            } => match result {
+                Ok(()) => {
+                    self.toast(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Scheduled message synced with WhatsApp for {time}",
+                        )
+                        .replace("{time}", &crate::gb::format_local_short(send_at)),
+                    );
+                }
+                Err(_err) if fallback_to_local && !text.trim().is_empty() => {
+                    let id = self.settings.gb.next_id();
+                    let account_id = self.account().id.clone();
+                    let chat_label = self
+                        .chat(&chat)
+                        .map(|c| self.chat_title(c))
+                        .unwrap_or_else(|| self.display_name(&chat));
+                    self.settings
+                        .gb
+                        .scheduled_messages
+                        .push(crate::gb::ScheduledMessage {
+                            id,
+                            account_id: Some(account_id),
+                            chat,
+                            chat_label,
+                            text: text.trim().to_owned(),
+                            send_at,
+                        });
+                    self.mark_settings_dirty();
+                    self.toast(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Scheduled locally for {time} (WhatsApp cloud sync unavailable for this time)",
+                        )
+                        .replace("{time}", &crate::gb::format_local_short(send_at)),
+                    );
+                }
+                Err(err) => self.toast_error(err),
+            },
+            Event::NativeUnscheduledResult {
+                chat: _,
+                reveal_key_id: _,
+                result,
+            } => match result {
+                Ok(()) => self.toast(crate::i18n::gettext(
+                    self.locale,
+                    "Scheduled message cancelled",
+                )),
+                Err(err) => self.toast_error(err),
+            },
             Event::ConnectionError(message) => self.toast_connection_error(message),
             Event::PhoneSilent(message) => {
                 self.phone_silent = Some(message.clone());
@@ -11839,6 +11901,64 @@ impl App {
                     );
                 }
             }
+            Action::OpenScheduleDialog {
+                chat,
+                text,
+                attachment,
+            } => {
+                self.gb.draft_sched_text = text;
+                self.schedule_draft_attachment = attachment;
+                if self.gb.draft_sched_minutes < 10 {
+                    self.gb.draft_sched_minutes = 15;
+                }
+                self.dialog = Some(Dialog::GbScheduleMessage(chat));
+            }
+            Action::ScheduleNativeMessage {
+                chat,
+                text,
+                attachment,
+                send_at,
+                allow_local_fallback,
+            } => {
+                let trimmed = text.trim().to_owned();
+                if trimmed.is_empty() && attachment.is_none() {
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "Enter a message or attach a photo or video to schedule.",
+                    ));
+                } else {
+                    if self.open_chat.as_deref() == Some(chat.as_str())
+                        && self.composer.trim() == trimmed
+                        && !trimmed.is_empty()
+                    {
+                        self.composer.clear();
+                        self.store_draft(&chat, "");
+                    }
+                    self.schedule_draft_attachment = None;
+                    self.dialog = None;
+                    self.backend.send(Command::ScheduleNativeMessage {
+                        chat,
+                        text: trimmed,
+                        attachment,
+                        send_at,
+                        allow_local_fallback,
+                    });
+                }
+            }
+            Action::UnscheduleNativeMessage {
+                chat,
+                message_id,
+                reveal_key_id,
+            } => {
+                self.backend.send(Command::UnscheduleNativeMessage {
+                    chat,
+                    message_id,
+                    reveal_key_id,
+                });
+            }
+            Action::ToggleScheduledBanner => {
+                self.schedule_banner_expanded = !self.schedule_banner_expanded;
+            }
             Action::GbRevealViewOnce { chat, message } => {
                 self.gb
                     .revealed_view_once
@@ -14745,8 +14865,10 @@ impl App {
             | Action::McpQueueDismiss(_)
             | Action::McpQueueUpdateText { .. }
             | Action::McpQueueApproveAll
+            | Action::McpQueueApproveSelected(_)
             | Action::McpQueueSaveAllDrafts
             | Action::McpQueueDismissAll
+            | Action::McpQueueDismissSelected(_)
             | Action::McpQueueOpenChat { .. }
             | Action::McpOpenChatAccessSettings
             | Action::McpSetPhoneRelay(_)

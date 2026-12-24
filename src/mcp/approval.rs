@@ -119,6 +119,88 @@ pub enum McpWritePreview {
         summary: Option<String>,
         chats: Vec<AccessChatItem>,
     },
+    ScheduleMessage {
+        text: String,
+        send_at: i64,
+        #[serde(default = "default_true")]
+        allow_local_fallback: bool,
+    },
+    CancelScheduledMessage {
+        message_id: String,
+        reveal_key_id: String,
+        #[serde(default)]
+        preview: Option<String>,
+    },
+    EditMessage {
+        message_id: String,
+        text: String,
+        #[serde(default)]
+        original_summary: Option<String>,
+    },
+    DeleteMessage {
+        message_id: String,
+        for_everyone: bool,
+        #[serde(default)]
+        target_summary: Option<String>,
+    },
+    ForwardMessage {
+        from_chat_id: ChatId,
+        from_chat_title: String,
+        message_id: String,
+        #[serde(default)]
+        summary: Option<String>,
+    },
+    StarMessage {
+        message_id: String,
+        starred: bool,
+        #[serde(default)]
+        target_summary: Option<String>,
+    },
+    PinMessage {
+        message_id: String,
+        pinned: bool,
+        #[serde(default)]
+        target_summary: Option<String>,
+    },
+    SendPoll {
+        question: String,
+        options: Vec<String>,
+        #[serde(default)]
+        allow_multiple: bool,
+    },
+    VotePoll {
+        message_id: String,
+        option_indices: Vec<usize>,
+        #[serde(default)]
+        poll_question: Option<String>,
+    },
+    SetChatState {
+        #[serde(default)]
+        pinned: Option<bool>,
+        #[serde(default)]
+        archived: Option<bool>,
+        #[serde(default)]
+        favorite: Option<bool>,
+        #[serde(default)]
+        muted_until: Option<Option<i64>>,
+    },
+    PublishStatus {
+        text: String,
+        #[serde(default)]
+        background_argb: Option<u32>,
+    },
+    LikeStatus {
+        status_id: String,
+        sender_id: ChatId,
+        like: bool,
+    },
+    DeleteStatus {
+        status_id: String,
+    },
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl McpWritePreview {
@@ -127,28 +209,95 @@ impl McpWritePreview {
             Self::SendMessage { .. } => "send_message",
             Self::SendReaction { .. } => "send_reaction",
             Self::AccessRequest { .. } => "request_chat_access",
+            Self::ScheduleMessage { .. } => "schedule_message",
+            Self::CancelScheduledMessage { .. } => "cancel_scheduled_message",
+            Self::EditMessage { .. } => "edit_message",
+            Self::DeleteMessage { .. } => "delete_message",
+            Self::ForwardMessage { .. } => "forward_message",
+            Self::StarMessage { .. } => "star_message",
+            Self::PinMessage { .. } => "pin_message",
+            Self::SendPoll { .. } => "send_poll",
+            Self::VotePoll { .. } => "vote_poll",
+            Self::SetChatState { .. } => "set_chat_state",
+            Self::PublishStatus { .. } => "publish_text_status",
+            Self::LikeStatus { .. } => "like_status",
+            Self::DeleteStatus { .. } => "delete_status",
         }
     }
 
     pub const fn is_message(&self) -> bool {
-        matches!(self, Self::SendMessage { .. })
+        matches!(
+            self,
+            Self::SendMessage { .. }
+                | Self::EditMessage { .. }
+                | Self::ForwardMessage { .. }
+                | Self::SendPoll { .. }
+        )
+    }
+
+    pub const fn is_scheduled(&self) -> bool {
+        matches!(
+            self,
+            Self::ScheduleMessage { .. } | Self::CancelScheduledMessage { .. }
+        )
+    }
+
+    pub const fn is_status(&self) -> bool {
+        matches!(
+            self,
+            Self::PublishStatus { .. } | Self::LikeStatus { .. } | Self::DeleteStatus { .. }
+        )
+    }
+
+    pub const fn is_chat_action(&self) -> bool {
+        matches!(
+            self,
+            Self::DeleteMessage { .. }
+                | Self::StarMessage { .. }
+                | Self::PinMessage { .. }
+                | Self::VotePoll { .. }
+                | Self::SetChatState { .. }
+        )
     }
 
     pub const fn is_access_request(&self) -> bool {
         matches!(self, Self::AccessRequest { .. })
     }
 
-    /// Short preview for notifications and audit logs.
-    pub fn short_summary(&self) -> String {
+    /// Returns true when the queued item carries an inline-editable text body.
+    pub fn editable_text(&self) -> Option<&str> {
         match self {
-            Self::SendMessage { text, .. } => {
-                let trimmed = text.trim();
-                let mut preview: String = trimmed.chars().take(120).collect();
-                if trimmed.chars().count() > 120 {
-                    preview.push('…');
-                }
-                preview
+            Self::SendMessage { text, .. }
+            | Self::ScheduleMessage { text, .. }
+            | Self::EditMessage { text, .. }
+            | Self::PublishStatus { text, .. } => Some(text.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Mutable access to the inline-editable text body (for Review Queue inline editing & phone relay replies).
+    pub fn editable_text_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::SendMessage { text, .. }
+            | Self::ScheduleMessage { text, .. }
+            | Self::EditMessage { text, .. }
+            | Self::PublishStatus { text, .. } => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Short preview for notifications, chat list badges, and audit logs.
+    pub fn short_summary(&self) -> String {
+        let clip = |s: &str, max: usize| {
+            let trimmed = s.trim();
+            let mut preview: String = trimmed.chars().take(max).collect();
+            if trimmed.chars().count() > max {
+                preview.push('…');
             }
+            preview
+        };
+        match self {
+            Self::SendMessage { text, .. } => clip(text, 120),
             Self::SendReaction { emoji, .. } => {
                 if emoji.is_empty() {
                     "Remove reaction".to_string()
@@ -158,15 +307,113 @@ impl McpWritePreview {
             }
             Self::AccessRequest { summary, chats } => {
                 if let Some(text) = summary.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    let mut preview: String = text.chars().take(90).collect();
-                    if text.chars().count() > 90 {
-                        preview.push('…');
-                    }
-                    format!("Access to {} chat(s): {preview}", chats.len())
+                    format!("Access to {} chat(s): {}", chats.len(), clip(text, 90))
                 } else {
                     format!("Requesting access to {} chat(s)", chats.len())
                 }
             }
+            Self::ScheduleMessage { text, send_at, .. } => format!(
+                "Schedule ({}): {}",
+                crate::gb::format_local_short(*send_at),
+                clip(text, 90)
+            ),
+            Self::CancelScheduledMessage { preview, .. } => {
+                if let Some(p) = preview.as_deref().filter(|s| !s.is_empty()) {
+                    format!("Cancel scheduled: {}", clip(p, 90))
+                } else {
+                    "Cancel scheduled message".to_string()
+                }
+            }
+            Self::EditMessage { text, .. } => format!("Edit message: {}", clip(text, 90)),
+            Self::DeleteMessage {
+                for_everyone,
+                target_summary,
+                ..
+            } => {
+                let scope = if *for_everyone {
+                    "Delete for everyone"
+                } else {
+                    "Delete for me"
+                };
+                if let Some(s) = target_summary.as_deref().filter(|s| !s.is_empty()) {
+                    format!("{scope}: {}", clip(s, 80))
+                } else {
+                    scope.to_string()
+                }
+            }
+            Self::ForwardMessage {
+                from_chat_title,
+                summary,
+                ..
+            } => {
+                if let Some(s) = summary.as_deref().filter(|s| !s.is_empty()) {
+                    format!("Forward from {from_chat_title}: {}", clip(s, 80))
+                } else {
+                    format!("Forward message from {from_chat_title}")
+                }
+            }
+            Self::StarMessage { starred, .. } => {
+                if *starred {
+                    "Star message".to_string()
+                } else {
+                    "Unstar message".to_string()
+                }
+            }
+            Self::PinMessage { pinned, .. } => {
+                if *pinned {
+                    "Pin message".to_string()
+                } else {
+                    "Unpin message".to_string()
+                }
+            }
+            Self::SendPoll {
+                question, options, ..
+            } => format!("Poll ({} options): {}", options.len(), clip(question, 80)),
+            Self::VotePoll {
+                option_indices,
+                poll_question,
+                ..
+            } => {
+                if let Some(q) = poll_question.as_deref().filter(|s| !s.is_empty()) {
+                    format!("Vote {:?} on: {}", option_indices, clip(q, 80))
+                } else {
+                    format!("Vote {:?} on poll", option_indices)
+                }
+            }
+            Self::SetChatState {
+                pinned,
+                archived,
+                favorite,
+                muted_until,
+            } => {
+                let mut parts = Vec::new();
+                if let Some(v) = pinned {
+                    parts.push(if *v { "pin" } else { "unpin" });
+                }
+                if let Some(v) = archived {
+                    parts.push(if *v { "archive" } else { "unarchive" });
+                }
+                if let Some(v) = favorite {
+                    parts.push(if *v { "favorite" } else { "unfavorite" });
+                }
+                if let Some(m) = muted_until {
+                    parts.push(if m.is_some() { "mute" } else { "unmute" });
+                }
+                if parts.is_empty() {
+                    "Update chat state".to_string()
+                } else {
+                    format!("Chat state: {}", parts.join(", "))
+                }
+            }
+            Self::PublishStatus { text, .. } => format!("Post status: {}", clip(text, 90)),
+            Self::LikeStatus { like, .. } => {
+                if *like {
+                    "Like status ❤️".to_string()
+                } else {
+                    "Remove status like".to_string()
+                }
+            }
+            Self::DeleteStatus { .. } => "Delete own status".to_string(),
         }
     }
 }

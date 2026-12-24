@@ -196,6 +196,27 @@ CREATE TABLE IF NOT EXISTS statuses (
     download_failed INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS statuses_by_sender_time ON statuses (sender, timestamp);
+-- Native WhatsApp cloud-scheduled messages (own pending + sealed inbound peer
+-- envelopes awaiting reveal). Stored inside the SQLCipher-encrypted archive so
+-- reveal keys never touch plaintext disk.
+CREATE TABLE IF NOT EXISTS native_scheduled_messages (
+    chat           TEXT    NOT NULL,
+    message_id     TEXT    NOT NULL,
+    reveal_key_id  TEXT    NOT NULL UNIQUE,
+    reveal_key     BLOB,
+    scheduled_at   INTEGER NOT NULL,
+    from_me        INTEGER NOT NULL DEFAULT 0,
+    sender         TEXT    NOT NULL,
+    kind           TEXT    NOT NULL DEFAULT 'text',
+    preview        TEXT    NOT NULL DEFAULT '',
+    caption        TEXT,
+    sealed_raw     BLOB    NOT NULL,
+    status         TEXT    NOT NULL DEFAULT 'pending',
+    created_at     INTEGER NOT NULL,
+    PRIMARY KEY (chat, message_id)
+);
+CREATE INDEX IF NOT EXISTS native_scheduled_chat_time
+    ON native_scheduled_messages (chat, scheduled_at ASC);
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -3957,12 +3978,169 @@ impl Archive {
         })
     }
 
+    /// Stores or updates a native WhatsApp scheduled message row (outgoing with
+    /// reveal key, or incoming sealed envelope awaiting reveal).
+    pub fn upsert_native_scheduled(&self, row: &NativeScheduledRow) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO native_scheduled_messages
+                (chat, message_id, reveal_key_id, reveal_key, scheduled_at, from_me, sender, kind, preview, caption, sealed_raw, status, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(reveal_key_id) DO UPDATE SET
+                chat = excluded.chat,
+                message_id = excluded.message_id,
+                reveal_key = COALESCE(excluded.reveal_key, native_scheduled_messages.reveal_key),
+                scheduled_at = excluded.scheduled_at,
+                from_me = excluded.from_me,
+                sender = excluded.sender,
+                kind = excluded.kind,
+                preview = CASE WHEN excluded.preview <> '' THEN excluded.preview ELSE native_scheduled_messages.preview END,
+                caption = COALESCE(excluded.caption, native_scheduled_messages.caption),
+                sealed_raw = excluded.sealed_raw,
+                status = excluded.status",
+            params![
+                row.chat,
+                row.message_id,
+                row.reveal_key_id,
+                row.reveal_key,
+                row.scheduled_at,
+                i64::from(row.from_me),
+                row.sender,
+                row.kind,
+                row.preview,
+                row.caption,
+                row.sealed_raw,
+                row.status,
+                row.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Lists own pending/indeterminate/failed WhatsApp-native scheduled messages
+    /// (never leaks sealed incoming peer envelopes before their reveal time).
+    pub fn list_native_scheduled(
+        &self,
+        chat: Option<&str>,
+    ) -> Result<Vec<crate::model::NativeScheduledMessage>> {
+        let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<crate::model::NativeScheduledMessage> {
+            let kind_str: String = row.get(4)?;
+            let status_str: String = row.get(7)?;
+            Ok(crate::model::NativeScheduledMessage {
+                chat: row.get(0)?,
+                message_id: row.get(1)?,
+                reveal_key_id: row.get(2)?,
+                scheduled_at: row.get(3)?,
+                kind: crate::model::NativeScheduledKind::from_db(&kind_str),
+                preview: row.get(5)?,
+                caption: row.get(6)?,
+                status: crate::model::NativeScheduledStatus::from_db(&status_str),
+                created_at: row.get(8)?,
+            })
+        };
+        if let Some(chat) = chat {
+            let mut stmt = self.connection.prepare(
+                "SELECT chat, message_id, reveal_key_id, scheduled_at, kind, preview, caption, status, created_at
+                 FROM native_scheduled_messages
+                 WHERE from_me = 1 AND chat = ?1 AND status NOT IN ('cancelled', 'posted')
+                 ORDER BY scheduled_at ASC, created_at ASC",
+            )?;
+            let rows = stmt.query_map(params![chat], map_row)?;
+            rows.collect()
+        } else {
+            let mut stmt = self.connection.prepare(
+                "SELECT chat, message_id, reveal_key_id, scheduled_at, kind, preview, caption, status, created_at
+                 FROM native_scheduled_messages
+                 WHERE from_me = 1 AND status NOT IN ('cancelled', 'posted')
+                 ORDER BY scheduled_at ASC, created_at ASC",
+            )?;
+            let rows = stmt.query_map([], map_row)?;
+            rows.collect()
+        }
+    }
+
+    /// Looks up a retained native scheduled message (own or sealed peer) by its `reveal_key_id`.
+    pub fn find_native_scheduled_by_rkid(
+        &self,
+        reveal_key_id: &str,
+    ) -> Result<Option<NativeScheduledRow>> {
+        self.connection
+            .query_row(
+                "SELECT chat, message_id, reveal_key_id, reveal_key, scheduled_at, from_me, sender, kind, preview, caption, sealed_raw, status, created_at
+                 FROM native_scheduled_messages
+                 WHERE reveal_key_id = ?1",
+                params![reveal_key_id],
+                |row| {
+                    Ok(NativeScheduledRow {
+                        chat: row.get(0)?,
+                        message_id: row.get(1)?,
+                        reveal_key_id: row.get(2)?,
+                        reveal_key: row.get(3)?,
+                        scheduled_at: row.get(4)?,
+                        from_me: row.get::<_, i64>(5)? != 0,
+                        sender: row.get(6)?,
+                        kind: row.get(7)?,
+                        preview: row.get(8)?,
+                        caption: row.get(9)?,
+                        sealed_raw: row.get(10)?,
+                        status: row.get(11)?,
+                        created_at: row.get(12)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
+    /// Updates the status of a native scheduled message row.
+    pub fn mark_native_scheduled_status(&self, reveal_key_id: &str, status: &str) -> Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE native_scheduled_messages SET status = ?2 WHERE reveal_key_id = ?1",
+            params![reveal_key_id, status],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Deletes a native scheduled message row (and its reveal key) by `reveal_key_id`.
+    pub fn delete_native_scheduled_by_rkid(&self, reveal_key_id: &str) -> Result<bool> {
+        let changed = self.connection.execute(
+            "DELETE FROM native_scheduled_messages WHERE reveal_key_id = ?1",
+            params![reveal_key_id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Deletes a native scheduled message row by `(chat, message_id)` (e.g. on mobile unschedule).
+    pub fn delete_native_scheduled_by_msg_id(&self, chat: &str, message_id: &str) -> Result<bool> {
+        let changed = self.connection.execute(
+            "DELETE FROM native_scheduled_messages WHERE chat = ?1 AND message_id = ?2",
+            params![chat, message_id],
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Clears all archived data during unlinking.
     pub fn clear(&self) -> Result<()> {
         self.connection.execute_batch(
-            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",
+            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM native_scheduled_messages; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",
         )
     }
+}
+
+/// Persistent row inside `native_scheduled_messages`.
+#[derive(Clone, Debug)]
+pub struct NativeScheduledRow {
+    pub chat: crate::model::ChatId,
+    pub message_id: String,
+    pub reveal_key_id: String,
+    pub reveal_key: Option<Vec<u8>>,
+    pub scheduled_at: i64,
+    pub from_me: bool,
+    pub sender: String,
+    pub kind: String,
+    pub preview: String,
+    pub caption: Option<String>,
+    pub sealed_raw: Vec<u8>,
+    pub status: String,
+    pub created_at: i64,
 }
 
 /// A stored saved name, unless it is only a phone number: history once filed

@@ -91,6 +91,9 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                     .iter()
                     .filter(|i| matches!(i.preview, McpWritePreview::SendReaction { .. }))
                     .count();
+                let scheduled_count = items.iter().filter(|i| i.preview.is_scheduled()).count();
+                let status_count = items.iter().filter(|i| i.preview.is_status()).count();
+                let chat_actions_count = items.iter().filter(|i| i.preview.is_chat_action()).count();
                 let access_requests_count = items
                     .iter()
                     .filter(|i| i.preview.is_access_request())
@@ -118,6 +121,21 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                                     Icon::Smile,
                                     Color32::from_rgb(0x8b, 0x5c, 0xf6),
                                     reactions_count,
+                                ),
+                                McpQueueFilter::Scheduled => (
+                                    Icon::Clock,
+                                    Color32::from_rgb(0x3b, 0x82, 0xf6),
+                                    scheduled_count,
+                                ),
+                                McpQueueFilter::Status => (
+                                    Icon::CircleDashed,
+                                    Color32::from_rgb(0x14, 0xb8, 0xa6),
+                                    status_count,
+                                ),
+                                McpQueueFilter::ChatActions => (
+                                    Icon::Settings,
+                                    Color32::from_rgb(0xec, 0x48, 0x99),
+                                    chat_actions_count,
                                 ),
                                 McpQueueFilter::AccessRequests => {
                                     (Icon::Shield, palette.accent, access_requests_count)
@@ -205,7 +223,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let multi_account = app.accounts.len() > 1;
     let query = app.mcp_ui.queue_search.trim().to_lowercase();
 
-    let filtered: Vec<QueuedWriteItem> = all_items
+    // Collect distinct agents present in the queue for quick agent filter pills.
+    let mut agent_pills: Vec<(String, String, usize, usize)> = Vec::new();
+    for item in &all_items {
+        if let Some(entry) = agent_pills.iter_mut().find(|(id, _, _, _)| id == &item.agent_id) {
+            entry.3 += 1;
+        } else {
+            agent_pills.push((
+                item.agent_id.clone(),
+                item.agent_name.clone(),
+                item.agent_color_index,
+                1,
+            ));
+        }
+    }
+
+    let mut filtered: Vec<QueuedWriteItem> = all_items
         .iter()
         .filter(|item| {
             let filter_ok = match app.mcp_ui.queue_filter {
@@ -214,10 +247,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 McpQueueFilter::Reactions => {
                     matches!(item.preview, McpWritePreview::SendReaction { .. })
                 }
+                McpQueueFilter::Scheduled => item.preview.is_scheduled(),
+                McpQueueFilter::Status => item.preview.is_status(),
+                McpQueueFilter::ChatActions => item.preview.is_chat_action(),
                 McpQueueFilter::AccessRequests => item.preview.is_access_request(),
                 McpQueueFilter::TimedOut => item.reason == QueueReason::PopupTimedOut,
             };
             if !filter_ok {
+                return false;
+            }
+            if let Some(ref agent_id) = app.mcp_ui.queue_agent_filter
+                && &item.agent_id != agent_id
+            {
                 return false;
             }
             if query.is_empty() {
@@ -230,8 +271,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .cloned()
         .collect();
 
+    if app.mcp_ui.queue_sort_oldest_first {
+        filtered.sort_by_key(|i| i.queued_at);
+    } else {
+        filtered.sort_by_key(|i| std::cmp::Reverse(i.queued_at));
+    }
+
     let total_count = all_items.len();
-    let has_messages = all_items.iter().any(|i| i.preview.is_message());
+    let has_draftable = all_items.iter().any(|i| {
+        matches!(
+            i.preview,
+            McpWritePreview::SendMessage { .. } | McpWritePreview::ScheduleMessage { .. }
+        )
+    });
 
     // Top bar header matching WhatZap Desktop's calm native workspace.
     Frame::new()
@@ -241,7 +293,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             left: 24,
             right: 24,
             top: 16,
-            bottom: 14,
+            bottom: 12,
         })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -299,7 +351,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         {
                             app.actions.push(Action::McpQueueDismissAll);
                         }
-                        if has_messages
+                        if has_draftable
                             && compact_pill_button(
                                 ui,
                                 gettext(locale, "Save all drafts").as_ref(),
@@ -329,6 +381,162 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     });
                 }
             });
+
+            if total_count > 0 {
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    // Agent filter pills
+                    let all_active = app.mcp_ui.queue_agent_filter.is_none();
+                    if pill_button(
+                        ui,
+                        &format!("{} ({total_count})", gettext(locale, "All agents")),
+                        11.5,
+                        if all_active {
+                            palette.accent
+                        } else {
+                            palette.surface
+                        },
+                        if all_active {
+                            palette.on_accent
+                        } else {
+                            palette.text
+                        },
+                        (!all_active).then_some(palette.outline),
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.queue_agent_filter = None;
+                    }
+                    for (agent_id, agent_name, _, count) in &agent_pills {
+                        let active = app.mcp_ui.queue_agent_filter.as_deref() == Some(agent_id);
+                        if pill_button(
+                            ui,
+                            &format!("{agent_name} ({count})"),
+                            11.5,
+                            if active {
+                                palette.accent
+                            } else {
+                                palette.surface
+                            },
+                            if active {
+                                palette.on_accent
+                            } else {
+                                palette.text
+                            },
+                            (!active).then_some(palette.outline),
+                        )
+                        .clicked()
+                        {
+                            app.mcp_ui.queue_agent_filter = if active {
+                                None
+                            } else {
+                                Some(agent_id.clone())
+                            };
+                        }
+                    }
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let sort_label = if app.mcp_ui.queue_sort_oldest_first {
+                            gettext(locale, "Oldest first")
+                        } else {
+                            gettext(locale, "Newest first")
+                        };
+                        if pill_button(
+                            ui,
+                            sort_label.as_ref(),
+                            11.5,
+                            palette.surface,
+                            palette.secondary,
+                            Some(palette.outline),
+                        )
+                        .clicked()
+                        {
+                            app.mcp_ui.queue_sort_oldest_first = !app.mcp_ui.queue_sort_oldest_first;
+                        }
+                    });
+                });
+            }
+
+            if !filtered.is_empty() {
+                ui.add_space(8.0);
+                let visible_ids: Vec<String> = filtered.iter().map(|i| i.id.clone()).collect();
+                let selected_visible: Vec<String> = visible_ids
+                    .iter()
+                    .filter(|id| app.mcp_ui.queue_selected.contains(*id))
+                    .cloned()
+                    .collect();
+                let mut all_visible_selected =
+                    !visible_ids.is_empty() && selected_visible.len() == visible_ids.len();
+
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .checkbox(
+                            &mut all_visible_selected,
+                            gettext(locale, "Select all").as_ref(),
+                        )
+                        .changed()
+                    {
+                        if all_visible_selected {
+                            for id in &visible_ids {
+                                app.mcp_ui.queue_selected.insert(id.clone());
+                            }
+                        } else {
+                            for id in &visible_ids {
+                                app.mcp_ui.queue_selected.remove(id);
+                            }
+                        }
+                    }
+                    if !selected_visible.is_empty() {
+                        pill_badge(
+                            ui,
+                            &gettext(locale, "{count} selected")
+                                .replace("{count}", &selected_visible.len().to_string()),
+                            palette.accent.gamma_multiply(0.18),
+                            palette.accent,
+                        );
+                        if compact_pill_button(
+                            ui,
+                            gettext(locale, "Send selected").as_ref(),
+                            Icon::Check,
+                            palette.accent,
+                            palette.accent_hover,
+                            palette.on_accent,
+                            None,
+                        )
+                        .clicked()
+                        {
+                            app.actions
+                                .push(Action::McpQueueApproveSelected(selected_visible.clone()));
+                        }
+                        if compact_pill_button(
+                            ui,
+                            gettext(locale, "Dismiss selected").as_ref(),
+                            Icon::Trash,
+                            palette.danger.gamma_multiply(0.14),
+                            palette.danger.gamma_multiply(0.24),
+                            palette.danger,
+                            Some(palette.danger.gamma_multiply(0.4)),
+                        )
+                        .clicked()
+                        {
+                            app.actions
+                                .push(Action::McpQueueDismissSelected(selected_visible));
+                        }
+                        if pill_button(
+                            ui,
+                            gettext(locale, "Clear").as_ref(),
+                            11.5,
+                            palette.surface,
+                            palette.secondary,
+                            Some(palette.outline),
+                        )
+                        .clicked()
+                        {
+                            app.mcp_ui.queue_selected.clear();
+                        }
+                    }
+                });
+            }
         });
 
     // Subtle 1px divider under top bar.
@@ -463,17 +671,37 @@ fn draw_queue_card(
         .queue_editing
         .as_ref()
         .is_some_and(|(id, _)| id == &item.id);
+    let mut is_selected = app.mcp_ui.queue_selected.contains(&item.id);
+    let avatar_path = if item.chat_id == "status@broadcast" {
+        None
+    } else {
+        app.avatar_for(&item.account_id, &item.chat_id)
+    };
 
     Frame::new()
         .fill(palette.surface)
-        .stroke(Stroke::new(1.0, palette.outline))
+        .stroke(Stroke::new(
+            1.0,
+            if is_selected {
+                palette.accent.gamma_multiply(0.65)
+            } else {
+                palette.outline
+            },
+        ))
         .corner_radius(CornerRadius::same(theme::RADIUS + 4))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
 
-            // 1. Header: Agent -> clickable Target Chat chip | Reason pill + relative age.
+            // 1. Header: Checkbox + Agent -> clickable Target Chat chip (with real avatar) | Relay/Reason pills + relative age.
             ui.horizontal(|ui| {
+                if ui.checkbox(&mut is_selected, "").changed() {
+                    if is_selected {
+                        app.mcp_ui.queue_selected.insert(item.id.clone());
+                    } else {
+                        app.mcp_ui.queue_selected.remove(&item.id);
+                    }
+                }
                 let agent_color =
                     AGENT_AVATAR_COLORS[item.agent_color_index % AGENT_AVATAR_COLORS.len()];
                 paint_monogram_circle(ui, &item.agent_name, agent_color, 28.0);
@@ -496,10 +724,23 @@ fn draw_queue_card(
                     .fill(palette.panel)
                     .stroke(Stroke::new(1.0, palette.outline))
                     .corner_radius(CornerRadius::same(99))
-                    .inner_margin(Margin::symmetric(10, 5))
+                    .inner_margin(Margin::symmetric(8, 4))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            theme::icon(ui, Icon::MessageCircle, 13.0, palette.accent);
+                            if item.chat_id == "status@broadcast" {
+                                theme::icon(ui, Icon::CircleDashed, 16.0, palette.accent);
+                            } else {
+                                let (av_rect, _) =
+                                    ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                                widgets::paint_avatar(
+                                    ui,
+                                    palette,
+                                    av_rect,
+                                    &item.chat_title,
+                                    &item.chat_id,
+                                    avatar_path.as_deref(),
+                                );
+                            }
                             theme::text(ui, &item.chat_title, theme::semibold(12.5), palette.text);
                             if let Some(acct) = account_label {
                                 theme::text(
@@ -515,7 +756,7 @@ fn draw_queue_card(
                     .interact(Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text(gettext(locale, "Open this chat").as_ref());
-                if chat_chip.clicked() {
+                if chat_chip.clicked() && item.chat_id != "status@broadcast" {
                     app.actions.push(Action::McpQueueOpenChat {
                         account_id: item.account_id.clone(),
                         chat_id: item.chat_id.clone(),
@@ -562,7 +803,7 @@ fn draw_queue_card(
 
             ui.add_space(12.0);
 
-            // 2. WhatsApp-themed preview canvas (with optional inline editor for messages).
+            // 2. WhatsApp-themed preview canvas (with inline editor for any editable text variant).
             Frame::new()
                 .fill(palette.chat)
                 .stroke(Stroke::new(1.0, palette.outline))
@@ -570,353 +811,260 @@ fn draw_queue_card(
                 .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    match &item.preview {
-                        McpWritePreview::SendMessage { text, reply_to } => {
-                            if is_editing {
-                                if let Some((_, ref mut draft_buf)) = app.mcp_ui.queue_editing {
-                                    if let Some(quoted) = reply_to {
-                                        draw_quoted_strip(
-                                            ui,
-                                            palette,
-                                            &quoted.sender_name,
-                                            &quoted.summary,
-                                        );
-                                        ui.add_space(8.0);
-                                    }
-                                    let hint = theme::hint_text(
-                                        ui,
-                                        gettext(locale, "Edit message before sending…").as_ref(),
-                                        theme::regular(13.5),
-                                        palette.dim,
-                                    );
-                                    ui.add(
-                                        TextEdit::multiline(draft_buf)
-                                            .id_salt(("mcp-queue-edit", &item.id))
-                                            .desired_width(f32::INFINITY)
-                                            .desired_rows(3)
-                                            .hint_text(hint)
-                                            .font(theme::regular(13.5)),
-                                    );
-                                    let updated_text = draft_buf.clone();
-                                    ui.add_space(8.0);
-                                    ui.horizontal(|ui| {
-                                        if compact_pill_button(
-                                            ui,
-                                            gettext(locale, "Save edit").as_ref(),
-                                            Icon::Check,
-                                            palette.accent,
-                                            palette.accent_hover,
-                                            palette.on_accent,
-                                            None,
-                                        )
-                                        .clicked()
-                                        {
-                                            app.actions.push(Action::McpQueueUpdateText {
-                                                item_id: item.id.clone(),
-                                                text: updated_text,
-                                            });
-                                        }
-                                        if compact_pill_button(
-                                            ui,
-                                            gettext(locale, "Cancel").as_ref(),
-                                            Icon::X,
-                                            palette.surface,
-                                            palette.surface_hover,
-                                            palette.text,
-                                            Some(palette.outline),
-                                        )
-                                        .clicked()
-                                        {
-                                            app.mcp_ui.queue_editing = None;
-                                        }
-                                    });
-                                }
-                            } else {
-                                ui.with_layout(Layout::top_down(Align::Max), |ui| {
-                                    let bubble_max = (ui.available_width() * 0.86).max(220.0);
-                                    Frame::new()
-                                        .fill(palette.bubble_out)
-                                        .stroke(Stroke::new(
-                                            0.8,
-                                            palette.accent.gamma_multiply(0.35),
-                                        ))
-                                        .corner_radius(CornerRadius {
-                                            nw: 12,
-                                            ne: 4,
-                                            sw: 12,
-                                            se: 12,
-                                        })
-                                        .inner_margin(Margin::symmetric(12, 9))
-                                        .show(ui, |ui| {
-                                            ui.set_max_width(bubble_max);
-                                            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                                                if let Some(quoted) = reply_to {
-                                                    draw_quoted_strip(
-                                                        ui,
-                                                        palette,
-                                                        &quoted.sender_name,
-                                                        &quoted.summary,
-                                                    );
-                                                    ui.add_space(6.0);
-                                                }
-                                                theme::paragraph(
-                                                    ui,
-                                                    text,
-                                                    theme::regular(14.0),
-                                                    palette.text,
-                                                );
-                                                ui.add_space(4.0);
-                                                ui.horizontal(|ui| {
-                                                    ui.with_layout(
-                                                        Layout::right_to_left(Align::Min),
-                                                        |ui| {
-                                                            if theme::icon_button(
-                                                                ui,
-                                                                Icon::Pencil,
-                                                                12.0,
-                                                                palette.secondary,
-                                                                palette.text,
-                                                                gettext(locale, "Edit message text")
-                                                                    .as_ref(),
-                                                            )
-                                                            .clicked()
-                                                            {
-                                                                app.mcp_ui.queue_editing = Some((
-                                                                    item.id.clone(),
-                                                                    text.clone(),
-                                                                ));
-                                                            }
-                                                            theme::text(
-                                                                ui,
-                                                                gettext(locale, "Queued draft"),
-                                                                theme::regular(10.5),
-                                                                palette.secondary,
-                                                            );
-                                                        },
-                                                    );
-                                                });
-                                            });
-                                        });
-                                });
-                            }
-                        }
-                        McpWritePreview::SendReaction {
-                            message_id,
-                            emoji,
-                            target_summary,
-                        } => {
-                            Frame::new()
-                                .fill(palette.bubble_in)
-                                .stroke(Stroke::new(1.0, palette.outline))
-                                .corner_radius(CornerRadius::same(12))
-                                .inner_margin(Margin::symmetric(12, 10))
-                                .show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    theme::text(
-                                        ui,
-                                        target_summary
-                                            .as_deref()
-                                            .filter(|s| !s.is_empty())
-                                            .unwrap_or(message_id.as_str()),
-                                        theme::regular(13.5),
-                                        palette.text,
-                                    );
-                                    ui.add_space(8.0);
-                                    let label = if emoji.is_empty() {
-                                        gettext(locale, "Remove reaction").into_owned()
-                                    } else {
-                                        format!("{emoji}  {}", gettext(locale, "Add reaction"))
-                                    };
-                                    pill_badge(
-                                        ui,
-                                        &label,
-                                        palette.accent.gamma_multiply(0.22),
-                                        palette.text,
-                                    );
-                                });
-                        }
-                        McpWritePreview::AccessRequest { summary, chats } => {
-                            let choices = app
-                                .mcp_ui
-                                .queue_access_choices
-                                .entry(item.id.clone())
-                                .or_insert_with(|| {
-                                    chats
-                                        .iter()
-                                        .map(|c| (c.chat_id.clone(), true, c.requested_level))
-                                        .collect()
-                                });
-                            if choices.len() != chats.len() {
-                                *choices = chats
-                                    .iter()
-                                    .map(|c| (c.chat_id.clone(), true, c.requested_level))
-                                    .collect();
-                            }
-
-                            if let Some(summary_text) =
-                                summary.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                    if is_editing && item.preview.editable_text().is_some() {
+                        if let Some((_, ref mut draft_buf)) = app.mcp_ui.queue_editing {
+                            if let McpWritePreview::SendMessage {
+                                reply_to: Some(quoted),
+                                ..
+                            } = &item.preview
                             {
-                                theme::paragraph(
+                                draw_quoted_strip(
                                     ui,
-                                    summary_text,
-                                    theme::regular(13.0),
-                                    palette.text,
+                                    palette,
+                                    &quoted.sender_name,
+                                    &quoted.summary,
                                 );
                                 ui.add_space(8.0);
                             }
-
-                            let selected_count = choices.iter().filter(|(_, s, _)| *s).count();
-                            let total_count = chats.len();
+                            let hint = theme::hint_text(
+                                ui,
+                                gettext(locale, "Edit message before sending…").as_ref(),
+                                theme::regular(13.5),
+                                palette.dim,
+                            );
+                            ui.add(
+                                TextEdit::multiline(draft_buf)
+                                    .id_salt(("mcp-queue-edit", &item.id))
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(3)
+                                    .hint_text(hint)
+                                    .font(theme::regular(13.5)),
+                            );
+                            let updated_text = draft_buf.clone();
+                            ui.add_space(8.0);
                             ui.horizontal(|ui| {
-                                theme::text(
+                                if compact_pill_button(
                                     ui,
-                                    gettext(locale, "{selected} of {total} selected")
-                                        .replace("{selected}", &selected_count.to_string())
-                                        .replace("{total}", &total_count.to_string()),
-                                    theme::semibold(12.0),
+                                    gettext(locale, "Save edit").as_ref(),
+                                    Icon::Check,
                                     palette.accent,
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let all_selected = selected_count == total_count && total_count > 0;
-                                    let toggle_label = if all_selected {
-                                        gettext(locale, "Clear all")
-                                    } else {
-                                        gettext(locale, "Select all")
-                                    };
-                                    if pill_button(
-                                        ui,
-                                        toggle_label.as_ref(),
-                                        11.5,
-                                        palette.surface,
-                                        palette.accent,
-                                        Some(palette.outline),
-                                    )
-                                    .clicked()
-                                    {
-                                        let next = !all_selected;
-                                        for (_, selected, _) in choices.iter_mut() {
-                                            *selected = next;
-                                        }
-                                    }
-                                });
-                            });
-                            ui.add_space(6.0);
-
-                            for (idx, chat) in chats.iter().enumerate() {
-                                let Some((_, selected, level)) = choices.get_mut(idx) else {
-                                    continue;
-                                };
-                                let is_channel = chat.chat_kind == "channel";
-                                if is_channel && *level == ChatAccessLevel::Full {
-                                    *level = ChatAccessLevel::ReadOnly;
+                                    palette.accent_hover,
+                                    palette.on_accent,
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    app.actions.push(Action::McpQueueUpdateText {
+                                        item_id: item.id.clone(),
+                                        text: updated_text,
+                                    });
                                 }
-                                Frame::new()
-                                    .fill(palette.surface)
-                                    .stroke(Stroke::new(1.0, palette.outline))
-                                    .corner_radius(CornerRadius::same(theme::RADIUS))
-                                    .inner_margin(Margin::symmetric(10, 7))
-                                    .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
-                                        ui.horizontal(|ui| {
-                                            ui.checkbox(selected, "");
-                                            ui.vertical(|ui| {
-                                                ui.horizontal_wrapped(|ui| {
-                                                    theme::text(
+                                if compact_pill_button(
+                                    ui,
+                                    gettext(locale, "Cancel").as_ref(),
+                                    Icon::X,
+                                    palette.surface,
+                                    palette.surface_hover,
+                                    palette.text,
+                                    Some(palette.outline),
+                                )
+                                .clicked()
+                                {
+                                    app.mcp_ui.queue_editing = None;
+                                }
+                            });
+                        }
+                    } else if let McpWritePreview::AccessRequest { summary, chats } = &item.preview
+                    {
+                        let choices = app
+                            .mcp_ui
+                            .queue_access_choices
+                            .entry(item.id.clone())
+                            .or_insert_with(|| {
+                                chats
+                                    .iter()
+                                    .map(|c| (c.chat_id.clone(), true, c.requested_level))
+                                    .collect()
+                            });
+                        if choices.len() != chats.len() {
+                            *choices = chats
+                                .iter()
+                                .map(|c| (c.chat_id.clone(), true, c.requested_level))
+                                .collect();
+                        }
+
+                        if let Some(summary_text) =
+                            summary.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                        {
+                            theme::paragraph(
+                                ui,
+                                summary_text,
+                                theme::regular(13.0),
+                                palette.text,
+                            );
+                            ui.add_space(8.0);
+                        }
+
+                        let selected_count = choices.iter().filter(|(_, s, _)| *s).count();
+                        let total_count = chats.len();
+                        ui.horizontal(|ui| {
+                            theme::text(
+                                ui,
+                                gettext(locale, "{selected} of {total} selected")
+                                    .replace("{selected}", &selected_count.to_string())
+                                    .replace("{total}", &total_count.to_string()),
+                                theme::semibold(12.0),
+                                palette.accent,
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let all_selected = selected_count == total_count && total_count > 0;
+                                let toggle_label = if all_selected {
+                                    gettext(locale, "Clear all")
+                                } else {
+                                    gettext(locale, "Select all")
+                                };
+                                if pill_button(
+                                    ui,
+                                    toggle_label.as_ref(),
+                                    11.5,
+                                    palette.surface,
+                                    palette.accent,
+                                    Some(palette.outline),
+                                )
+                                .clicked()
+                                {
+                                    let next = !all_selected;
+                                    for (_, selected, _) in choices.iter_mut() {
+                                        *selected = next;
+                                    }
+                                }
+                            });
+                        });
+                        ui.add_space(6.0);
+
+                        for (idx, chat) in chats.iter().enumerate() {
+                            let Some((_, selected, level)) = choices.get_mut(idx) else {
+                                continue;
+                            };
+                            let is_channel = chat.chat_kind == "channel";
+                            if is_channel && *level == ChatAccessLevel::Full {
+                                *level = ChatAccessLevel::ReadOnly;
+                            }
+                            Frame::new()
+                                .fill(palette.surface)
+                                .stroke(Stroke::new(1.0, palette.outline))
+                                .corner_radius(CornerRadius::same(theme::RADIUS))
+                                .inner_margin(Margin::symmetric(10, 7))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.checkbox(selected, "");
+                                        ui.vertical(|ui| {
+                                            ui.horizontal_wrapped(|ui| {
+                                                theme::text(
+                                                    ui,
+                                                    &chat.chat_title,
+                                                    theme::semibold(13.0),
+                                                    palette.text,
+                                                );
+                                                if chat.chat_kind == "group" {
+                                                    pill_badge(
                                                         ui,
-                                                        &chat.chat_title,
-                                                        theme::semibold(13.0),
-                                                        palette.text,
+                                                        &gettext(locale, "Group"),
+                                                        palette.panel,
+                                                        palette.dim,
                                                     );
-                                                    if chat.chat_kind == "group" {
-                                                        pill_badge(
-                                                            ui,
-                                                            &gettext(locale, "Group"),
-                                                            palette.panel,
-                                                            palette.dim,
-                                                        );
-                                                    } else if is_channel {
-                                                        pill_badge(
-                                                            ui,
-                                                            &gettext(locale, "Channel"),
-                                                            palette.panel,
-                                                            palette.dim,
-                                                        );
-                                                    }
-                                                    if chat.relaxes_global_rule {
-                                                        pill_badge(
-                                                            ui,
-                                                            &gettext(locale, "Global override"),
-                                                            palette.warning.gamma_multiply(0.20),
-                                                            palette.warning,
-                                                        );
-                                                    }
-                                                });
-                                                if !chat.reason.trim().is_empty() {
-                                                    theme::text(
+                                                } else if is_channel {
+                                                    pill_badge(
                                                         ui,
-                                                        chat.reason.trim(),
-                                                        theme::regular(11.0),
-                                                        palette.secondary,
+                                                        &gettext(locale, "Channel"),
+                                                        palette.panel,
+                                                        palette.dim,
+                                                    );
+                                                }
+                                                if chat.relaxes_global_rule {
+                                                    pill_badge(
+                                                        ui,
+                                                        &gettext(locale, "Global override"),
+                                                        palette.warning.gamma_multiply(0.20),
+                                                        palette.warning,
                                                     );
                                                 }
                                             });
-                                            ui.with_layout(
-                                                Layout::right_to_left(Align::Center),
-                                                |ui| {
-                                                    if is_channel {
-                                                        pill_badge(
-                                                            ui,
-                                                            &gettext(locale, "Read-only"),
-                                                            palette.warning.gamma_multiply(0.18),
-                                                            palette.warning,
-                                                        );
-                                                    } else {
-                                                        for candidate in [
-                                                            ChatAccessLevel::Full,
-                                                            ChatAccessLevel::ReadOnly,
-                                                        ] {
-                                                            let active = *level == candidate;
-                                                            let (bg, fg) = if active {
-                                                                match candidate {
-                                                                    ChatAccessLevel::Full => (
-                                                                        palette.accent,
-                                                                        palette.on_accent,
-                                                                    ),
-                                                                    ChatAccessLevel::ReadOnly => (
-                                                                        palette.warning,
-                                                                        Color32::from_rgb(20, 20, 20),
-                                                                    ),
-                                                                    ChatAccessLevel::Blocked => {
-                                                                        (palette.danger, Color32::WHITE)
-                                                                    }
+                                            if !chat.reason.trim().is_empty() {
+                                                theme::text(
+                                                    ui,
+                                                    chat.reason.trim(),
+                                                    theme::regular(11.0),
+                                                    palette.secondary,
+                                                );
+                                            }
+                                        });
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                if is_channel {
+                                                    pill_badge(
+                                                        ui,
+                                                        &gettext(locale, "Read-only"),
+                                                        palette.warning.gamma_multiply(0.18),
+                                                        palette.warning,
+                                                    );
+                                                } else {
+                                                    for candidate in [
+                                                        ChatAccessLevel::Full,
+                                                        ChatAccessLevel::ReadOnly,
+                                                    ] {
+                                                        let active = *level == candidate;
+                                                        let (bg, fg) = if active {
+                                                            match candidate {
+                                                                ChatAccessLevel::Full => (
+                                                                    palette.accent,
+                                                                    palette.on_accent,
+                                                                ),
+                                                                ChatAccessLevel::ReadOnly => (
+                                                                    palette.warning,
+                                                                    Color32::from_rgb(20, 20, 20),
+                                                                ),
+                                                                ChatAccessLevel::Blocked => {
+                                                                    (palette.danger, Color32::WHITE)
                                                                 }
-                                                            } else {
-                                                                (palette.panel, palette.secondary)
-                                                            };
-                                                            if pill_button(
-                                                                ui,
-                                                                gettext(
-                                                                    locale,
-                                                                    candidate.label(),
-                                                                )
-                                                                .as_ref(),
-                                                                11.0,
-                                                                bg,
-                                                                fg,
-                                                                None,
-                                                            )
-                                                            .clicked()
-                                                            {
-                                                                *level = candidate;
                                                             }
+                                                        } else {
+                                                            (palette.panel, palette.secondary)
+                                                        };
+                                                        if pill_button(
+                                                            ui,
+                                                            gettext(locale, candidate.label())
+                                                                .as_ref(),
+                                                            11.0,
+                                                            bg,
+                                                            fg,
+                                                            None,
+                                                        )
+                                                        .clicked()
+                                                        {
+                                                            *level = candidate;
                                                         }
                                                     }
-                                                },
-                                            );
-                                        });
+                                                }
+                                            },
+                                        );
                                     });
-                            }
+                                });
                         }
+                    } else {
+                        let bubble_max = (ui.available_width() * 0.86).max(220.0);
+                        super::mcp_approval::draw_rich_write_preview(
+                            ui,
+                            palette,
+                            locale,
+                            &item.preview,
+                            bubble_max,
+                            &item.id,
+                            gettext(locale, "Queued draft").as_ref(),
+                            Some((&item.id, &mut app.mcp_ui.queue_editing)),
+                        );
                     }
                 });
 
@@ -988,9 +1136,14 @@ fn draw_queue_card(
                 });
             } else {
                 ui.horizontal_wrapped(|ui| {
+                    let primary_label = match item.preview {
+                        McpWritePreview::SendMessage { .. } => gettext(locale, "Send now"),
+                        McpWritePreview::ScheduleMessage { .. } => gettext(locale, "Schedule now"),
+                        _ => gettext(locale, "Approve & run"),
+                    };
                     if compact_pill_button(
                         ui,
-                        gettext(locale, "Send now").as_ref(),
+                        primary_label.as_ref(),
                         Icon::Send,
                         palette.accent,
                         palette.accent_hover,
@@ -1005,38 +1158,42 @@ fn draw_queue_card(
                         });
                     }
 
-                    if item.preview.is_message()
-                        && compact_pill_button(
-                            ui,
-                            gettext(locale, "Save as Draft").as_ref(),
-                            Icon::SquarePen,
-                            palette.panel,
-                            palette.surface_hover,
-                            palette.text,
-                            Some(palette.outline),
-                        )
-                        .clicked()
-                    {
-                        app.actions.push(Action::McpQueueSaveDraft(item.id.clone()));
-                    }
-
-                    if compact_pill_button(
+                    if matches!(
+                        item.preview,
+                        McpWritePreview::SendMessage { .. }
+                            | McpWritePreview::ScheduleMessage { .. }
+                    ) && compact_pill_button(
                         ui,
-                        gettext(locale, "Send & always allow in chat").as_ref(),
-                        Icon::Shield,
+                        gettext(locale, "Save as Draft").as_ref(),
+                        Icon::SquarePen,
                         palette.panel,
                         palette.surface_hover,
                         palette.text,
                         Some(palette.outline),
                     )
-                    .on_hover_text(
-                        gettext(
-                            locale,
-                            "Sends now and auto-approves future writes in this chat for {agent} only",
-                        )
-                        .replace("{agent}", &item.agent_name),
-                    )
                     .clicked()
+                    {
+                        app.actions.push(Action::McpQueueSaveDraft(item.id.clone()));
+                    }
+
+                    if item.chat_id != "status@broadcast"
+                        && compact_pill_button(
+                            ui,
+                            gettext(locale, "Send & always allow in chat").as_ref(),
+                            Icon::Shield,
+                            palette.panel,
+                            palette.surface_hover,
+                            palette.text,
+                            Some(palette.outline),
+                        )
+                        .on_hover_text(
+                            gettext(
+                                locale,
+                                "Sends now and auto-approves future writes in this chat for {agent} only",
+                            )
+                            .replace("{agent}", &item.agent_name),
+                        )
+                        .clicked()
                     {
                         app.actions.push(Action::McpQueueApprove {
                             item_id: item.id.clone(),

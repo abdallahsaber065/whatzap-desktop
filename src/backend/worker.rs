@@ -68,6 +68,7 @@ mod new_group;
 mod poll_history;
 mod polls;
 mod prefetch;
+mod scheduled;
 mod star_recovery;
 mod statuses;
 mod sticker_pace;
@@ -2974,6 +2975,7 @@ struct ParsedChat {
     reactions: Vec<HistoryReaction>,
     clips: Vec<HistoryClip>,
     pins: Vec<HistoryPin>,
+    scheduled: Vec<scheduled::HistoryScheduled>,
 }
 
 /// A motion photo's clip from history, filed for its photo.
@@ -3988,6 +3990,7 @@ impl Worker {
         self.emit(Event::LinkPreviewsDisabled(self.link_previews_disabled));
         self.emit(Event::Contacts(self.contacts.values().cloned().collect()));
         self.emit_chats();
+        self.emit_native_scheduled();
     }
 
     /// Measures the media cache off the runtime, emptying it first when
@@ -6288,6 +6291,8 @@ impl Worker {
                     }
                     spawn_pin_limit_check(&client, self.events.clone(), self.waker.clone());
                     spawn_calling_gate_log(&client);
+                    self.refresh_scheduled_capabilities();
+                    self.emit_native_scheduled();
                     let channels = self.commands.clone();
                     let followed = client.clone();
                     let followed_shutdown = followed.shutdown_signal();
@@ -6452,6 +6457,8 @@ impl Worker {
                 );
             }
             E::Receipt(receipt) => self.on_receipt(receipt),
+            E::ScheduledMessageRevealed(revealed) => self.on_scheduled_revealed(revealed),
+            E::ScheduledMessagePosted(posted) => self.on_scheduled_posted(posted),
             E::ChatPresence(presence) => {
                 self.learn_source(&presence.source);
                 // Match WhatsApp: only other participants appear as typing,
@@ -7780,8 +7787,14 @@ impl Worker {
                         }
                     }
                 }
+                Some(Type::MESSAGE_UNSCHEDULE) => {
+                    self.on_scheduled_unschedule_protocol(&chat, &target, info);
+                }
                 _ => {}
             }
+            return;
+        }
+        if self.ingest_scheduled_inbound(&chat, &sender, from_me, message, info) {
             return;
         }
         if let Some(reaction) = base.reaction_message.as_option() {
@@ -9505,6 +9518,9 @@ impl Worker {
                         .unwrap_or_else(|| id.clone())
                 };
                 self.file_motion_clip(&id, &clip.parent, &sender, &clip.raw);
+            }
+            if self.apply_history_scheduled(&id, chat.scheduled) {
+                self.emit_native_scheduled();
             }
             if (metadata || existing.is_none())
                 && let Some(snapshot_unread) = chat.unread
@@ -12435,6 +12451,53 @@ impl Worker {
                     }
                     .map_err(|error| error.to_string())
                 });
+            }
+            Command::ScheduleNativeMessage {
+                chat,
+                text,
+                attachment,
+                send_at,
+                allow_local_fallback,
+            } => self.schedule_native_message(chat, text, attachment, send_at, allow_local_fallback),
+            Command::UnscheduleNativeMessage {
+                chat,
+                message_id,
+                reveal_key_id,
+            } => self.unschedule_native_message(chat, message_id, reveal_key_id),
+            Command::LoadNativeScheduled => self.emit_native_scheduled(),
+            Command::PersistNativeScheduled { row, ack } => {
+                let res = self
+                    .archive
+                    .upsert_native_scheduled(&row)
+                    .map_err(|e| e.to_string());
+                let _ = ack.send(res);
+            }
+            Command::NativeScheduledPublished {
+                chat,
+                reveal_key_id,
+                text,
+                attachment,
+                send_at,
+                allow_local_fallback,
+                outcome,
+                fallback_eligible,
+            } => self.on_native_scheduled_published(
+                chat,
+                reveal_key_id,
+                text,
+                attachment,
+                send_at,
+                allow_local_fallback,
+                outcome,
+                fallback_eligible,
+            ),
+            Command::NativeUnscheduledDone {
+                chat,
+                reveal_key_id,
+                result,
+            } => self.on_native_unscheduled_done(chat, reveal_key_id, result),
+            Command::ScheduledCapabilitiesLoaded(caps) => {
+                self.emit(Event::ScheduledCapabilities(caps));
             }
             Command::CreateLabel { name, color_hex } => self.create_label(name, color_hex),
             Command::UpdateLabel {
@@ -21531,6 +21594,7 @@ fn parse_conversation_with_options(
     let mut reactions = Vec::new();
     let mut clips = Vec::new();
     let mut pins = Vec::new();
+    let mut scheduled_items = Vec::new();
     let mut newest = 0;
     for entry in &conversation.messages {
         let Some(info) = entry.message.as_option() else {
@@ -21587,6 +21651,10 @@ fn parse_conversation_with_options(
         };
         let from_me = key.from_me.unwrap_or(false);
         let timestamp = info.message_timestamp.unwrap_or(0) as i64;
+        if let Some(item) = scheduled::parse_history_scheduled(info, original, &id, timestamp) {
+            scheduled_items.push(item);
+            continue;
+        }
         newest = newest.max(timestamp);
         let base = original.base_message();
         if let Some(protocol) = base.protocol_message.as_option()
@@ -21941,6 +22009,7 @@ fn parse_conversation_with_options(
         poll_updates,
         reactions,
         pins,
+        scheduled: scheduled_items,
     }
 }
 
@@ -36293,6 +36362,7 @@ mod chat_removal_tests {
                 poll_updates: Vec::new(),
                 reactions: Vec::new(),
                 pins: Vec::new(),
+                scheduled: Vec::new(),
             }],
             push_names: Vec::new(),
             lids: Vec::new(),

@@ -177,6 +177,14 @@ pub struct Account {
     pub last_reaction_preview: HashMap<ChatId, ReactionPreview>,
     /// The status updates the Updates page lists, newest first, once read.
     pub statuses: Vec<StatusUpdate>,
+    /// Outgoing WhatsApp-native cloud-scheduled messages (synced between PC and mobile).
+    pub native_scheduled: Vec<crate::model::NativeScheduledMessage>,
+    /// Account-level WhatsApp scheduled message capabilities (sender flag, media flag, window).
+    pub scheduled_capabilities: crate::model::ScheduledCapabilities,
+    /// Whether the in-chat Scheduled Messages banner above the composer is expanded.
+    pub schedule_banner_expanded: bool,
+    /// Optional photo/video attachment selected in the Schedule Message dialog.
+    pub schedule_draft_attachment: Option<PathBuf>,
     pub statuses_loaded: bool,
     /// The poster whose statuses the viewer shows, and where in them it is.
     pub status_viewer: Option<ChatId>,
@@ -365,6 +373,10 @@ impl Account {
             new_call_search: String::new(),
             last_reaction_preview: HashMap::new(),
             statuses: Vec::new(),
+            native_scheduled: Vec::new(),
+            scheduled_capabilities: crate::model::ScheduledCapabilities::default(),
+            schedule_banner_expanded: false,
+            schedule_draft_attachment: None,
             statuses_loaded: false,
             status_viewer: None,
             status_index: 0,

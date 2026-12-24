@@ -141,6 +141,24 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     McpWritePreview::SendMessage { .. } => Icon::Send,
                     McpWritePreview::SendReaction { .. } => Icon::Smile,
                     McpWritePreview::AccessRequest { .. } => Icon::Shield,
+                    McpWritePreview::ScheduleMessage { .. } => Icon::Clock,
+                    McpWritePreview::CancelScheduledMessage { .. } => Icon::CircleX,
+                    McpWritePreview::EditMessage { .. } => Icon::Pencil,
+                    McpWritePreview::DeleteMessage { .. } => Icon::Trash,
+                    McpWritePreview::ForwardMessage { .. } => Icon::Forward,
+                    McpWritePreview::StarMessage { starred, .. } => {
+                        if starred { Icon::StarFill } else { Icon::StarOff }
+                    }
+                    McpWritePreview::PinMessage { pinned, .. } => {
+                        if pinned { Icon::Pin } else { Icon::PinOff }
+                    }
+                    McpWritePreview::SendPoll { .. } | McpWritePreview::VotePoll { .. } => {
+                        Icon::ListChecks
+                    }
+                    McpWritePreview::SetChatState { .. } => Icon::Settings,
+                    McpWritePreview::PublishStatus { .. } => Icon::CircleDashed,
+                    McpWritePreview::LikeStatus { .. } => Icon::Heart,
+                    McpWritePreview::DeleteStatus { .. } => Icon::Trash,
                 };
                 theme::paint_icon(ui, header_icon, badge_rect, 18.0, palette.accent);
 
@@ -158,6 +176,74 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         McpWritePreview::AccessRequest { .. } => (
                             gettext(locale, "Agent requests access to chats"),
                             gettext(locale, "Select which chats to allow for this agent"),
+                        ),
+                        McpWritePreview::ScheduleMessage { .. } => (
+                            gettext(locale, "Agent wants to schedule a message"),
+                            gettext(locale, "Review scheduled delivery time and message"),
+                        ),
+                        McpWritePreview::CancelScheduledMessage { .. } => (
+                            gettext(locale, "Agent wants to cancel a scheduled message"),
+                            gettext(locale, "This will cancel the scheduled send on WhatsApp"),
+                        ),
+                        McpWritePreview::EditMessage { .. } => (
+                            gettext(locale, "Agent wants to edit a message"),
+                            gettext(locale, "Review the updated message text"),
+                        ),
+                        McpWritePreview::DeleteMessage { for_everyone, .. } => (
+                            if for_everyone {
+                                gettext(locale, "Agent wants to delete a message for everyone")
+                            } else {
+                                gettext(locale, "Agent wants to delete a message for you")
+                            },
+                            gettext(locale, "Review before removing this message"),
+                        ),
+                        McpWritePreview::ForwardMessage { .. } => (
+                            gettext(locale, "Agent wants to forward a message"),
+                            gettext(locale, "Review the source message and destination chat"),
+                        ),
+                        McpWritePreview::StarMessage { starred, .. } => (
+                            if starred {
+                                gettext(locale, "Agent wants to star a message")
+                            } else {
+                                gettext(locale, "Agent wants to unstar a message")
+                            },
+                            gettext(locale, "Syncs starred state across your devices"),
+                        ),
+                        McpWritePreview::PinMessage { pinned, .. } => (
+                            if pinned {
+                                gettext(locale, "Agent wants to pin a message")
+                            } else {
+                                gettext(locale, "Agent wants to unpin a message")
+                            },
+                            gettext(locale, "Updates pinned messages in this chat"),
+                        ),
+                        McpWritePreview::SendPoll { .. } => (
+                            gettext(locale, "Agent wants to create a poll"),
+                            gettext(locale, "Review the question and options before sending"),
+                        ),
+                        McpWritePreview::VotePoll { .. } => (
+                            gettext(locale, "Agent wants to vote in a poll"),
+                            gettext(locale, "Review the selected poll option(s)"),
+                        ),
+                        McpWritePreview::SetChatState { .. } => (
+                            gettext(locale, "Agent wants to update chat settings"),
+                            gettext(locale, "Review pin, archive, favorite, or mute changes"),
+                        ),
+                        McpWritePreview::PublishStatus { .. } => (
+                            gettext(locale, "Agent wants to post a WhatsApp Status"),
+                            gettext(locale, "Review before publishing to your Status"),
+                        ),
+                        McpWritePreview::LikeStatus { like, .. } => (
+                            if like {
+                                gettext(locale, "Agent wants to like a Status")
+                            } else {
+                                gettext(locale, "Agent wants to remove a Status like")
+                            },
+                            gettext(locale, "Review before reacting to this Status"),
+                        ),
+                        McpWritePreview::DeleteStatus { .. } => (
+                            gettext(locale, "Agent wants to delete your Status"),
+                            gettext(locale, "This will delete your published Status update"),
                         ),
                     };
                     theme::text(ui, heading, theme::bold(17.0), palette.text);
@@ -267,108 +353,6 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     match &preview {
-                        McpWritePreview::SendMessage { text, reply_to } => {
-                            // Align bubble to trailing side like a real outgoing WhatsApp message.
-                            ui.with_layout(Layout::top_down(Align::Max), |ui| {
-                                Frame::new()
-                                    .fill(palette.bubble_out)
-                                    .stroke(Stroke::new(
-                                        0.8,
-                                        palette.accent.gamma_multiply(0.35),
-                                    ))
-                                    .corner_radius(CornerRadius {
-                                        nw: 12,
-                                        ne: 4,
-                                        sw: 12,
-                                        se: 12,
-                                    })
-                                    .inner_margin(Margin::symmetric(12, 9))
-                                    .show(ui, |ui| {
-                                        ui.set_max_width((card_width - 70.0).max(200.0));
-                                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                                            if let Some(quoted) = reply_to {
-                                                draw_quoted_strip(
-                                                    ui,
-                                                    &palette,
-                                                    &quoted.sender_name,
-                                                    &quoted.summary,
-                                                );
-                                                ui.add_space(6.0);
-                                            }
-                                            egui::ScrollArea::vertical()
-                                                .id_salt(("mcp-approval-msg", &request_id))
-                                                .min_scrolled_height(0.0)
-                                                .max_height(126.0)
-                                                .auto_shrink([false, true])
-                                                .show(ui, |ui| {
-                                                    theme::paragraph(
-                                                        ui,
-                                                        text,
-                                                        theme::regular(14.0),
-                                                        palette.text,
-                                                    );
-                                                });
-                                            ui.add_space(4.0);
-                                            ui.horizontal(|ui| {
-                                                ui.with_layout(
-                                                    Layout::right_to_left(Align::Min),
-                                                    |ui| {
-                                                        theme::icon(
-                                                            ui,
-                                                            Icon::Clock,
-                                                            11.0,
-                                                            palette.secondary,
-                                                        );
-                                                        theme::text(
-                                                            ui,
-                                                            gettext(locale, "Pending approval"),
-                                                            theme::regular(10.5),
-                                                            palette.secondary,
-                                                        );
-                                                    },
-                                                );
-                                            });
-                                        });
-                                    });
-                            });
-                        }
-                        McpWritePreview::SendReaction {
-                            message_id,
-                            emoji,
-                            target_summary,
-                        } => {
-                            Frame::new()
-                                .fill(palette.bubble_in)
-                                .stroke(Stroke::new(1.0, palette.outline))
-                                .corner_radius(CornerRadius::same(12))
-                                .inner_margin(Margin::symmetric(12, 10))
-                                .show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    theme::text(
-                                        ui,
-                                        target_summary
-                                            .as_deref()
-                                            .filter(|s| !s.is_empty())
-                                            .unwrap_or(message_id.as_str()),
-                                        theme::regular(13.5),
-                                        palette.text,
-                                    );
-                                    ui.add_space(8.0);
-                                    ui.horizontal(|ui| {
-                                        let label = if emoji.is_empty() {
-                                            gettext(locale, "Remove reaction").into_owned()
-                                        } else {
-                                            format!("{emoji}  {}", gettext(locale, "Add reaction"))
-                                        };
-                                        pill_badge(
-                                            ui,
-                                            &label,
-                                            palette.accent.gamma_multiply(0.22),
-                                            palette.text,
-                                        );
-                                    });
-                                });
-                        }
                         McpWritePreview::AccessRequest { summary, chats } => {
                             if let Some(summary_text) =
                                 summary.as_deref().map(str::trim).filter(|s| !s.is_empty())
@@ -569,6 +553,18 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                     }
                                 });
                         }
+                        other => {
+                            draw_rich_write_preview(
+                                ui,
+                                &palette,
+                                locale,
+                                other,
+                                (card_width - 70.0).max(200.0),
+                                &request_id,
+                                gettext(locale, "Pending approval").as_ref(),
+                                None,
+                            );
+                        }
                     }
                 });
 
@@ -681,7 +677,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 ui.add_space(8.0);
 
                 // 6. Secondary non-blocking actions: Save as Draft | Review later
-                if preview.is_message() {
+                if matches!(
+                    preview,
+                    McpWritePreview::SendMessage { .. } | McpWritePreview::ScheduleMessage { .. }
+                ) {
                     ui.columns(2, |cols| {
                         if styled_action_button(
                             &mut cols[0],
@@ -951,4 +950,592 @@ fn styled_action_button(
     );
     ui.painter().galley(text_pos, galley, text_color);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_rich_write_preview(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    locale: crate::i18n::Locale,
+    preview: &McpWritePreview,
+    max_bubble_w: f32,
+    scroll_salt: &str,
+    footer_status: &str,
+    mut edit_target: Option<(&str, &mut Option<(String, String)>)>,
+) {
+    let draw_edit_btn = |ui: &mut egui::Ui, edit_target: &mut Option<(&str, &mut Option<(String, String)>)>, text: &str| {
+        if let Some((item_id, ref mut queue_editing)) = *edit_target
+            && theme::icon_button(
+                ui,
+                Icon::Pencil,
+                12.0,
+                palette.secondary,
+                palette.text,
+                gettext(locale, "Edit text").as_ref(),
+            )
+            .clicked()
+        {
+            **queue_editing = Some((item_id.to_string(), text.to_string()));
+        }
+    };
+
+    match preview {
+        McpWritePreview::SendMessage { text, reply_to } => {
+            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                Frame::new()
+                    .fill(palette.bubble_out)
+                    .stroke(Stroke::new(0.8, palette.accent.gamma_multiply(0.35)))
+                    .corner_radius(CornerRadius {
+                        nw: 12,
+                        ne: 4,
+                        sw: 12,
+                        se: 12,
+                    })
+                    .inner_margin(Margin::symmetric(12, 9))
+                    .show(ui, |ui| {
+                        ui.set_max_width(max_bubble_w);
+                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                            if let Some(quoted) = reply_to {
+                                draw_quoted_strip(
+                                    ui,
+                                    palette,
+                                    &quoted.sender_name,
+                                    &quoted.summary,
+                                );
+                                ui.add_space(6.0);
+                            }
+                            egui::ScrollArea::vertical()
+                                .id_salt(("mcp-msg-body", scroll_salt))
+                                .min_scrolled_height(0.0)
+                                .max_height(126.0)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    theme::paragraph(ui, text, theme::regular(14.0), palette.text);
+                                });
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                                    draw_edit_btn(ui, &mut edit_target, text);
+                                    theme::icon(ui, Icon::Clock, 11.0, palette.secondary);
+                                    theme::text(
+                                        ui,
+                                        footer_status,
+                                        theme::regular(10.5),
+                                        palette.secondary,
+                                    );
+                                });
+                            });
+                        });
+                    });
+            });
+        }
+        McpWritePreview::SendReaction {
+            message_id,
+            emoji,
+            target_summary,
+        } => {
+            Frame::new()
+                .fill(palette.bubble_in)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(12))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    theme::text(
+                        ui,
+                        target_summary
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(message_id.as_str()),
+                        theme::regular(13.5),
+                        palette.text,
+                    );
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let label = if emoji.is_empty() {
+                            gettext(locale, "Remove reaction").into_owned()
+                        } else {
+                            format!("{emoji}  {}", gettext(locale, "Add reaction"))
+                        };
+                        pill_badge(
+                            ui,
+                            &label,
+                            palette.accent.gamma_multiply(0.22),
+                            palette.text,
+                        );
+                    });
+                });
+        }
+        McpWritePreview::ScheduleMessage {
+            text,
+            send_at,
+            allow_local_fallback,
+        } => {
+            ui.horizontal_wrapped(|ui| {
+                pill_badge(
+                    ui,
+                    &format!("🕒 {}", crate::gb::format_local_short(*send_at)),
+                    palette.accent.gamma_multiply(0.18),
+                    palette.accent,
+                );
+                if *allow_local_fallback {
+                    pill_badge(
+                        ui,
+                        gettext(locale, "Synced with mobile").as_ref(),
+                        palette.surface,
+                        palette.secondary,
+                    );
+                }
+            });
+            ui.add_space(8.0);
+            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                Frame::new()
+                    .fill(palette.bubble_out)
+                    .stroke(Stroke::new(0.8, palette.accent.gamma_multiply(0.35)))
+                    .corner_radius(CornerRadius {
+                        nw: 12,
+                        ne: 4,
+                        sw: 12,
+                        se: 12,
+                    })
+                    .inner_margin(Margin::symmetric(12, 9))
+                    .show(ui, |ui| {
+                        ui.set_max_width(max_bubble_w);
+                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                            theme::paragraph(ui, text, theme::regular(14.0), palette.text);
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                                    draw_edit_btn(ui, &mut edit_target, text);
+                                    theme::text(
+                                        ui,
+                                        footer_status,
+                                        theme::regular(10.5),
+                                        palette.secondary,
+                                    );
+                                });
+                            });
+                        });
+                    });
+            });
+        }
+        McpWritePreview::CancelScheduledMessage {
+            message_id,
+            preview: msg_preview,
+            ..
+        } => {
+            Frame::new()
+                .fill(palette.surface)
+                .stroke(Stroke::new(1.0, palette.danger.gamma_multiply(0.4)))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    pill_badge(
+                        ui,
+                        gettext(locale, "Cancel scheduled message").as_ref(),
+                        palette.danger.gamma_multiply(0.18),
+                        palette.danger,
+                    );
+                    ui.add_space(6.0);
+                    theme::text(
+                        ui,
+                        msg_preview
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(message_id.as_str()),
+                        theme::regular(13.5),
+                        palette.text,
+                    );
+                });
+        }
+        McpWritePreview::EditMessage {
+            text,
+            original_summary,
+            ..
+        } => {
+            if let Some(orig) = original_summary.as_deref().filter(|s| !s.is_empty()) {
+                draw_quoted_strip(ui, palette, gettext(locale, "Original").as_ref(), orig);
+                ui.add_space(8.0);
+            }
+            Frame::new()
+                .fill(palette.bubble_out)
+                .stroke(Stroke::new(0.8, palette.accent.gamma_multiply(0.4)))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 9))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    theme::paragraph(ui, text, theme::regular(14.0), palette.text);
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        pill_badge(
+                            ui,
+                            gettext(locale, "Edited text").as_ref(),
+                            palette.accent.gamma_multiply(0.18),
+                            palette.accent,
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            draw_edit_btn(ui, &mut edit_target, text);
+                        });
+                    });
+                });
+        }
+        McpWritePreview::DeleteMessage {
+            message_id,
+            for_everyone,
+            target_summary,
+        } => {
+            Frame::new()
+                .fill(palette.surface)
+                .stroke(Stroke::new(1.0, palette.danger.gamma_multiply(0.45)))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let label = if *for_everyone {
+                        gettext(locale, "Delete for everyone")
+                    } else {
+                        gettext(locale, "Delete for me")
+                    };
+                    pill_badge(
+                        ui,
+                        label.as_ref(),
+                        palette.danger.gamma_multiply(0.18),
+                        palette.danger,
+                    );
+                    ui.add_space(6.0);
+                    theme::text(
+                        ui,
+                        target_summary
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(message_id.as_str()),
+                        theme::regular(13.5),
+                        palette.text,
+                    );
+                });
+        }
+        McpWritePreview::ForwardMessage {
+            from_chat_title,
+            message_id,
+            summary,
+            ..
+        } => {
+            Frame::new()
+                .fill(palette.bubble_in)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    pill_badge(
+                        ui,
+                        &gettext(locale, "Forwarded from {chat}")
+                            .replace("{chat}", from_chat_title),
+                        palette.accent.gamma_multiply(0.16),
+                        palette.accent,
+                    );
+                    ui.add_space(6.0);
+                    theme::paragraph(
+                        ui,
+                        summary
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(message_id.as_str()),
+                        theme::regular(13.5),
+                        palette.text,
+                    );
+                });
+        }
+        McpWritePreview::StarMessage {
+            message_id,
+            starred,
+            target_summary,
+        } => {
+            Frame::new()
+                .fill(palette.bubble_in)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let label = if *starred {
+                        gettext(locale, "Star message")
+                    } else {
+                        gettext(locale, "Unstar message")
+                    };
+                    pill_badge(
+                        ui,
+                        label.as_ref(),
+                        palette.warning.gamma_multiply(0.18),
+                        palette.warning,
+                    );
+                    ui.add_space(6.0);
+                    theme::text(
+                        ui,
+                        target_summary
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(message_id.as_str()),
+                        theme::regular(13.5),
+                        palette.text,
+                    );
+                });
+        }
+        McpWritePreview::PinMessage {
+            message_id,
+            pinned,
+            target_summary,
+        } => {
+            Frame::new()
+                .fill(palette.bubble_in)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let label = if *pinned {
+                        gettext(locale, "Pin message")
+                    } else {
+                        gettext(locale, "Unpin message")
+                    };
+                    pill_badge(
+                        ui,
+                        label.as_ref(),
+                        palette.accent.gamma_multiply(0.18),
+                        palette.accent,
+                    );
+                    ui.add_space(6.0);
+                    theme::text(
+                        ui,
+                        target_summary
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(message_id.as_str()),
+                        theme::regular(13.5),
+                        palette.text,
+                    );
+                });
+        }
+        McpWritePreview::SendPoll {
+            question,
+            options,
+            allow_multiple,
+        } => {
+            Frame::new()
+                .fill(palette.bubble_out)
+                .stroke(Stroke::new(0.8, palette.accent.gamma_multiply(0.35)))
+                .corner_radius(CornerRadius::same(12))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        theme::icon(ui, Icon::ListChecks, 15.0, palette.accent);
+                        theme::text(ui, question, theme::semibold(14.0), palette.text);
+                    });
+                    ui.add_space(6.0);
+                    for (idx, opt) in options.iter().enumerate() {
+                        Frame::new()
+                            .fill(palette.surface)
+                            .stroke(Stroke::new(1.0, palette.outline))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(10, 6))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                theme::text(
+                                    ui,
+                                    format!("{}. {opt}", idx + 1),
+                                    theme::regular(13.0),
+                                    palette.text,
+                                );
+                            });
+                    }
+                    ui.add_space(4.0);
+                    theme::text(
+                        ui,
+                        if *allow_multiple {
+                            gettext(locale, "Multiple answers allowed")
+                        } else {
+                            gettext(locale, "Single answer")
+                        },
+                        theme::regular(11.0),
+                        palette.secondary,
+                    );
+                });
+        }
+        McpWritePreview::VotePoll {
+            message_id,
+            option_indices,
+            poll_question,
+        } => {
+            Frame::new()
+                .fill(palette.bubble_in)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    theme::text(
+                        ui,
+                        poll_question
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(message_id.as_str()),
+                        theme::semibold(13.5),
+                        palette.text,
+                    );
+                    ui.add_space(6.0);
+                    let picked: Vec<String> = option_indices
+                        .iter()
+                        .map(|i| format!("#{}", i + 1))
+                        .collect();
+                    pill_badge(
+                        ui,
+                        &format!("{} {}", gettext(locale, "Vote:"), picked.join(", ")),
+                        palette.accent.gamma_multiply(0.18),
+                        palette.accent,
+                    );
+                });
+        }
+        McpWritePreview::SetChatState {
+            pinned,
+            archived,
+            favorite,
+            muted_until,
+        } => {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(p) = pinned {
+                    let label = if *p {
+                        gettext(locale, "Pin chat")
+                    } else {
+                        gettext(locale, "Unpin chat")
+                    };
+                    pill_badge(
+                        ui,
+                        label.as_ref(),
+                        palette.accent.gamma_multiply(0.18),
+                        palette.accent,
+                    );
+                }
+                if let Some(a) = archived {
+                    let label = if *a {
+                        gettext(locale, "Archive chat")
+                    } else {
+                        gettext(locale, "Unarchive chat")
+                    };
+                    pill_badge(ui, label.as_ref(), palette.surface, palette.text);
+                }
+                if let Some(f) = favorite {
+                    let label = if *f {
+                        gettext(locale, "Add to Favorites")
+                    } else {
+                        gettext(locale, "Remove from Favorites")
+                    };
+                    pill_badge(
+                        ui,
+                        label.as_ref(),
+                        palette.accent.gamma_multiply(0.18),
+                        palette.accent,
+                    );
+                }
+                if let Some(m) = muted_until {
+                    let label = if m.is_some() {
+                        gettext(locale, "Mute chat")
+                    } else {
+                        gettext(locale, "Unmute chat")
+                    };
+                    pill_badge(
+                        ui,
+                        label.as_ref(),
+                        palette.warning.gamma_multiply(0.18),
+                        palette.warning,
+                    );
+                }
+            });
+        }
+        McpWritePreview::PublishStatus {
+            text,
+            background_argb,
+        } => {
+            let bg = background_argb
+                .map(|c| {
+                    let r = ((c >> 16) & 0xff) as u8;
+                    let g = ((c >> 8) & 0xff) as u8;
+                    let b = (c & 0xff) as u8;
+                    Color32::from_rgb(r, g, b)
+                })
+                .unwrap_or_else(|| Color32::from_rgb(0x1f, 0x6f, 0x5c));
+            Frame::new()
+                .fill(bg)
+                .corner_radius(CornerRadius::same(12))
+                .inner_margin(Margin::symmetric(16, 14))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    theme::paragraph(ui, text, theme::semibold(15.0), Color32::WHITE);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        pill_badge(
+                            ui,
+                            gettext(locale, "WhatsApp Status").as_ref(),
+                            Color32::from_rgba_unmultiplied(0, 0, 0, 80),
+                            Color32::WHITE,
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            draw_edit_btn(ui, &mut edit_target, text);
+                        });
+                    });
+                });
+        }
+        McpWritePreview::LikeStatus {
+            status_id,
+            sender_id,
+            like,
+        } => {
+            Frame::new()
+                .fill(palette.surface)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let label = if *like {
+                        gettext(locale, "❤️ Like Status")
+                    } else {
+                        gettext(locale, "Remove Status like")
+                    };
+                    pill_badge(
+                        ui,
+                        label.as_ref(),
+                        palette.accent.gamma_multiply(0.18),
+                        palette.accent,
+                    );
+                    ui.add_space(4.0);
+                    theme::text(
+                        ui,
+                        format!("{sender_id} · {status_id}"),
+                        theme::regular(11.5),
+                        palette.secondary,
+                    );
+                });
+        }
+        McpWritePreview::DeleteStatus { status_id } => {
+            Frame::new()
+                .fill(palette.surface)
+                .stroke(Stroke::new(1.0, palette.danger.gamma_multiply(0.45)))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    pill_badge(
+                        ui,
+                        gettext(locale, "Delete own Status").as_ref(),
+                        palette.danger.gamma_multiply(0.18),
+                        palette.danger,
+                    );
+                    ui.add_space(4.0);
+                    theme::text(ui, status_id, theme::regular(11.5), palette.secondary);
+                });
+        }
+        McpWritePreview::AccessRequest { .. } => {}
+    }
 }

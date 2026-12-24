@@ -6460,3 +6460,291 @@ msgstr "أيْقظ الوكلاء المحليين أو التطبيقات ال�
 
 msgid "Add a localhost or remote HTTPS webhook (or let an agent self-register via MCP) to wake on messages, reactions, @mentions, or downloads. Blocked and locked chats are never sent."
 msgstr "أضف ويب هوك محلياً أو HTTPS بعيداً (أو اسمح للوكيل بالتسجيل الذاتي عبر MCP) للإيقاظ عند الرسائل أو التفاعلات أو الإشارات أو التنزيلات. لا تُرسل الدردشات المحظورة أو المقفلة أبداً."
+
+msgid "Hides the selected details in the chat list, revealing them only on hover (Ctrl+Shift+B)."
+msgstr "يُخفي التفاصيل المحددة في قائمة الدردشات، ويُظهرها عند التمرير فقط (Ctrl+Shift+B)."
+
+msgid "Hide contact and group names"
+msgstr "إخفاء أسماء جهات الاتصال والمجموعات"
+
+msgid "Reveal chat names when hovering over a chat."
+msgstr "إظهار أسماء الدردشات عند التمرير فوق الدردشة."
+
+msgid "Hide contact and group avatars"
+msgstr "إخفاء صور جهات الاتصال والمجموعات"
+
+msgid "Reveal profile pictures when hovering over a chat."
+msgstr "إظهار الصور الشخصية عند التمرير فوق الدردشة."
+
+msgid "Hide message previews"
+msgstr "إخفاء معاينات الرسائل"
+
+msgid "Reveal message previews when hovering over a chat."
+msgstr "إظهار معاينات الرسائل عند التمرير فوق الدردشة."
+
+msgid "WhatsApp Cloud scheduled messages sync with your phone and deliver even when this PC is offline. Local messages send while WhatZap Desktop is running."
+msgstr "تتزامن رسائل واتساب السحابية المجدولة مع هاتفك وتُرسل حتى عندما يكون هذا الحاسوب غير متصل. تُرسل الرسائل المحلية أثناء تشغيل WhatZap Desktop."
+
+msgid "Synced"
+msgstr "متزامن"
+
+msgid "Local"
+msgstr "محلي"
+
+msgid "WhatsApp Cloud · Synced with phone"
+msgstr "سحابة واتساب · متزامن مع الهاتف"
+
+msgid "Stored on WhatsApp servers and delivered automatically even if your PC is offline."
+msgstr "مخزّنة على خوادم واتساب وتُسلَّم تلقائياً حتى إذا كان حاسوبك غير متصل."
+
+msgid "Will try WhatsApp Cloud sync (with local fallback)"
+msgstr "سيُجرَّب التزامن مع سحابة واتساب (مع بديل محلي)"
+
+msgid "If WhatsApp cloud scheduling is not yet rolled out for this account, WhatZap Desktop will send it locally while open."
+msgstr "إذا لم تتوفر جدولة واتساب السحابية لهذا الحساب بعد، فسيُرسلها WhatZap Desktop محلياً أثناء فتحه."
+
+msgid "Outside WhatsApp cloud window · Local fallback"
+msgstr "خارج نافذة سحابة واتساب · بديل محلي"
+
+msgid "WhatsApp cloud sync supports 10 min to 14 days ahead; shorter times use local desktop scheduling."
+msgstr "يدعم تزامن سحابة واتساب من 10 دقائق إلى 14 يوماً؛ الأوقات الأقصر تستخدم جدولة سطح المكتب المحلية."
+
+msgid "Optional caption…"
+msgstr "تسمية توضيحية اختيارية…"
+
+msgid "Tonight 21:00"
+msgstr "الليلة 21:00"
+
+msgid "Tomorrow 09:00"
+msgstr "غداً 09:00"
+
+msgid "Scheduled for: {time}"
+msgstr "مجدولة في: {time}"
+
+msgid "Schedule message"
+msgstr "جدولة رسالة"
+
+msgid "1 scheduled message · {time}"
+msgstr "رسالة مجدولة واحدة · {time}"
+
+msgid "{count} scheduled messages · Next: {time}"
+msgstr "{count} رسائل مجدولة · التالية: {time}"
+
+msgid "Show scheduled messages"
+msgstr "إظهار الرسائل المجدولة"
+
+msgid "WhatsApp Cloud"
+msgstr "سحابة واتساب"
+
+msgid "Cancel scheduled message"
+msgstr "إلغاء الرسالة المجدولة"
+
+msgid "Local PC"
+msgstr "الحاسوب المحلي"
+
+msgid "Send (right-click to schedule)"
+msgstr "إرسال (انقر باليمين للجدولة)"
+
+msgid "Create audio sticker"
+msgstr "إنشاء ملصق صوتي"
+
+msgid "Schedule media"
+msgstr "جدولة وسائط"
+
+msgid "Scheduled"
+msgstr "المجدولة"
+
+msgid "Chat actions"
+msgstr "إجراءات الدردشة"
+
+msgid "Agent wants to schedule a message"
+msgstr "يريد الوكيل جدولة رسالة"
+
+msgid "Review scheduled delivery time and message"
+msgstr "راجع وقت التسليم المجدول والرسالة"
+
+msgid "Agent wants to cancel a scheduled message"
+msgstr "يريد الوكيل إلغاء رسالة مجدولة"
+
+msgid "This will cancel the scheduled send on WhatsApp"
+msgstr "سيؤدي هذا إلى إلغاء الإرسال المجدول على واتساب"
+
+msgid "Agent wants to edit a message"
+msgstr "يريد الوكيل تعديل رسالة"
+
+msgid "Review the updated message text"
+msgstr "راجع نص الرسالة المحدّث"
+
+msgid "Agent wants to delete a message for everyone"
+msgstr "يريد الوكيل حذف رسالة لدى الجميع"
+
+msgid "Agent wants to delete a message for you"
+msgstr "يريد الوكيل حذف رسالة لديك"
+
+msgid "Review before removing this message"
+msgstr "راجع قبل إزالة هذه الرسالة"
+
+msgid "Agent wants to forward a message"
+msgstr "يريد الوكيل إعادة توجيه رسالة"
+
+msgid "Review the source message and destination chat"
+msgstr "راجع الرسالة المصدر والدردشة الهدف"
+
+msgid "Agent wants to star a message"
+msgstr "يريد الوكيل تمييز رسالة بنجمة"
+
+msgid "Agent wants to unstar a message"
+msgstr "يريد الوكيل إزالة النجمة عن رسالة"
+
+msgid "Syncs starred state across your devices"
+msgstr "يزامن حالة النجمة عبر أجهزتك"
+
+msgid "Agent wants to pin a message"
+msgstr "يريد الوكيل تثبيت رسالة"
+
+msgid "Agent wants to unpin a message"
+msgstr "يريد الوكيل إلغاء تثبيت رسالة"
+
+msgid "Updates pinned messages in this chat"
+msgstr "يحدّث الرسائل المثبتة في هذه الدردشة"
+
+msgid "Agent wants to create a poll"
+msgstr "يريد الوكيل إنشاء استطلاع رأي"
+
+msgid "Review the question and options before sending"
+msgstr "راجع السؤال والخيارات قبل الإرسال"
+
+msgid "Agent wants to vote in a poll"
+msgstr "يريد الوكيل التصويت في استطلاع"
+
+msgid "Review the selected poll option(s)"
+msgstr "راجع خيارات الاستطلاع المحددة"
+
+msgid "Agent wants to update chat settings"
+msgstr "يريد الوكيل تحديث إعدادات الدردشة"
+
+msgid "Review pin, archive, favorite, or mute changes"
+msgstr "راجع تغييرات التثبيت والأرشفة والمفضلة والكتم"
+
+msgid "Agent wants to post a WhatsApp Status"
+msgstr "يريد الوكيل نشر حالة واتساب"
+
+msgid "Review before publishing to your Status"
+msgstr "راجع قبل النشر إلى حالتك"
+
+msgid "Agent wants to like a Status"
+msgstr "يريد الوكيل الإعجاب بحالة"
+
+msgid "Agent wants to remove a Status like"
+msgstr "يريد الوكيل إزالة الإعجاب بالحالة"
+
+msgid "Review before reacting to this Status"
+msgstr "راجع قبل التفاعل مع هذه الحالة"
+
+msgid "Agent wants to delete your Status"
+msgstr "يريد الوكيل حذف حالتك"
+
+msgid "This will delete your published Status update"
+msgstr "سيؤدي هذا إلى حذف تحديث الحالة المنشور"
+
+msgid "Edit text"
+msgstr "تعديل النص"
+
+msgid "Synced with mobile"
+msgstr "متزامن مع الهاتف"
+
+msgid "Original"
+msgstr "الأصلية"
+
+msgid "Edited text"
+msgstr "النص المعدّل"
+
+msgid "Forwarded from {chat}"
+msgstr "مُعاد توجيهها من {chat}"
+
+msgid "Star message"
+msgstr "تمييز الرسالة بنجمة"
+
+msgid "Unstar message"
+msgstr "إزالة النجمة عن الرسالة"
+
+msgid "Multiple answers allowed"
+msgstr "يُسمح بإجابات متعددة"
+
+msgid "Single answer"
+msgstr "إجابة واحدة"
+
+msgid "Vote:"
+msgstr "تصويت:"
+
+msgid "Pin chat"
+msgstr "تثبيت الدردشة"
+
+msgid "Unpin chat"
+msgstr "إلغاء تثبيت الدردشة"
+
+msgid "Archive chat"
+msgstr "أرشفة الدردشة"
+
+msgid "Unarchive chat"
+msgstr "إلغاء أرشفة الدردشة"
+
+msgid "Add to Favorites"
+msgstr "إضافة إلى المفضلة"
+
+msgid "Remove from Favorites"
+msgstr "إزالة من المفضلة"
+
+msgid "Mute chat"
+msgstr "كتم الدردشة"
+
+msgid "Unmute chat"
+msgstr "إلغاء كتم الدردشة"
+
+msgid "WhatsApp Status"
+msgstr "حالة واتساب"
+
+msgid "❤️ Like Status"
+msgstr "❤️ إعجاب بالحالة"
+
+msgid "Remove Status like"
+msgstr "إزالة الإعجاب بالحالة"
+
+msgid "Delete own Status"
+msgstr "حذف حالتي"
+
+msgid "All agents"
+msgstr "كل الوكلاء"
+
+msgid "Send selected"
+msgstr "إرسال المحدد"
+
+msgid "Dismiss selected"
+msgstr "رفض المحدد"
+
+msgid "Schedule now"
+msgstr "جدولة الآن"
+
+msgid "Approve & run"
+msgstr "موافقة وتنفيذ"
+
+msgid "Approved {count} selected requests"
+msgstr "تمت الموافقة على {count} طلبات محددة"
+
+msgid "Dismissed {count} selected requests"
+msgstr "تم رفض {count} طلبات محددة"
+
+msgid "Enter a message or attach a photo or video to schedule."
+msgstr "أدخل رسالة أو أرفق صورة أو فيديو للجدولة."
+
+msgid "Not connected to WhatsApp."
+msgstr "غير متصل بواتساب."
+
+msgid "WhatsApp scheduled messages only support text, photos, and videos."
+msgstr "تدعم رسائل واتساب المجدولة النصوص والصور ومقاطع الفيديو فقط."
+
+msgid "{sender}: {summary}"
+msgstr "{sender}: {summary}"
+
+msgid "{chat_name} · {account}"
+msgstr "{chat_name} · {account}"
