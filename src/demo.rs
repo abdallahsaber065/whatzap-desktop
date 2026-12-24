@@ -3092,6 +3092,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 | "mcp-agents"
                 | "mcp-chats"
                 | "mcp-webhooks"
+                | "mcp-webhook-edit"
                 | "mcp-log"
                 | "mcp-popup"
                 | "mcp-access-popup"
@@ -3179,6 +3180,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         agent_id: "ag_claude".into(),
                     },
                     trigger_prefix: "@ai".into(),
+                    aggregate_enabled: true,
+                    aggregate_delay_secs: 300,
                     total_delivered: 48,
                     total_failed: 1,
                     last_status: Some(200),
@@ -3386,6 +3389,15 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         app.page = Page::Settings;
                         app.settings_tab = crate::model::SettingsTab::Mcp;
                         app.mcp_ui.sub_tab = crate::model::McpSubTab::Webhooks;
+                    }
+                    "mcp-webhook-edit" => {
+                        app.page = Page::Settings;
+                        app.settings_tab = crate::model::SettingsTab::Mcp;
+                        app.mcp_ui.sub_tab = crate::model::McpSubTab::Webhooks;
+                        app.actions.push(crate::model::Action::McpOpenWebhookDialog(Some(
+                            "wh_local".into(),
+                        )));
+                        app.mcp_ui.webhook_draft.aggregate_enabled = true;
                     }
                     "mcp-log" => {
                         app.page = Page::Settings;

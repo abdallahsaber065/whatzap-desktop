@@ -686,7 +686,37 @@ fn synced_action_tool_definitions() -> Vec<Value> {
     ]
 }
 
+/// Delay & combine properties shared by `register_webhook` and `update_webhook`
+/// (merged in afterwards: `json!` would exceed its recursion limit).
+fn webhook_delay_properties() -> Value {
+    json!({
+        "aggregate_enabled": { "type": "boolean", "description": "Hold the first incoming message of a chat and combine everything that arrives until the delay ends into ONE message.received event (default false = deliver directly)" },
+        "aggregate_delay_secs": { "type": "integer", "minimum": 5, "maximum": 3600, "description": "Seconds to wait, counted from the first message of the chat (default 300)" },
+        "typing_extend_enabled": { "type": "boolean", "description": "When the countdown ends while the contact is still typing, wait longer (default true)" },
+        "typing_extend_secs": { "type": "integer", "minimum": 5, "maximum": 600, "description": "Seconds added each time the contact is still typing at the end of the countdown (default 60, 10 minutes at most in total)" }
+    })
+}
+
 fn webhook_tool_definitions() -> Vec<Value> {
+    let mut tools = webhook_tool_definitions_base();
+    let extra = webhook_delay_properties();
+    for tool in &mut tools {
+        let name = tool.get("name").and_then(Value::as_str).unwrap_or_default();
+        if !matches!(name, "register_webhook" | "update_webhook") {
+            continue;
+        }
+        if let (Some(props), Some(extra)) = (
+            tool.pointer_mut("/inputSchema/properties")
+                .and_then(Value::as_object_mut),
+            extra.as_object(),
+        ) {
+            props.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+    }
+    tools
+}
+
+fn webhook_tool_definitions_base() -> Vec<Value> {
     vec![
         json!({
             "name": "list_webhooks",

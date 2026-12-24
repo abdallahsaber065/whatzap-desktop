@@ -1912,6 +1912,15 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                         palette.secondary,
                     );
                 }
+                if wh.aggregate_enabled {
+                    let secs = wh.aggregate_delay();
+                    let wait = if secs % 60 == 0 {
+                        gettext(locale, "Combines for {n} min").replace("{n}", &(secs / 60).to_string())
+                    } else {
+                        gettext(locale, "Combines for {n} s").replace("{n}", &secs.to_string())
+                    };
+                    pill_badge(ui, &wait, palette.panel, palette.accent);
+                }
             });
 
             if wh.total_delivered > 0 || wh.total_failed > 0 {
@@ -2345,10 +2354,18 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
     );
     ui.add_space(8.0);
 
-    egui::ScrollArea::vertical()
+    let mut dialog_scroll = egui::ScrollArea::vertical()
         .id_salt("mcp-webhook-dialog-scroll")
-        .max_height(430.0)
-        .show(ui, |ui| {
+        .max_height(430.0);
+    // Demo captures of the lower sections.
+    #[cfg(feature = "demo")]
+    if let Some(offset) = std::env::var("WHATZAP_DEMO_SCROLL")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        dialog_scroll = dialog_scroll.vertical_scroll_offset(offset);
+    }
+    dialog_scroll.show(ui, |ui| {
             theme::text(ui, gettext(locale, "Webhook name"), theme::medium(12.0), palette.secondary);
             let wh_name_hint =
                 theme::hint_text(ui, "e.g. Wake Local Agent", theme::regular(13.0), palette.dim);
@@ -2708,6 +2725,120 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                     gettext(locale, "Case-sensitive trigger").as_ref(),
                 );
             });
+
+            ui.add_space(12.0);
+            theme::text(
+                ui,
+                gettext(locale, "Delay & combine messages"),
+                theme::medium(12.0),
+                palette.secondary,
+            );
+            let combine_on = app.mcp_ui.webhook_draft.aggregate_enabled;
+            ui.horizontal(|ui| {
+                if whatsapp_toggle(ui, &palette, combine_on).clicked() {
+                    app.mcp_ui.webhook_draft.aggregate_enabled = !combine_on;
+                }
+                let label = if combine_on {
+                    gettext(locale, "Wait and combine messages of a chat")
+                } else {
+                    gettext(locale, "Send directly (no delay)")
+                };
+                theme::text(ui, label, theme::regular(13.0), palette.text);
+            });
+            theme::paragraph(
+                ui,
+                gettext(
+                    locale,
+                    "Counts from the first message of a chat, so the agent receives the whole conversation instead of just a greeting.",
+                )
+                .as_ref(),
+                theme::regular(11.0),
+                palette.dim,
+            );
+            if combine_on {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (secs, label) in [
+                        (60_u32, "1 min"),
+                        (300, "5 min"),
+                        (600, "10 min"),
+                        (1800, "30 min"),
+                        (3600, "1 hour"),
+                    ] {
+                        let active = app.mcp_ui.webhook_draft.aggregate_delay_secs == secs;
+                        let text = gettext(locale, label);
+                        if seg_pill_btn(
+                            ui,
+                            text.as_ref(),
+                            if active { palette.accent } else { palette.panel },
+                            if active { palette.on_accent } else { palette.secondary },
+                            palette.surface_hover,
+                            active,
+                        )
+                        .clicked()
+                        {
+                            app.mcp_ui.webhook_draft.aggregate_delay_secs = secs;
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Delay (seconds)"),
+                        theme::regular(12.0),
+                        palette.secondary,
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut app.mcp_ui.webhook_draft.aggregate_delay_secs)
+                            .range(
+                                crate::mcp::config::WEBHOOK_AGGREGATE_MIN_SECS
+                                    ..=crate::mcp::config::WEBHOOK_AGGREGATE_MAX_SECS,
+                            )
+                            .speed(5.0),
+                    );
+                });
+                ui.add_space(4.0);
+                let extend_on = app.mcp_ui.webhook_draft.typing_extend_enabled;
+                ui.horizontal(|ui| {
+                    if whatsapp_toggle(ui, &palette, extend_on).clicked() {
+                        app.mcp_ui.webhook_draft.typing_extend_enabled = !extend_on;
+                    }
+                    theme::text(
+                        ui,
+                        gettext(locale, "Extend while the contact is typing"),
+                        theme::regular(13.0),
+                        palette.text,
+                    );
+                });
+                if extend_on {
+                    ui.horizontal(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "Extend by (seconds)"),
+                            theme::regular(12.0),
+                            palette.secondary,
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut app.mcp_ui.webhook_draft.typing_extend_secs)
+                                .range(
+                                    crate::mcp::config::WEBHOOK_TYPING_EXTEND_MIN_SECS
+                                        ..=crate::mcp::config::WEBHOOK_TYPING_EXTEND_MAX_SECS,
+                                )
+                                .speed(1.0),
+                        );
+                    });
+                    theme::paragraph(
+                        ui,
+                        gettext(
+                            locale,
+                            "If they are still typing when the countdown ends, it waits this much longer and checks again, up to 10 minutes in total.",
+                        )
+                        .as_ref(),
+                        theme::regular(11.0),
+                        palette.dim,
+                    );
+                }
+            }
         });
 
     ui.add_space(12.0);

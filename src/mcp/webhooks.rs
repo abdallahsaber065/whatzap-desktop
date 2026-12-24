@@ -17,6 +17,7 @@ use super::config::{
     McpConfig, WEBHOOK_CIRCUIT_THRESHOLD, WebhookAuthMode, WebhookConfig, WebhookEventKind,
     WebhookNetworkMode, WebhookPayloadFormat, WebhookPayloadMode,
 };
+use super::aggregate::{AggregationMeta, Aggregator, Directive, LiveChatState, WindowParams};
 use super::policy::{WebhookMatchInput, should_dispatch_webhook};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -43,6 +44,8 @@ pub struct WebhookTriggerEvent {
     pub has_media: bool,
     pub has_reply: bool,
     pub full_data: Value,
+    /// Set on a delivery that combines several messages of one chat.
+    pub aggregation: Option<AggregationMeta>,
 }
 
 /// Result of a manual "Send Test Event" action.
@@ -229,7 +232,7 @@ pub fn build_webhook_payload(
     delivery_id: &str,
     now_unix: i64,
 ) -> Value {
-    let base_meta = json!({
+    let mut base_meta = json!({
         "account_id": event.account_id.as_str(),
         "chat_id": event.chat_id,
         "chat_title": event.chat_title,
@@ -247,6 +250,17 @@ pub fn build_webhook_payload(
         "has_media": event.has_media,
         "has_reply": event.has_reply,
     });
+    if let (Some(meta), Some(map)) = (&event.aggregation, base_meta.as_object_mut()) {
+        map.insert("aggregated".into(), json!(true));
+        map.insert("message_count".into(), json!(meta.message_count));
+        map.insert("first_message_at".into(), json!(meta.first_message_at));
+        map.insert("last_message_at".into(), json!(meta.last_message_at));
+        map.insert("waited_secs".into(), json!(meta.waited_secs));
+        map.insert(
+            "typing_extended_secs".into(),
+            json!(meta.typing_extended_secs),
+        );
+    }
 
     let standard = match webhook.payload_mode {
         WebhookPayloadMode::MetadataOnly => json!({
@@ -275,9 +289,14 @@ pub fn build_webhook_payload(
                 .filter(|s| !s.is_empty())
                 .or(event.sender_id.as_deref())
                 .unwrap_or("Contact");
+            let count_note = event
+                .aggregation
+                .as_ref()
+                .map(|meta| format!(" ({} messages)", meta.message_count))
+                .unwrap_or_default();
             let summary = match webhook.payload_mode {
                 WebhookPayloadMode::MetadataOnly => format!(
-                    "WhatsApp {} in {} (chat_id={})",
+                    "WhatsApp {} in {} (chat_id={}){count_note}",
                     event.event_kind.wire_name(),
                     event.chat_title,
                     event.chat_id
@@ -285,7 +304,7 @@ pub fn build_webhook_payload(
                 WebhookPayloadMode::Full => {
                     if let Some(txt) = event.text_for_trigger.as_deref().filter(|t| !t.trim().is_empty()) {
                         format!(
-                            "WhatsApp {} from {} in {}: {}",
+                            "WhatsApp {} from {} in {}{count_note}: {}",
                             event.event_kind.wire_name(),
                             sender,
                             event.chat_title,
@@ -521,7 +540,119 @@ pub async fn send_test_event(
     }
 }
 
+/// Settings and guards a window is held to, read from the live configuration.
+fn window_directive(
+    cfg: &McpConfig,
+    webhook_id: &str,
+    last: &WebhookTriggerEvent,
+    live: &LiveChatState,
+    app_locked: bool,
+    now: i64,
+) -> Directive {
+    let Some(wh) = cfg.webhooks.iter().find(|w| w.id == webhook_id) else {
+        return Directive::Discard;
+    };
+    if !wh.enabled {
+        return Directive::Discard;
+    }
+    // The chat may have been locked since the window opened.
+    if live.is_locked(last.account_id.as_str(), &last.chat_id) {
+        return Directive::Discard;
+    }
+    // Only the text trigger was judged when the window opened: everything
+    // else (scope, blocked chats, filters) is checked again before delivery.
+    let relaxed = relaxed_for_context(wh);
+    let input = match_input(last, false, now);
+    if !should_dispatch_webhook(cfg, &relaxed, &input) {
+        return Directive::Discard;
+    }
+    if app_locked && cfg.pause_when_locked {
+        return Directive::Hold;
+    }
+    if !wh.aggregation_active() {
+        return Directive::FlushNow;
+    }
+    Directive::Wait(WindowParams {
+        delay_secs: i64::from(wh.aggregate_delay()),
+        typing_extend_secs: wh.typing_extend().map(i64::from),
+    })
+}
+
+/// The webhook with its text trigger removed: once a window is open, the
+/// messages that make up the conversation join it even when they do not
+/// carry the trigger themselves.
+fn relaxed_for_context(webhook: &WebhookConfig) -> WebhookConfig {
+    let mut relaxed = webhook.clone();
+    relaxed.trigger_prefix.clear();
+    relaxed.trigger_keywords.clear();
+    relaxed
+}
+
+fn match_input(event: &WebhookTriggerEvent, app_locked: bool, now: i64) -> WebhookMatchInput<'_> {
+    WebhookMatchInput {
+        event_kind: event.event_kind,
+        account_id: event.account_id.as_str(),
+        chat_id: &event.chat_id,
+        chat_kind: event.chat_kind,
+        is_locked: event.is_locked,
+        app_locked,
+        from_me: event.from_me,
+        sender_id: event.sender_id.as_deref(),
+        content_kind: event.content_kind.as_deref(),
+        has_media: event.has_media,
+        has_reply: event.has_reply,
+        text_for_trigger: event.text_for_trigger.as_deref(),
+        now_unix: now,
+    }
+}
+
+/// Everything a delivery needs besides the event itself.
+struct Pipeline {
+    config: Arc<RwLock<McpConfig>>,
+    audit: Arc<AuditLog>,
+    rate_limiter: Arc<Mutex<RateLimiter>>,
+    on_config_dirty: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Pipeline {
+    /// Applies the per-webhook rate limit, then delivers on its own task.
+    fn dispatch(&self, wh: WebhookConfig, event: WebhookTriggerEvent, now: i64, log_previews: bool) {
+        let allowed = {
+            let mut limiter = self.rate_limiter.lock().unwrap_or_else(|p| p.into_inner());
+            limiter.allow(RateBucket::Webhook(wh.id.clone()), wh.rate_limit_per_min)
+        };
+        if !allowed {
+            let _ = self.audit.record(&AuditEntry {
+                id: 0,
+                timestamp: now,
+                source: AuditSource::Webhook,
+                actor_id: Some(wh.id.clone()),
+                actor_name: wh.name.clone(),
+                account_id: Some(wh.account_id.as_str().to_string()),
+                action: event.event_kind.wire_name().into(),
+                chat_id: Some(event.chat_id.clone()),
+                chat_title: Some(event.chat_title.clone()),
+                decision: AuditDecision::RateLimited,
+                detail: Some("Per-webhook rate limit exceeded".into()),
+                preview: None,
+                latency_ms: 0,
+            });
+            return;
+        }
+        let cfg_arc = Arc::clone(&self.config);
+        let audit_arc = Arc::clone(&self.audit);
+        let dirty_cb = Arc::clone(&self.on_config_dirty);
+        tokio::spawn(async move {
+            deliver_with_retries(wh, event, log_previews, cfg_arc, audit_arc, dirty_cb).await;
+        });
+    }
+}
+
 /// Runs the background webhook dispatch loop on the MCP Tokio runtime.
+///
+/// Webhooks that wait and combine hold incoming messages in an in-memory
+/// [`Aggregator`]; a one second timer (only while a window is open) delivers
+/// the combined events once their countdown, plus any typing extension, ends.
 pub async fn run_webhook_worker(
     mut rx: mpsc::Receiver<WebhookTriggerEvent>,
     config: Arc<RwLock<McpConfig>>,
@@ -529,68 +660,82 @@ pub async fn run_webhook_worker(
     audit: Arc<AuditLog>,
     rate_limiter: Arc<Mutex<RateLimiter>>,
     on_config_dirty: Arc<dyn Fn() + Send + Sync>,
+    live: Arc<LiveChatState>,
 ) {
-    while let Some(event) = rx.recv().await {
-        let now = unix_now();
-        let locked_now = app_locked.load(std::sync::atomic::Ordering::Relaxed);
-        let match_input = WebhookMatchInput {
-            event_kind: event.event_kind,
-            account_id: event.account_id.as_str(),
-            chat_id: &event.chat_id,
-            chat_kind: event.chat_kind,
-            is_locked: event.is_locked,
-            app_locked: locked_now,
-            from_me: event.from_me,
-            sender_id: event.sender_id.as_deref(),
-            content_kind: event.content_kind.as_deref(),
-            has_media: event.has_media,
-            has_reply: event.has_reply,
-            text_for_trigger: event.text_for_trigger.as_deref(),
-            now_unix: now,
-        };
-        let (matching, log_previews): (Vec<WebhookConfig>, bool) = {
-            let cfg = config.read().unwrap_or_else(|p| p.into_inner());
-            let matched = cfg
-                .webhooks
-                .iter()
-                .filter(|wh| should_dispatch_webhook(&cfg, wh, &match_input))
-                .cloned()
-                .collect();
-            (matched, cfg.log_message_previews)
-        };
-
-        for wh in matching {
-            let allowed = {
-                let mut limiter = rate_limiter.lock().unwrap_or_else(|p| p.into_inner());
-                limiter.allow(RateBucket::Webhook(wh.id.clone()), wh.rate_limit_per_min)
-            };
-            if !allowed {
-                let _ = audit.record(&AuditEntry {
-                    id: 0,
-                    timestamp: now,
-                    source: AuditSource::Webhook,
-                    actor_id: Some(wh.id.clone()),
-                    actor_name: wh.name.clone(),
-                    account_id: Some(wh.account_id.as_str().to_string()),
-                    action: event.event_kind.wire_name().into(),
-                    chat_id: Some(event.chat_id.clone()),
-                    chat_title: Some(event.chat_title.clone()),
-                    decision: AuditDecision::RateLimited,
-                    detail: Some("Per-webhook rate limit exceeded".into()),
-                    preview: None,
-                    latency_ms: 0,
-                });
-                continue;
+    let pipe = Pipeline {
+        config: Arc::clone(&config),
+        audit,
+        rate_limiter,
+        on_config_dirty,
+    };
+    let mut windows = Aggregator::default();
+    let mut ticker = tokio::time::interval(Duration::from_secs(1));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            received = rx.recv() => {
+                let Some(event) = received else { break };
+                let now = unix_now();
+                let locked_now = app_locked.load(std::sync::atomic::Ordering::Relaxed);
+                let (targets, log_previews) = {
+                    let cfg = config.read().unwrap_or_else(|p| p.into_inner());
+                    let incoming_message = event.event_kind == WebhookEventKind::MessageReceived
+                        && !event.from_me;
+                    let mut targets: Vec<(WebhookConfig, bool)> = Vec::new();
+                    for wh in &cfg.webhooks {
+                        let combine = incoming_message && wh.aggregation_active();
+                        // A window already open for this chat takes the
+                        // message even when only the trigger is missing.
+                        let joins = combine && windows.has_window(&wh.id, &event.chat_id);
+                        let candidate = if joins { relaxed_for_context(wh) } else { wh.clone() };
+                        let input = match_input(&event, locked_now, now);
+                        if should_dispatch_webhook(&cfg, &candidate, &input) {
+                            targets.push((wh.clone(), combine));
+                        }
+                    }
+                    (targets, cfg.log_message_previews)
+                };
+                for (wh, combine) in targets {
+                    if combine {
+                        if let Some(ready) = windows.push(&wh.id, event.clone(), now) {
+                            pipe.dispatch(wh, ready.event, now, log_previews);
+                        }
+                    } else {
+                        pipe.dispatch(wh, event.clone(), now, log_previews);
+                    }
+                }
+                live.set_pending(windows.len());
             }
-
-            let cfg_arc = Arc::clone(&config);
-            let audit_arc = Arc::clone(&audit);
-            let dirty_cb = Arc::clone(&on_config_dirty);
-            let ev = event.clone();
-            tokio::spawn(async move {
-                deliver_with_retries(wh, ev, log_previews, cfg_arc, audit_arc, dirty_cb).await;
-            });
+            _ = ticker.tick(), if !windows.is_empty() => {
+                let now = unix_now();
+                let locked_now = app_locked.load(std::sync::atomic::Ordering::Relaxed);
+                let (ready, log_previews) = {
+                    let cfg = config.read().unwrap_or_else(|p| p.into_inner());
+                    let ready = windows.tick(
+                        now,
+                        &|last| live.is_typing(last.account_id.as_str(), &last.chat_id),
+                        &mut |id, last| window_directive(&cfg, id, last, &live, locked_now, now),
+                    );
+                    (ready, cfg.log_message_previews)
+                };
+                for item in ready {
+                    let wh = {
+                        let cfg = config.read().unwrap_or_else(|p| p.into_inner());
+                        cfg.webhooks.iter().find(|w| w.id == item.webhook_id).cloned()
+                    };
+                    if let Some(wh) = wh {
+                        pipe.dispatch(wh, item.event, now, log_previews);
+                    }
+                }
+                live.set_pending(windows.len());
+            }
         }
+    }
+    if !windows.is_empty() {
+        log::info!(
+            "mcp: webhook worker stopping with {} open message window(s); they are not delivered",
+            windows.len()
+        );
     }
 }
 
@@ -638,7 +783,10 @@ async fn deliver_with_retries(
                     chat_id: Some(event.chat_id.clone()),
                     chat_title: Some(event.chat_title.clone()),
                     decision: AuditDecision::Delivered,
-                    detail: Some(format!("HTTP {status}")),
+                    detail: Some(match &event.aggregation {
+                        Some(meta) => format!("HTTP {status} (combined {} messages)", meta.message_count),
+                        None => format!("HTTP {status}"),
+                    }),
                     preview,
                     latency_ms,
                 });

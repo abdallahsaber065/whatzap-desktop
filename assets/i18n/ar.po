@@ -6748,3 +6748,45 @@ msgstr "{sender}: {summary}"
 
 msgid "{chat_name} · {account}"
 msgstr "{chat_name} · {account}"
+
+msgid "Delay & combine messages"
+msgstr "تأخير ودمج الرسائل"
+
+msgid "Wait and combine messages of a chat"
+msgstr "الانتظار ودمج رسائل المحادثة"
+
+msgid "Send directly (no delay)"
+msgstr "الإرسال مباشرة (بدون تأخير)"
+
+msgid "Counts from the first message of a chat, so the agent receives the whole conversation instead of just a greeting."
+msgstr "يُحتسب من أول رسالة في المحادثة، فيستلم الوكيل المحادثة كاملة بدلاً من مجرد تحية."
+
+msgid "1 min"
+msgstr "دقيقة"
+
+msgid "5 min"
+msgstr "5 دقائق"
+
+msgid "10 min"
+msgstr "10 دقائق"
+
+msgid "30 min"
+msgstr "30 دقيقة"
+
+msgid "Delay (seconds)"
+msgstr "التأخير (بالثواني)"
+
+msgid "Extend while the contact is typing"
+msgstr "التمديد أثناء كتابة جهة الاتصال"
+
+msgid "Extend by (seconds)"
+msgstr "التمديد بمقدار (ثوانٍ)"
+
+msgid "If they are still typing when the countdown ends, it waits this much longer and checks again, up to 10 minutes in total."
+msgstr "إذا كان لا يزال يكتب عند انتهاء العد التنازلي، ينتظر هذه المدة ثم يتحقق مجدداً، بحد أقصى 10 دقائق إجمالاً."
+
+msgid "Combines for {n} min"
+msgstr "يدمج لمدة {n} د"
+
+msgid "Combines for {n} s"
+msgstr "يدمج لمدة {n} ث"

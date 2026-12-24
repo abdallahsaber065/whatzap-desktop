@@ -19,6 +19,12 @@ pub const DEFAULT_AUDIT_RETENTION_DAYS: u32 = 30;
 pub const DEFAULT_AUDIT_MAX_ROWS: usize = 10_000;
 /// Consecutive webhook failures before opening the circuit breaker.
 pub const WEBHOOK_CIRCUIT_THRESHOLD: u32 = 10;
+/// Shortest and longest wait before a combined webhook delivery (1 hour max).
+pub const WEBHOOK_AGGREGATE_MIN_SECS: u32 = 5;
+pub const WEBHOOK_AGGREGATE_MAX_SECS: u32 = 3600;
+/// Shortest and longest typing extension step.
+pub const WEBHOOK_TYPING_EXTEND_MIN_SECS: u32 = 5;
+pub const WEBHOOK_TYPING_EXTEND_MAX_SECS: u32 = 600;
 
 /// Access level granted to a specific chat.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -452,6 +458,21 @@ pub struct WebhookConfig {
     pub case_sensitive: bool,
     #[serde(default = "default_webhook_rate")]
     pub rate_limit_per_min: u32,
+    /// Wait and combine incoming messages of one chat into a single delivery
+    /// instead of firing on the first one. Off = deliver directly.
+    #[serde(default)]
+    pub aggregate_enabled: bool,
+    /// Seconds to wait, counted from the first message of a chat, before the
+    /// combined event is delivered (`WEBHOOK_AGGREGATE_MIN_SECS..=WEBHOOK_AGGREGATE_MAX_SECS`).
+    #[serde(default = "default_aggregate_delay")]
+    pub aggregate_delay_secs: u32,
+    /// Keep waiting while the contact is still typing when the countdown ends.
+    #[serde(default = "default_true")]
+    pub typing_extend_enabled: bool,
+    /// Seconds a typing contact keeps the countdown alive past "now"
+    /// (`WEBHOOK_TYPING_EXTEND_MIN_SECS..=WEBHOOK_TYPING_EXTEND_MAX_SECS`).
+    #[serde(default = "default_typing_extend")]
+    pub typing_extend_secs: u32,
     #[serde(default)]
     pub consecutive_failures: u32,
     #[serde(default)]
@@ -505,6 +526,10 @@ impl Default for WebhookConfig {
             trigger_keywords_all: false,
             case_sensitive: false,
             rate_limit_per_min: default_webhook_rate(),
+            aggregate_enabled: false,
+            aggregate_delay_secs: default_aggregate_delay(),
+            typing_extend_enabled: true,
+            typing_extend_secs: default_typing_extend(),
             consecutive_failures: 0,
             circuit_open_until: None,
             total_delivered: 0,
@@ -519,6 +544,33 @@ impl Default for WebhookConfig {
 }
 
 impl WebhookConfig {
+    /// Whether incoming messages are held and combined before delivery.
+    pub const fn aggregation_active(&self) -> bool {
+        self.aggregate_enabled
+    }
+
+    /// The configured countdown, clamped to the supported range.
+    pub fn aggregate_delay(&self) -> u32 {
+        self.aggregate_delay_secs
+            .clamp(WEBHOOK_AGGREGATE_MIN_SECS, WEBHOOK_AGGREGATE_MAX_SECS)
+    }
+
+    /// The typing extension, clamped, or `None` while it is switched off.
+    pub fn typing_extend(&self) -> Option<u32> {
+        self.typing_extend_enabled.then(|| {
+            self.typing_extend_secs
+                .clamp(WEBHOOK_TYPING_EXTEND_MIN_SECS, WEBHOOK_TYPING_EXTEND_MAX_SECS)
+        })
+    }
+
+    /// Brings the delay settings into their supported ranges.
+    pub fn clamp_aggregation(&mut self) {
+        self.aggregate_delay_secs = self.aggregate_delay();
+        self.typing_extend_secs = self
+            .typing_extend_secs
+            .clamp(WEBHOOK_TYPING_EXTEND_MIN_SECS, WEBHOOK_TYPING_EXTEND_MAX_SECS);
+    }
+
     /// Returns true while the circuit breaker is open.
     pub fn is_circuit_open(&self, now: i64) -> bool {
         self.circuit_open_until.is_some_and(|until| until > now)
@@ -741,6 +793,12 @@ const fn default_max_rows() -> usize {
 const fn default_webhook_rate() -> u32 {
     60
 }
+const fn default_aggregate_delay() -> u32 {
+    300
+}
+const fn default_typing_extend() -> u32 {
+    60
+}
 fn default_webhook_events() -> BTreeSet<WebhookEventKind> {
     [
         WebhookEventKind::MessageReceived,
@@ -786,5 +844,32 @@ mod tests {
 
         let loaded = McpConfig::load(&path).unwrap();
         assert_eq!(loaded, cfg);
+    }
+
+    #[test]
+    fn webhook_delay_settings_default_off_clamp_and_load_from_old_files() {
+        let wh = WebhookConfig::default();
+        assert!(!wh.aggregation_active());
+        assert_eq!(wh.aggregate_delay(), 300);
+        assert_eq!(wh.typing_extend(), Some(60));
+        let mut wh = WebhookConfig {
+            aggregate_enabled: true,
+            aggregate_delay_secs: 99_999,
+            typing_extend_secs: 1,
+            ..Default::default()
+        };
+        wh.clamp_aggregation();
+        assert_eq!(wh.aggregate_delay_secs, WEBHOOK_AGGREGATE_MAX_SECS);
+        assert_eq!(wh.typing_extend_secs, WEBHOOK_TYPING_EXTEND_MIN_SECS);
+        wh.typing_extend_enabled = false;
+        assert_eq!(wh.typing_extend(), None);
+        // A webhook saved before these fields existed still loads, delivering directly.
+        let mut json = serde_json::to_value(WebhookConfig::default()).unwrap();
+        for key in ["aggregate_enabled", "aggregate_delay_secs", "typing_extend_enabled", "typing_extend_secs"] {
+            json.as_object_mut().unwrap().remove(key);
+        }
+        let old: WebhookConfig = serde_json::from_value(json).unwrap();
+        assert!(!old.aggregate_enabled);
+        assert_eq!(old.aggregate_delay_secs, 300);
     }
 }

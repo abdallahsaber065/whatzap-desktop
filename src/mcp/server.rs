@@ -1438,6 +1438,15 @@ fn serialize_webhook_for_agent(wh: &super::config::WebhookConfig, agent_id: &str
             "case_sensitive": wh.case_sensitive,
         },
         "rate_limit_per_min": wh.rate_limit_per_min,
+        "delay": {
+            "aggregate_enabled": wh.aggregate_enabled,
+            "aggregate_delay_secs": wh.aggregate_delay(),
+            "typing_extend_enabled": wh.typing_extend_enabled,
+            "typing_extend_secs": wh.typing_extend_secs.clamp(
+                super::config::WEBHOOK_TYPING_EXTEND_MIN_SECS,
+                super::config::WEBHOOK_TYPING_EXTEND_MAX_SECS,
+            ),
+        },
         "stats": {
             "total_delivered": wh.total_delivered,
             "total_failed": wh.total_failed,
@@ -1615,6 +1624,19 @@ fn apply_webhook_patch(wh: &mut super::config::WebhookConfig, args: &Value) -> R
     if let Some(v) = args.get("rate_limit_per_min").and_then(Value::as_u64) {
         wh.rate_limit_per_min = (v as u32).clamp(1, 300);
     }
+    if let Some(v) = args.get("aggregate_enabled").and_then(Value::as_bool) {
+        wh.aggregate_enabled = v;
+    }
+    if let Some(v) = args.get("aggregate_delay_secs").and_then(Value::as_u64) {
+        wh.aggregate_delay_secs = u32::try_from(v).unwrap_or(u32::MAX);
+    }
+    if let Some(v) = args.get("typing_extend_enabled").and_then(Value::as_bool) {
+        wh.typing_extend_enabled = v;
+    }
+    if let Some(v) = args.get("typing_extend_secs").and_then(Value::as_u64) {
+        wh.typing_extend_secs = u32::try_from(v).unwrap_or(u32::MAX);
+    }
+    wh.clamp_aggregation();
     Ok(())
 }
 
