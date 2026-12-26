@@ -1084,6 +1084,164 @@ async fn handle_tool_call(
             .await
         }
 
+        "delete_draft" => {
+            handle_delete_draft(
+                args,
+                &config,
+                &fresh_agent,
+                app_locked,
+                &backend_tx,
+                ctx,
+                started,
+            )
+            .await
+        }
+
+        "list_scheduled_messages" => {
+            let chat_id = args
+                .get("chat_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+            if let Some(ref cid) = chat_id {
+                let preview_info = resolve_chat_preview(&backend_tx, cid.clone(), None, None).await;
+                if let Err(denial) = check_chat_read(
+                    &config,
+                    &fresh_agent,
+                    cid,
+                    preview_info.is_locked,
+                    app_locked,
+                ) {
+                    return record_and_error(
+                        ctx,
+                        &fresh_agent,
+                        tool_name,
+                        Some(cid.clone()),
+                        Some(preview_info.chat_title),
+                        AuditDecision::BlockedByPolicy,
+                        denial.message(),
+                        None,
+                        started,
+                    );
+                }
+            } else if let Err(denial) = check_account_read(&config, &fresh_agent, app_locked) {
+                return record_and_error(
+                    ctx,
+                    &fresh_agent,
+                    tool_name,
+                    None,
+                    None,
+                    AuditDecision::BlockedByPolicy,
+                    denial.message(),
+                    None,
+                    started,
+                );
+            }
+            if !check_rate(
+                ctx,
+                RateBucket::AgentRead(fresh_agent.id.clone()),
+                fresh_agent.rate_limit.read_per_min,
+            ) {
+                return record_and_error(
+                    ctx,
+                    &fresh_agent,
+                    tool_name,
+                    chat_id,
+                    None,
+                    AuditDecision::RateLimited,
+                    "Read rate limit exceeded for this agent",
+                    None,
+                    started,
+                );
+            }
+            let (blocked_chats, allowed_only, _) = compute_chat_sets(&config, &fresh_agent);
+            let request = McpReadRequest::ListScheduledMessages {
+                chat_id: chat_id.clone(),
+                blocked_chats,
+                allowed_only,
+            };
+            execute_read(ctx, &backend_tx, &fresh_agent, tool_name, chat_id, None, request, started)
+                .await
+        }
+
+        "list_statuses" => {
+            let sender_id = args
+                .get("sender_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+            if let Some(ref sid) = sender_id {
+                let preview_info = resolve_chat_preview(&backend_tx, sid.clone(), None, None).await;
+                if let Err(denial) = check_chat_read(
+                    &config,
+                    &fresh_agent,
+                    sid,
+                    preview_info.is_locked,
+                    app_locked,
+                ) {
+                    return record_and_error(
+                        ctx,
+                        &fresh_agent,
+                        tool_name,
+                        Some(sid.clone()),
+                        Some(preview_info.chat_title),
+                        AuditDecision::BlockedByPolicy,
+                        denial.message(),
+                        None,
+                        started,
+                    );
+                }
+            } else if let Err(denial) = check_account_read(&config, &fresh_agent, app_locked) {
+                return record_and_error(
+                    ctx,
+                    &fresh_agent,
+                    tool_name,
+                    None,
+                    None,
+                    AuditDecision::BlockedByPolicy,
+                    denial.message(),
+                    None,
+                    started,
+                );
+            }
+            if !check_rate(
+                ctx,
+                RateBucket::AgentRead(fresh_agent.id.clone()),
+                fresh_agent.rate_limit.read_per_min,
+            ) {
+                return record_and_error(
+                    ctx,
+                    &fresh_agent,
+                    tool_name,
+                    sender_id,
+                    None,
+                    AuditDecision::RateLimited,
+                    "Read rate limit exceeded for this agent",
+                    None,
+                    started,
+                );
+            }
+            let (blocked_chats, allowed_only, _) = compute_chat_sets(&config, &fresh_agent);
+            let request = McpReadRequest::ListStatuses {
+                sender_id: sender_id.clone(),
+                include_own: args
+                    .get("include_own")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+                limit: args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(30)
+                    .clamp(1, 100) as usize,
+                blocked_chats,
+                allowed_only,
+            };
+            execute_read(ctx, &backend_tx, &fresh_agent, tool_name, sender_id, None, request, started)
+                .await
+        }
+
         "download_media" => {
             let Some(chat_id) = args
                 .get("chat_id")
@@ -1227,6 +1385,31 @@ async fn handle_tool_call(
 
         "send_message" | "send_reaction" | "send_media" | "forward_messages" | "send_batch" => {
             handle_write_tool(
+                tool_name,
+                args,
+                &config,
+                &fresh_agent,
+                app_locked,
+                &backend_tx,
+                ctx,
+                started,
+            )
+            .await
+        }
+        "schedule_message"
+        | "cancel_scheduled_message"
+        | "edit_message"
+        | "delete_message"
+        | "forward_message"
+        | "star_message"
+        | "pin_message"
+        | "send_poll"
+        | "vote_poll"
+        | "set_chat_state"
+        | "publish_text_status"
+        | "like_status"
+        | "delete_status" => {
+            handle_synced_write_tool(
                 tool_name,
                 args,
                 &config,
@@ -2818,7 +3001,7 @@ async fn handle_write_tool(
             primary_title = resolved.chat_title;
             primary_locked = resolved.is_locked;
         }
-        McpWriteRequest::SaveDraft { .. } => unreachable!(),
+        _ => unreachable!(),
     };
 
     let logged_preview = format_preview(Some(&raw_preview_text), config.log_message_previews);
@@ -3115,6 +3298,1102 @@ async fn handle_write_tool(
     }
 }
 
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_synced_write_tool(
+    tool_name: &str,
+    args: Value,
+    config: &McpConfig,
+    agent: &McpAgent,
+    app_locked: bool,
+    backend_tx: &mpsc::UnboundedSender<Command>,
+    ctx: &ServerContext,
+    started: Instant,
+) -> Value {
+    let is_status_tool = matches!(
+        tool_name,
+        "publish_text_status" | "like_status" | "delete_status"
+    );
+    let chat_id = if is_status_tool {
+        "status@broadcast".to_string()
+    } else if tool_name == "forward_message" {
+        let Some(to_cid) = args
+            .get("to_chat_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+        else {
+            return tool_result_json(&json!({ "error": "Missing required 'to_chat_id'" }), true);
+        };
+        to_cid
+    } else {
+        let Some(cid) = args
+            .get("chat_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+        else {
+            return tool_result_json(&json!({ "error": "Missing required 'chat_id'" }), true);
+        };
+        cid
+    };
+
+    let (write_request, reply_to_id, reaction_target_id, raw_preview_text, extra_source_chat) =
+        match tool_name {
+            "send_message" => {
+                let Some(text) = args
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_string())
+                    .filter(|s| !s.trim().is_empty())
+                else {
+                    return tool_result_json(&json!({ "error": "Missing non-empty 'text'" }), true);
+                };
+                if text.chars().count() > MAX_MESSAGE_TEXT_CHARS {
+                    return tool_result_json(
+                        &json!({ "error": "Message exceeds 4,096 character limit" }),
+                        true,
+                    );
+                }
+                let reply_to = args
+                    .get("reply_to_message_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from);
+                (
+                    McpWriteRequest::SendMessage {
+                        chat_id: chat_id.clone(),
+                        text: text.clone(),
+                        reply_to: reply_to.clone().map(|message_id| crate::mcp::McpReplyRef { message_id, chat_id: None }),
+                    },
+                    reply_to,
+                    None,
+                    text,
+                    None,
+                )
+            }
+            "send_reaction" => {
+                let Some(message_id) = args
+                    .get("message_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'message_id'" }),
+                        true,
+                    );
+                };
+                let Some(emoji) = args.get("emoji").and_then(Value::as_str).map(String::from)
+                else {
+                    return tool_result_json(&json!({ "error": "Missing required 'emoji'" }), true);
+                };
+                if emoji.chars().count() > 16 {
+                    return tool_result_json(&json!({ "error": "Invalid reaction emoji" }), true);
+                }
+                let summary = if emoji.is_empty() {
+                    "Remove reaction".to_string()
+                } else {
+                    format!("React {emoji}")
+                };
+                (
+                    McpWriteRequest::SendReaction {
+                        chat_id: chat_id.clone(),
+                        message_id: message_id.clone(),
+                        emoji,
+                    },
+                    None,
+                    Some(message_id),
+                    summary,
+                    None,
+                )
+            }
+            "schedule_message" => {
+                let Some(text) = args
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_string())
+                    .filter(|s| !s.trim().is_empty())
+                else {
+                    return tool_result_json(&json!({ "error": "Missing non-empty 'text'" }), true);
+                };
+                if text.chars().count() > MAX_MESSAGE_TEXT_CHARS {
+                    return tool_result_json(
+                        &json!({ "error": "Message exceeds 4,096 character limit" }),
+                        true,
+                    );
+                }
+                let Some(send_at) = args.get("send_at").and_then(Value::as_i64) else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required integer 'send_at'" }),
+                        true,
+                    );
+                };
+                if send_at <= unix_now() {
+                    return tool_result_json(
+                        &json!({ "error": "'send_at' must be a future Unix timestamp" }),
+                        true,
+                    );
+                }
+                let allow_local_fallback = args
+                    .get("allow_local_fallback")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let summary = format!("Schedule: {text}");
+                (
+                    McpWriteRequest::ScheduleMessage {
+                        chat_id: chat_id.clone(),
+                        text,
+                        send_at,
+                        allow_local_fallback,
+                    },
+                    None,
+                    None,
+                    summary,
+                    None,
+                )
+            }
+            "cancel_scheduled_message" => {
+                let Some(message_id) = args
+                    .get("message_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'message_id'" }),
+                        true,
+                    );
+                };
+                let Some(reveal_key_id) = args
+                    .get("reveal_key_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'reveal_key_id'" }),
+                        true,
+                    );
+                };
+                (
+                    McpWriteRequest::CancelScheduledMessage {
+                        chat_id: chat_id.clone(),
+                        message_id: message_id.clone(),
+                        reveal_key_id,
+                    },
+                    None,
+                    None,
+                    format!("Cancel scheduled {message_id}"),
+                    None,
+                )
+            }
+            "edit_message" => {
+                let Some(message_id) = args
+                    .get("message_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'message_id'" }),
+                        true,
+                    );
+                };
+                let Some(text) = args
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_string())
+                    .filter(|s| !s.trim().is_empty())
+                else {
+                    return tool_result_json(&json!({ "error": "Missing non-empty 'text'" }), true);
+                };
+                if text.chars().count() > MAX_MESSAGE_TEXT_CHARS {
+                    return tool_result_json(
+                        &json!({ "error": "Message exceeds 4,096 character limit" }),
+                        true,
+                    );
+                }
+                (
+                    McpWriteRequest::EditMessage {
+                        chat_id: chat_id.clone(),
+                        message_id: message_id.clone(),
+                        text: text.clone(),
+                    },
+                    None,
+                    Some(message_id),
+                    format!("Edit: {text}"),
+                    None,
+                )
+            }
+            "delete_message" => {
+                let Some(message_id) = args
+                    .get("message_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'message_id'" }),
+                        true,
+                    );
+                };
+                let for_everyone = match args.get("scope").and_then(Value::as_str) {
+                    Some("for_me") => false,
+                    Some("for_everyone") => true,
+                    _ => {
+                        return tool_result_json(
+                            &json!({ "error": "Invalid 'scope': expected 'for_me' or 'for_everyone'" }),
+                            true,
+                        );
+                    }
+                };
+                let summary = if for_everyone {
+                    "Delete for everyone".to_string()
+                } else {
+                    "Delete for me".to_string()
+                };
+                (
+                    McpWriteRequest::DeleteMessage {
+                        chat_id: chat_id.clone(),
+                        message_id: message_id.clone(),
+                        for_everyone,
+                    },
+                    None,
+                    Some(message_id),
+                    summary,
+                    None,
+                )
+            }
+            "forward_message" => {
+                let Some(from_chat_id) = args
+                    .get("from_chat_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'from_chat_id'" }),
+                        true,
+                    );
+                };
+                let Some(message_id) = args
+                    .get("message_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'message_id'" }),
+                        true,
+                    );
+                };
+                (
+                    McpWriteRequest::ForwardMessage {
+                        from_chat_id: from_chat_id.clone(),
+                        message_id: message_id.clone(),
+                        to_chat_id: chat_id.clone(),
+                    },
+                    None,
+                    None,
+                    format!("Forward {message_id} from {from_chat_id}"),
+                    Some((from_chat_id, message_id)),
+                )
+            }
+            "star_message" => {
+                let Some(message_id) = args
+                    .get("message_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'message_id'" }),
+                        true,
+                    );
+                };
+                let Some(starred) = args.get("starred").and_then(Value::as_bool) else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required boolean 'starred'" }),
+                        true,
+                    );
+                };
+                (
+                    McpWriteRequest::StarMessage {
+                        chat_id: chat_id.clone(),
+                        message_id: message_id.clone(),
+                        starred,
+                    },
+                    None,
+                    Some(message_id),
+                    if starred { "Star message" } else { "Unstar message" }.to_string(),
+                    None,
+                )
+            }
+            "pin_message" => {
+                let Some(message_id) = args
+                    .get("message_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'message_id'" }),
+                        true,
+                    );
+                };
+                let Some(pinned) = args.get("pinned").and_then(Value::as_bool) else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required boolean 'pinned'" }),
+                        true,
+                    );
+                };
+                (
+                    McpWriteRequest::PinMessage {
+                        chat_id: chat_id.clone(),
+                        message_id: message_id.clone(),
+                        pinned,
+                    },
+                    None,
+                    Some(message_id),
+                    if pinned { "Pin message" } else { "Unpin message" }.to_string(),
+                    None,
+                )
+            }
+            "send_poll" => {
+                let Some(question) = args
+                    .get("question")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing non-empty 'question'" }),
+                        true,
+                    );
+                };
+                if question.chars().count() > 255 {
+                    return tool_result_json(
+                        &json!({ "error": "Poll question exceeds 255 characters" }),
+                        true,
+                    );
+                }
+                let Some(raw_opts) = args.get("options").and_then(Value::as_array) else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'options' array" }),
+                        true,
+                    );
+                };
+                let options: Vec<String> = raw_opts
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .collect();
+                if options.len() < 2 || options.len() > 12 {
+                    return tool_result_json(
+                        &json!({ "error": "Polls require between 2 and 12 non-empty options" }),
+                        true,
+                    );
+                }
+                if options.iter().any(|o| o.chars().count() > 100) {
+                    return tool_result_json(
+                        &json!({ "error": "Poll options cannot exceed 100 characters" }),
+                        true,
+                    );
+                }
+                let allow_multiple = args
+                    .get("allow_multiple")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let summary = format!("Poll: {question}");
+                (
+                    McpWriteRequest::SendPoll {
+                        chat_id: chat_id.clone(),
+                        question,
+                        options,
+                        allow_multiple,
+                    },
+                    None,
+                    None,
+                    summary,
+                    None,
+                )
+            }
+            "vote_poll" => {
+                let Some(message_id) = args
+                    .get("message_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'message_id'" }),
+                        true,
+                    );
+                };
+                let Some(raw_idx) = args.get("option_indices").and_then(Value::as_array) else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'option_indices' array" }),
+                        true,
+                    );
+                };
+                let option_indices: Vec<usize> = raw_idx
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .map(|v| v as usize)
+                    .collect();
+                if option_indices.len() != raw_idx.len() {
+                    return tool_result_json(
+                        &json!({ "error": "All 'option_indices' must be non-negative integers" }),
+                        true,
+                    );
+                }
+                let summary = format!("Vote poll {message_id}");
+                (
+                    McpWriteRequest::VotePoll {
+                        chat_id: chat_id.clone(),
+                        message_id: message_id.clone(),
+                        option_indices,
+                    },
+                    None,
+                    Some(message_id),
+                    summary,
+                    None,
+                )
+            }
+            "set_chat_state" => {
+                let pinned = args.get("pinned").and_then(Value::as_bool);
+                let archived = args.get("archived").and_then(Value::as_bool);
+                let favorite = args.get("favorite").and_then(Value::as_bool);
+                let muted_until = args.get("muted_until").map(|v| v.as_i64());
+                if pinned.is_none()
+                    && archived.is_none()
+                    && favorite.is_none()
+                    && muted_until.is_none()
+                {
+                    return tool_result_json(
+                        &json!({ "error": "Provide at least one of pinned, archived, favorite, muted_until" }),
+                        true,
+                    );
+                }
+                (
+                    McpWriteRequest::SetChatState {
+                        chat_id: chat_id.clone(),
+                        pinned,
+                        archived,
+                        favorite,
+                        muted_until,
+                    },
+                    None,
+                    None,
+                    "Update chat state".to_string(),
+                    None,
+                )
+            }
+            "publish_text_status" => {
+                let Some(text) = args
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_string())
+                    .filter(|s| !s.trim().is_empty())
+                else {
+                    return tool_result_json(&json!({ "error": "Missing non-empty 'text'" }), true);
+                };
+                if text.chars().count() > 700 {
+                    return tool_result_json(
+                        &json!({ "error": "Text status exceeds 700 character limit" }),
+                        true,
+                    );
+                }
+                let background_argb = args
+                    .get("background_argb")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as u32);
+                let summary = format!("Post status: {text}");
+                (
+                    McpWriteRequest::PublishStatus {
+                        text,
+                        background_argb,
+                    },
+                    None,
+                    None,
+                    summary,
+                    None,
+                )
+            }
+            "like_status" => {
+                let Some(status_id) = args
+                    .get("status_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'status_id'" }),
+                        true,
+                    );
+                };
+                let Some(sender_id) = args
+                    .get("sender_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'sender_id'" }),
+                        true,
+                    );
+                };
+                let like = args.get("like").and_then(Value::as_bool).unwrap_or(true);
+                let summary = if like {
+                    "Like status ❤️".to_string()
+                } else {
+                    "Remove status like".to_string()
+                };
+                (
+                    McpWriteRequest::LikeStatus {
+                        status_id,
+                        sender_id: sender_id.clone(),
+                        like,
+                    },
+                    None,
+                    None,
+                    summary,
+                    Some((sender_id, String::new())),
+                )
+            }
+            "delete_status" => {
+                let Some(status_id) = args
+                    .get("status_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                else {
+                    return tool_result_json(
+                        &json!({ "error": "Missing required 'status_id'" }),
+                        true,
+                    );
+                };
+                (
+                    McpWriteRequest::DeleteStatus {
+                        status_id: status_id.clone(),
+                    },
+                    None,
+                    None,
+                    format!("Delete own status {status_id}"),
+                    None,
+                )
+            }
+            _ => unreachable!(),
+        };
+
+    let mut preview_info = if is_status_tool {
+        ResolvedPreview {
+            chat_title: "WhatsApp Status".to_string(),
+            is_locked: false,
+            quoted_preview: None,
+            target_message_summary: None,
+            ..Default::default()
+        }
+    } else {
+        resolve_chat_preview(
+            backend_tx,
+            chat_id.clone(),
+            reply_to_id.clone(),
+            reaction_target_id.clone(),
+        )
+        .await
+    };
+
+    // Enforce read policy on source chat for forward_message & status author for like_status.
+    let mut source_chat_title_for_forward = None;
+    let mut source_summary_for_forward = None;
+    if let Some((ref src_chat, ref src_msg_id)) = extra_source_chat {
+        let src_preview = resolve_chat_preview(
+            backend_tx,
+            src_chat.clone(),
+            None,
+            (!src_msg_id.is_empty()).then(|| src_msg_id.clone()),
+        )
+        .await;
+        if let Err(denial) =
+            check_chat_read(config, agent, src_chat, src_preview.is_locked, app_locked)
+        {
+            return record_and_error(
+                ctx,
+                agent,
+                tool_name,
+                Some(src_chat.clone()),
+                Some(src_preview.chat_title),
+                AuditDecision::BlockedByPolicy,
+                denial.message(),
+                None,
+                started,
+            );
+        }
+        source_chat_title_for_forward = Some(src_preview.chat_title);
+        source_summary_for_forward = src_preview.target_message_summary;
+        if tool_name == "like_status" {
+            preview_info.chat_title = source_chat_title_for_forward
+                .clone()
+                .unwrap_or_else(|| src_chat.clone());
+        }
+    }
+
+    let logged_preview = format_preview(Some(&raw_preview_text), config.log_message_previews);
+
+    let decision = if is_status_tool {
+        if !config.enabled {
+            WriteDecision::Deny(super::policy::PolicyDenial::ServerDisabled)
+        } else if !agent.enabled {
+            WriteDecision::Deny(super::policy::PolicyDenial::WriteDisabledForAgent)
+        } else if app_locked && config.pause_when_locked {
+            WriteDecision::Deny(super::policy::PolicyDenial::AppLocked)
+        } else if !agent.allow_write {
+            WriteDecision::Deny(super::policy::PolicyDenial::WriteDisabledForAgent)
+        } else if agent.write_policy == WritePolicy::AllowAlways {
+            WriteDecision::AutoApprove
+        } else {
+            WriteDecision::NeedsConfirmation
+        }
+    } else {
+        check_write(config, agent, &chat_id, preview_info.is_locked, app_locked)
+    };
+
+    let audit_decision = match decision {
+        WriteDecision::Deny(denial) => {
+            return record_and_error(
+                ctx,
+                agent,
+                tool_name,
+                Some(chat_id),
+                Some(preview_info.chat_title),
+                AuditDecision::BlockedByPolicy,
+                denial.message(),
+                logged_preview,
+                started,
+            );
+        }
+        WriteDecision::AutoApprove => {
+            if !check_rate(ctx, RateBucket::AgentWrite(agent.id.clone()), agent.rate_limit.write_per_min) {
+                return record_and_error(
+                    ctx,
+                    agent,
+                    tool_name,
+                    Some(chat_id),
+                    Some(preview_info.chat_title),
+                    AuditDecision::RateLimited,
+                    "Write rate limit exceeded for this agent",
+                    logged_preview,
+                    started,
+                );
+            }
+            AuditDecision::Allowed
+        }
+        WriteDecision::NeedsConfirmation => {
+            if !check_rate(ctx, RateBucket::AgentWrite(agent.id.clone()), agent.rate_limit.write_per_min) {
+                return record_and_error(
+                    ctx,
+                    agent,
+                    tool_name,
+                    Some(chat_id),
+                    Some(preview_info.chat_title),
+                    AuditDecision::RateLimited,
+                    "Write rate limit exceeded for this agent",
+                    logged_preview,
+                    started,
+                );
+            }
+
+            let write_preview = match &write_request {
+                McpWriteRequest::SendMessage { text, .. } => McpWritePreview::SendMessage {
+                    text: text.clone(),
+                    reply_to: preview_info.quoted_preview.clone(),
+                },
+                McpWriteRequest::SendReaction {
+                    message_id, emoji, ..
+                } => McpWritePreview::SendReaction {
+                    message_id: message_id.clone(),
+                    emoji: emoji.clone(),
+                    target_summary: preview_info.target_message_summary.clone(),
+                },
+                McpWriteRequest::ScheduleMessage {
+                    text,
+                    send_at,
+                    allow_local_fallback,
+                    ..
+                } => McpWritePreview::ScheduleMessage {
+                    text: text.clone(),
+                    send_at: *send_at,
+                    allow_local_fallback: *allow_local_fallback,
+                },
+                McpWriteRequest::CancelScheduledMessage {
+                    message_id,
+                    reveal_key_id,
+                    ..
+                } => McpWritePreview::CancelScheduledMessage {
+                    message_id: message_id.clone(),
+                    reveal_key_id: reveal_key_id.clone(),
+                    preview: None,
+                },
+                McpWriteRequest::EditMessage {
+                    message_id, text, ..
+                } => McpWritePreview::EditMessage {
+                    message_id: message_id.clone(),
+                    text: text.clone(),
+                    original_summary: preview_info.target_message_summary.clone(),
+                },
+                McpWriteRequest::DeleteMessage {
+                    message_id,
+                    for_everyone,
+                    ..
+                } => McpWritePreview::DeleteMessage {
+                    message_id: message_id.clone(),
+                    for_everyone: *for_everyone,
+                    target_summary: preview_info.target_message_summary.clone(),
+                },
+                McpWriteRequest::ForwardMessage {
+                    from_chat_id,
+                    message_id,
+                    ..
+                } => McpWritePreview::ForwardMessage {
+                    from_chat_id: from_chat_id.clone(),
+                    from_chat_title: source_chat_title_for_forward
+                        .clone()
+                        .unwrap_or_else(|| from_chat_id.clone()),
+                    message_id: message_id.clone(),
+                    summary: source_summary_for_forward.clone(),
+                },
+                McpWriteRequest::StarMessage {
+                    message_id,
+                    starred,
+                    ..
+                } => McpWritePreview::StarMessage {
+                    message_id: message_id.clone(),
+                    starred: *starred,
+                    target_summary: preview_info.target_message_summary.clone(),
+                },
+                McpWriteRequest::PinMessage {
+                    message_id, pinned, ..
+                } => McpWritePreview::PinMessage {
+                    message_id: message_id.clone(),
+                    pinned: *pinned,
+                    target_summary: preview_info.target_message_summary.clone(),
+                },
+                McpWriteRequest::SendPoll {
+                    question,
+                    options,
+                    allow_multiple,
+                    ..
+                } => McpWritePreview::SendPoll {
+                    question: question.clone(),
+                    options: options.clone(),
+                    allow_multiple: *allow_multiple,
+                },
+                McpWriteRequest::VotePoll {
+                    message_id,
+                    option_indices,
+                    ..
+                } => McpWritePreview::VotePoll {
+                    message_id: message_id.clone(),
+                    option_indices: option_indices.clone(),
+                    poll_question: preview_info.target_message_summary.clone(),
+                },
+                McpWriteRequest::SetChatState {
+                    pinned,
+                    archived,
+                    favorite,
+                    muted_until,
+                    ..
+                } => McpWritePreview::SetChatState {
+                    pinned: *pinned,
+                    archived: *archived,
+                    favorite: *favorite,
+                    muted_until: *muted_until,
+                },
+                McpWriteRequest::PublishStatus {
+                    text,
+                    background_argb,
+                } => McpWritePreview::PublishStatus {
+                    text: text.clone(),
+                    background_argb: *background_argb,
+                },
+                McpWriteRequest::LikeStatus {
+                    status_id,
+                    sender_id,
+                    like,
+                } => McpWritePreview::LikeStatus {
+                    status_id: status_id.clone(),
+                    sender_id: sender_id.clone(),
+                    like: *like,
+                },
+                McpWriteRequest::DeleteStatus { status_id } => McpWritePreview::DeleteStatus {
+                    status_id: status_id.clone(),
+                },
+                _ => unreachable!(),
+            };
+
+            let enqueue_for_review = |reason: QueueReason| -> Value {
+                let queue_id = random_id("rev");
+                let item = QueuedWriteItem {
+                    id: queue_id.clone(),
+                    agent_id: agent.id.clone(),
+                    agent_name: agent.name.clone(),
+                    agent_prefix: agent.key_prefix.clone(),
+                    agent_color_index: agent.avatar_color_index(),
+                    account_id: agent.account_id.clone(),
+                    chat_id: chat_id.clone(),
+                    chat_title: preview_info.chat_title.clone(),
+                    preview: write_preview.clone(),
+                    reason,
+                    queued_at: unix_now(),
+                    phone_relay: None,
+                };
+                ctx.review_queue
+                    .write()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(0, item.clone());
+                (ctx.on_queue_dirty)();
+                spawn_phone_relay_for_queued_item(ctx, &item);
+                let _ = ctx.audit.record(&AuditEntry {
+                    id: 0,
+                    timestamp: unix_now(),
+                    source: AuditSource::Mcp,
+                    actor_id: Some(agent.id.clone()),
+                    actor_name: agent.name.clone(),
+                    account_id: Some(agent.account_id.as_str().to_string()),
+                    action: tool_name.into(),
+                    chat_id: Some(chat_id.clone()),
+                    chat_title: Some(preview_info.chat_title.clone()),
+                    decision: AuditDecision::QueuedForReview,
+                    detail: Some(format!("{} (queue_id: {queue_id})", reason.label())),
+                    preview: logged_preview.clone(),
+                    latency_ms: started.elapsed().as_millis() as u64,
+                });
+                let human_note = match reason {
+                    QueueReason::PopupTimedOut => {
+                        "The desktop approval popup timed out while the user was away, so this request has been moved to the WhatZap Desktop Review Queue. Do NOT resend or retry this request; notify the user it is waiting in their Review Queue to approve, save as draft, or dismiss."
+                    }
+                    QueueReason::PopupBusy => {
+                        "Another write approval popup is already open in WhatZap Desktop, so this request was added to the user's Review Queue (only one popup is shown at a time). Do NOT resend this request; notify the user it is waiting in their Review Queue."
+                    }
+                    QueueReason::DeferredByUser => {
+                        "The user moved this request to the WhatZap Desktop Review Queue to inspect later. Do NOT resend this request; notify the user it is saved in their Review Queue."
+                    }
+                };
+                tool_result_json(
+                    &json!({
+                        "status": "queued_for_review",
+                        "queue_id": queue_id,
+                        "reason": reason.wire_code(),
+                        "chat_id": chat_id,
+                        "chat_title": preview_info.chat_title,
+                        "do_not_resend": true,
+                        "message": human_note,
+                    }),
+                    false,
+                )
+            };
+
+            // Strictly allow at most ONE live approval popup on screen at a time.
+            if ctx
+                .popup_active
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
+                return enqueue_for_review(QueueReason::PopupBusy);
+            }
+            let _popup_guard = PopupSlotGuard(&ctx.popup_active);
+
+            let timeout = Duration::from_secs(config.approval_timeout_secs.clamp(15, 300));
+            let countdown_secs = config.send_countdown();
+            let (signal_tx, signal_rx) = mpsc::unbounded_channel();
+            let pending = PendingWriteApproval {
+                request_id: random_id("req"),
+                agent_id: agent.id.clone(),
+                agent_name: agent.name.clone(),
+                agent_prefix: agent.key_prefix.clone(),
+                agent_color_index: agent.avatar_color_index(),
+                account_id: agent.account_id.clone(),
+                chat_id: chat_id.clone(),
+                chat_title: preview_info.chat_title.clone(),
+                preview: write_preview.clone(),
+                created_at: Instant::now(),
+                timeout,
+                send_countdown_secs: countdown_secs,
+                responder: Some(signal_tx),
+            };
+            if ctx.approval_tx.send(pending).is_err() {
+                return enqueue_for_review(QueueReason::PopupBusy);
+            }
+            ctx.waker.wake();
+
+            match await_approval_decision(signal_rx, timeout, countdown_secs).await {
+                ApprovalDecision::AllowOnce => AuditDecision::ApprovedOnce,
+                ApprovalDecision::AllowAlwaysForChat => {
+                    {
+                        let mut cfg = ctx.config.write().unwrap_or_else(|p| p.into_inner());
+                        if let Some(a) = cfg.agent_mut(&agent.id) {
+                            a.auto_approved_chats.insert(chat_id.clone());
+                        }
+                    }
+                    (ctx.on_config_dirty)();
+                    AuditDecision::ApprovedAlwaysChat
+                }
+                ApprovalDecision::AllowAlwaysForAgent => {
+                    {
+                        let mut cfg = ctx.config.write().unwrap_or_else(|p| p.into_inner());
+                        if let Some(a) = cfg.agent_mut(&agent.id) {
+                            a.write_policy = WritePolicy::AllowAlways;
+                        }
+                    }
+                    (ctx.on_config_dirty)();
+                    AuditDecision::ApprovedAlwaysAgent
+                }
+                ApprovalDecision::SaveAsDraft => {
+                    if let McpWriteRequest::SendMessage { ref text, .. }
+                    | McpWriteRequest::ScheduleMessage { ref text, .. } = write_request
+                    {
+                        let _ = backend_tx.send(Command::SaveDraft {
+                            chat: chat_id.clone(),
+                            text: text.clone(),
+                        });
+                    }
+                    let _ = ctx.audit.record(&AuditEntry {
+                        id: 0,
+                        timestamp: unix_now(),
+                        source: AuditSource::Mcp,
+                        actor_id: Some(agent.id.clone()),
+                        actor_name: agent.name.clone(),
+                        account_id: Some(agent.account_id.as_str().to_string()),
+                        action: tool_name.into(),
+                        chat_id: Some(chat_id.clone()),
+                        chat_title: Some(preview_info.chat_title.clone()),
+                        decision: AuditDecision::SavedAsDraft,
+                        detail: Some("Saved into chat composer draft".into()),
+                        preview: logged_preview,
+                        latency_ms: started.elapsed().as_millis() as u64,
+                    });
+                    return tool_result_json(
+                        &json!({
+                            "status": "saved_as_draft",
+                            "chat_id": chat_id,
+                            "chat_title": preview_info.chat_title,
+                            "do_not_resend": true,
+                            "message": "The user saved your message as a draft in the chat composer inside WhatZap Desktop to edit or send manually. Do NOT resend this message.",
+                        }),
+                        false,
+                    );
+                }
+                ApprovalDecision::MoveToQueue => {
+                    return enqueue_for_review(QueueReason::DeferredByUser);
+                }
+                ApprovalDecision::TimedOutToQueue => {
+                    return enqueue_for_review(QueueReason::PopupTimedOut);
+                }
+                ApprovalDecision::Deny | ApprovalDecision::GrantChats(_) => {
+                    return record_and_error(
+                        ctx,
+                        agent,
+                        tool_name,
+                        Some(chat_id),
+                        Some(preview_info.chat_title),
+                        AuditDecision::DeniedByUser,
+                        "User denied this write request",
+                        logged_preview,
+                        started,
+                    );
+                }
+            }
+        }
+    };
+
+    // Execute the approved write on the target account's backend worker.
+    let (tx, rx) = oneshot::channel();
+    if backend_tx
+        .send(Command::McpWrite {
+            request: write_request,
+            reply: tx,
+        })
+        .is_err()
+    {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::Failed,
+            "Account worker is unavailable",
+            logged_preview,
+            started,
+        );
+    }
+
+    match tokio::time::timeout(Duration::from_secs(20), rx).await {
+        Ok(Ok(Ok(val))) => {
+            let _ = ctx.audit.record(&AuditEntry {
+                id: 0,
+                timestamp: unix_now(),
+                source: AuditSource::Mcp,
+                actor_id: Some(agent.id.clone()),
+                actor_name: agent.name.clone(),
+                account_id: Some(agent.account_id.as_str().to_string()),
+                action: tool_name.into(),
+                chat_id: Some(chat_id),
+                chat_title: Some(preview_info.chat_title),
+                decision: audit_decision,
+                detail: None,
+                preview: logged_preview,
+                latency_ms: started.elapsed().as_millis() as u64,
+            });
+            tool_result_json(&val, false)
+        }
+        Ok(Ok(Err(err))) => record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::Failed,
+            &err,
+            logged_preview,
+            started,
+        ),
+        _ => record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::TimedOut,
+            "Timed out waiting for WhatsApp write confirmation",
+            logged_preview,
+            started,
+        ),
+    }
+}
+
+/// Saves a non-sending composer draft into a `Full`-access chat (requires write capability).
 fn request_chat_id(request: &McpWriteRequest) -> &str {
     match request {
         McpWriteRequest::SendMessage { chat_id, .. }
@@ -3122,7 +4401,21 @@ fn request_chat_id(request: &McpWriteRequest) -> &str {
         | McpWriteRequest::SendReaction { chat_id, .. }
         | McpWriteRequest::SendBatch { chat_id, .. }
         | McpWriteRequest::SaveDraft { chat_id, .. } => chat_id,
-        McpWriteRequest::ForwardMessages { from_chat_id, .. } => from_chat_id,
+        McpWriteRequest::ForwardMessages { from_chat_id, .. }
+        | McpWriteRequest::ForwardMessage { from_chat_id, .. } => from_chat_id,
+        McpWriteRequest::ScheduleMessage { chat_id, .. }
+        | McpWriteRequest::CancelScheduledMessage { chat_id, .. }
+        | McpWriteRequest::EditMessage { chat_id, .. }
+        | McpWriteRequest::DeleteMessage { chat_id, .. }
+        | McpWriteRequest::StarMessage { chat_id, .. }
+        | McpWriteRequest::PinMessage { chat_id, .. }
+        | McpWriteRequest::SendPoll { chat_id, .. }
+        | McpWriteRequest::VotePoll { chat_id, .. }
+        | McpWriteRequest::SetChatState { chat_id, .. }
+        | McpWriteRequest::DeleteDraft { chat_id } => chat_id,
+        McpWriteRequest::PublishStatus { .. }
+        | McpWriteRequest::LikeStatus { .. }
+        | McpWriteRequest::DeleteStatus { .. } => "status@broadcast",
     }
 }
 
@@ -3260,6 +4553,128 @@ async fn handle_save_draft(
             AuditDecision::TimedOut,
             "Timed out saving draft",
             logged_preview,
+            started,
+        ),
+    }
+}
+
+/// Clears a composer draft in a `Full`-access chat (requires write capability).
+async fn handle_delete_draft(
+    args: Value,
+    config: &McpConfig,
+    agent: &McpAgent,
+    app_locked: bool,
+    backend_tx: &mpsc::UnboundedSender<Command>,
+    ctx: &ServerContext,
+    started: Instant,
+) -> Value {
+    let tool_name = "delete_draft";
+    let Some(chat_id) = args
+        .get("chat_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+    else {
+        return tool_result_json(&json!({ "error": "Missing required 'chat_id'" }), true);
+    };
+
+    let preview_info = resolve_chat_preview(backend_tx, chat_id.clone(), None, None).await;
+    if let WriteDecision::Deny(denial) =
+        check_write(config, agent, &chat_id, preview_info.is_locked, app_locked)
+    {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::BlockedByPolicy,
+            denial.message(),
+            None,
+            started,
+        );
+    }
+    if !check_rate(
+        ctx,
+        RateBucket::AgentWrite(agent.id.clone()),
+        agent.rate_limit.write_per_min,
+    ) {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::RateLimited,
+            "Write rate limit exceeded for this agent",
+            None,
+            started,
+        );
+    }
+
+    let (tx, rx) = oneshot::channel();
+    if backend_tx
+        .send(Command::McpWrite {
+            request: McpWriteRequest::DeleteDraft {
+                chat_id: chat_id.clone(),
+            },
+            reply: tx,
+        })
+        .is_err()
+    {
+        return record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::Failed,
+            "Account worker is unavailable",
+            None,
+            started,
+        );
+    }
+
+    match tokio::time::timeout(Duration::from_secs(10), rx).await {
+        Ok(Ok(Ok(val))) => {
+            let _ = ctx.audit.record(&AuditEntry {
+                id: 0,
+                timestamp: unix_now(),
+                source: AuditSource::Mcp,
+                actor_id: Some(agent.id.clone()),
+                actor_name: agent.name.clone(),
+                account_id: Some(agent.account_id.as_str().to_string()),
+                action: tool_name.into(),
+                chat_id: Some(chat_id),
+                chat_title: Some(preview_info.chat_title),
+                decision: AuditDecision::Allowed,
+                detail: Some("Cleared composer draft".into()),
+                preview: None,
+                latency_ms: started.elapsed().as_millis() as u64,
+            });
+            tool_result_json(&val, false)
+        }
+        Ok(Ok(Err(err))) => record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::Failed,
+            &err,
+            None,
+            started,
+        ),
+        _ => record_and_error(
+            ctx,
+            agent,
+            tool_name,
+            Some(chat_id),
+            Some(preview_info.chat_title),
+            AuditDecision::TimedOut,
+            "Timed out clearing draft",
+            None,
             started,
         ),
     }
@@ -3794,6 +5209,64 @@ pub fn format_phone_relay_message(item: &QueuedWriteItem, allow_reply_edit: bool
                 out.push_str(&format!("{}. {summary}\n", index + 1));
             }
             out.push_str("\nReact 👍/❤️/✅ to send · ❌/👎 to dismiss");
+        }
+        McpWritePreview::ScheduleMessage { text, send_at, .. } => {
+            out.push_str(&format!("*Target chat:* {}\n", item.chat_title));
+            out.push_str(&format!(
+                "*Scheduled for:* {}\n\n*Message:*\n",
+                crate::gb::format_local_short(*send_at)
+            ));
+            for line in text.lines() {
+                out.push_str("> ");
+                out.push_str(line);
+                out.push('\n');
+            }
+            out.push_str("\nReact 👍/❤️/✅ to schedule · 📝/💾 to save draft · ❌/👎 to dismiss");
+            if allow_reply_edit {
+                out.push_str(
+                    "\nReply with new text to edit & schedule (or `/draft <text>`, `/send`, `/cancel`)",
+                );
+            }
+        }
+        McpWritePreview::EditMessage {
+            text,
+            original_summary,
+            ..
+        } => {
+            out.push_str(&format!("*Target chat:* {}\n", item.chat_title));
+            if let Some(orig) = original_summary.as_deref().filter(|s| !s.is_empty()) {
+                out.push_str(&format!("*Original:* \"{orig}\"\n"));
+            }
+            out.push_str("\n*Edited text:*\n");
+            for line in text.lines() {
+                out.push_str("> ");
+                out.push_str(line);
+                out.push('\n');
+            }
+            out.push_str("\nReact 👍/❤️/✅ to apply edit · ❌/👎 to dismiss");
+            if allow_reply_edit {
+                out.push_str("\nReply with new text to edit & apply (or `/send`, `/cancel`)");
+            }
+        }
+        McpWritePreview::PublishStatus { text, .. } => {
+            out.push_str("*Target:* WhatsApp Status\n\n*Status text:*\n");
+            for line in text.lines() {
+                out.push_str("> ");
+                out.push_str(line);
+                out.push('\n');
+            }
+            out.push_str("\nReact 👍/❤️/✅ to post status · ❌/👎 to dismiss");
+            if allow_reply_edit {
+                out.push_str("\nReply with new text to edit & post (or `/send`, `/cancel`)");
+            }
+        }
+        _ => {
+            out.push_str(&format!("*Target chat:* {}\n", item.chat_title));
+            out.push_str(&format!(
+                "\n*Action:* {}\n",
+                item.preview.short_summary()
+            ));
+            out.push_str("\nReact 👍/❤️/✅ to approve · ❌/👎 to dismiss");
         }
     }
     out
@@ -4953,4 +6426,178 @@ mod tests {
         let _ = shutdown_tx.send(true);
     }
 
+    #[test]
+    fn tools_list_includes_all_synced_action_tools_and_excludes_mark_chat_read() {
+        let catalog = tools_list();
+        let names: HashSet<&str> = catalog["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        for expected in [
+            "list_scheduled_messages",
+            "schedule_message",
+            "cancel_scheduled_message",
+            "edit_message",
+            "delete_message",
+            "forward_message",
+            "star_message",
+            "pin_message",
+            "send_poll",
+            "vote_poll",
+            "set_chat_state",
+            "list_statuses",
+            "publish_text_status",
+            "like_status",
+            "delete_status",
+            "delete_draft",
+        ] {
+            assert!(names.contains(expected), "missing MCP tool {expected}");
+        }
+        assert!(!names.contains("mark_chat_read"));
+    }
+
+    #[tokio::test]
+    async fn schedule_message_uses_write_guard_and_forward_checks_source_chat_policy() {
+        let pepper = [17u8; 32];
+        let generated = generate_agent_key_with_pepper(&pepper).unwrap();
+        let mut cfg = McpConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        let acct = AccountId::first();
+        cfg.set_global_chat_level(&acct, "blocked@s.whatsapp.net".into(), ChatAccessLevel::Blocked);
+        cfg.agents.push(McpAgent {
+            id: "ag_sync".into(),
+            name: "SyncAgent".into(),
+            account_id: acct.clone(),
+            enabled: true,
+            key_prefix: generated.prefix.clone(),
+            key_hmac: generated.key_hmac.clone(),
+            allow_read: true,
+            allow_media_download: true,
+            allow_write: true,
+            write_policy: WritePolicy::AlwaysAsk,
+            chat_scope: ChatScopeMode::AllExceptBlocked,
+            allowed_chats: Default::default(),
+            chat_overrides: Default::default(),
+            auto_approved_chats: Default::default(),
+            rate_limit: RateLimitConfig::default(),
+            created_at: 1,
+            last_used_at: None,
+            expires_at: None,
+        });
+
+        let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(cmd) = cmd_rx.recv().await {
+                if let Command::McpRead { reply, .. } = cmd {
+                    let _ = reply.send(Ok(json!({
+                        "chat_title": "Test Chat",
+                        "is_locked": false,
+                    })));
+                }
+            }
+        });
+        let mut accounts = HashMap::new();
+        accounts.insert(acct, cmd_tx);
+
+        let (approval_tx, mut approval_rx) = mpsc::unbounded_channel();
+        let ctx = Arc::new(ServerContext {
+            config: Arc::new(RwLock::new(cfg)),
+            review_queue: Arc::new(RwLock::new(Vec::new())),
+            relay_sent_ids: Arc::new(RwLock::new(HashSet::new())),
+            popup_active: Arc::new(AtomicBool::new(false)),
+            app_locked: Arc::new(AtomicBool::new(false)),
+            audit: Arc::new(AuditLog::in_memory().unwrap()),
+            rate_limiter: Arc::new(Mutex::new(RateLimiter::default())),
+            accounts: Arc::new(RwLock::new(accounts)),
+            approval_tx,
+            waker: Waker::default(),
+            on_config_dirty: Arc::new(|| {}),
+            on_queue_dirty: Arc::new(|| {}),
+            test_pepper: Some(pepper),
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        tokio::spawn(serve(listener, Arc::clone(&ctx), shutdown_rx));
+
+        // 1. forward_message from a Blocked chat must be denied even if to_chat_id is allowed.
+        let fwd_req = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "forward_message",
+                "arguments": {
+                    "from_chat_id": "blocked@s.whatsapp.net",
+                    "message_id": "m1",
+                    "to_chat_id": "allowed@s.whatsapp.net"
+                }
+            }
+        });
+        let (st, body) = http_post(
+            addr,
+            "/mcp",
+            &[(
+                "Authorization",
+                &format!("Bearer {}", generated.raw_key.as_str()),
+            )],
+            &fwd_req.to_string(),
+        )
+        .await;
+        assert_eq!(st, 200);
+        let rpc: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(rpc["result"]["isError"], true);
+        assert_eq!(rpc["result"]["structuredContent"]["decision"], "blocked_by_policy");
+
+        // 2. schedule_message triggers write-guard popup and moves cleanly to Review Queue on defer.
+        let future_ts = unix_now() + 3600;
+        let sched_req = json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "schedule_message",
+                "arguments": {
+                    "chat_id": "allowed@s.whatsapp.net",
+                    "text": "Reminder at 5pm",
+                    "send_at": future_ts
+                }
+            }
+        });
+        let auth_hdr = format!("Bearer {}", generated.raw_key.as_str());
+        let client_task = tokio::spawn(async move {
+            http_post(
+                addr,
+                "/mcp",
+                &[("Authorization", auth_hdr.as_str())],
+                &sched_req.to_string(),
+            )
+            .await
+        });
+        let mut pending = tokio::time::timeout(Duration::from_secs(3), approval_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            pending.preview,
+            McpWritePreview::ScheduleMessage { .. }
+        ));
+        pending.resolve(ApprovalDecision::MoveToQueue);
+
+        let (st2, body2) = client_task.await.unwrap();
+        assert_eq!(st2, 200);
+        let rpc2: Value = serde_json::from_str(&body2).unwrap();
+        assert_eq!(
+            rpc2["result"]["structuredContent"]["status"],
+            "queued_for_review"
+        );
+        assert_eq!(ctx.review_queue.read().unwrap().len(), 1);
+
+        let _ = shutdown_tx.send(true);
+    }
 }

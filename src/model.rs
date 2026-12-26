@@ -2511,15 +2511,21 @@ pub enum McpQueueFilter {
     All,
     Messages,
     Reactions,
+    Scheduled,
+    Status,
+    ChatActions,
     AccessRequests,
     TimedOut,
 }
 
 impl McpQueueFilter {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::All,
         Self::Messages,
         Self::Reactions,
+        Self::Scheduled,
+        Self::Status,
+        Self::ChatActions,
         Self::AccessRequests,
         Self::TimedOut,
     ];
@@ -2529,6 +2535,9 @@ impl McpQueueFilter {
             Self::All => "All queued",
             Self::Messages => "Messages",
             Self::Reactions => "Reactions",
+            Self::Scheduled => "Scheduled",
+            Self::Status => "Status",
+            Self::ChatActions => "Chat actions",
             Self::AccessRequests => "Access requests",
             Self::TimedOut => "Timed out",
         }
@@ -4978,6 +4987,122 @@ pub enum Action {
         item_id: String,
         grants: Vec<(ChatId, crate::mcp::config::ChatAccessLevel)>,
     },
+    /// Opens the WhatsApp-style Schedule Message dialog prefilled for `chat`.
+    OpenScheduleDialog {
+        chat: ChatId,
+        text: String,
+        attachment: Option<PathBuf>,
+    },
+    /// Schedules a message via WhatsApp's native synced cloud scheduler (with
+    /// optional fallback to WhatZap Desktop's local scheduler when unavailable
+    /// or outside WhatsApp's server time window).
+    ScheduleNativeMessage {
+        chat: ChatId,
+        text: String,
+        attachment: Option<PathBuf>,
+        send_at: i64,
+        allow_local_fallback: bool,
+    },
+    /// Cancels a WhatsApp-native synced scheduled message on server & mobile.
+    UnscheduleNativeMessage {
+        chat: ChatId,
+        message_id: String,
+        reveal_key_id: String,
+    },
+    /// Toggles the collapsible in-chat Scheduled Messages banner above the composer.
+    ToggleScheduledBanner,
+    /// Approves & executes only the user-checked items in the MCP Review Queue.
+    McpQueueApproveSelected(Vec<String>),
+    /// Dismisses only the user-checked items in the MCP Review Queue.
+    McpQueueDismissSelected(Vec<String>),
+}
+
+/// Content type of a WhatsApp-native cloud-scheduled message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeScheduledKind {
+    Text,
+    Image,
+    Video,
+}
+
+impl NativeScheduledKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Image => "image",
+            Self::Video => "video",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Self {
+        match value {
+            "image" => Self::Image,
+            "video" => Self::Video,
+            _ => Self::Text,
+        }
+    }
+}
+
+/// Lifecycle state of a WhatsApp-native cloud-scheduled message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeScheduledStatus {
+    Pending,
+    Indeterminate,
+    Failed,
+}
+
+impl NativeScheduledStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Indeterminate => "indeterminate",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Self {
+        match value {
+            "indeterminate" => Self::Indeterminate,
+            "failed" => Self::Failed,
+            _ => Self::Pending,
+        }
+    }
+}
+
+/// An outgoing message scheduled on WhatsApp's servers (synced between mobile and desktop).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeScheduledMessage {
+    pub chat: ChatId,
+    pub message_id: String,
+    pub reveal_key_id: String,
+    pub scheduled_at: i64,
+    pub kind: NativeScheduledKind,
+    pub preview: String,
+    pub caption: Option<String>,
+    pub status: NativeScheduledStatus,
+    pub created_at: i64,
+}
+
+/// Server-advertised WhatsApp scheduled-message capabilities for the linked account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScheduledCapabilities {
+    pub enabled: bool,
+    pub media_enabled: bool,
+    pub min_secs: u64,
+    pub max_secs: u64,
+}
+
+impl Default for ScheduledCapabilities {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            media_enabled: false,
+            min_secs: 10 * 60,
+            max_secs: 14 * 24 * 60 * 60,
+        }
+    }
 }
 
 #[cfg(test)]

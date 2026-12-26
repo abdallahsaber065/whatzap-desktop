@@ -249,6 +249,14 @@ pub(crate) fn preview_body(
             });
         }
         McpWritePreview::AccessRequest { .. } => {}
+        other => {
+            theme::paragraph(
+                ui,
+                other.short_summary(),
+                theme::regular(14.0),
+                palette.text,
+            );
+        }
     }
 }
 
@@ -257,10 +265,10 @@ pub(crate) fn supports_chat_trust(preview: &McpWritePreview) -> bool {
     match preview {
         McpWritePreview::ForwardMessages { to_chats, .. } => to_chats.len() == 1,
         McpWritePreview::AccessRequest { .. } => false,
-        McpWritePreview::SendMessage { .. }
-        | McpWritePreview::SendMedia { .. }
-        | McpWritePreview::SendBatch { .. }
-        | McpWritePreview::SendReaction { .. } => true,
+        McpWritePreview::PublishStatus { .. }
+        | McpWritePreview::LikeStatus { .. }
+        | McpWritePreview::DeleteStatus { .. } => false,
+        _ => true,
     }
 }
 

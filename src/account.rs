@@ -183,6 +183,14 @@ pub struct Account {
     /// Latest incoming reaction preview per chat so the chat list shows "Reacted ❤️ to …"
     /// until a newer message arrives.
     pub last_reaction_preview: HashMap<ChatId, ReactionPreview>,
+    /// Outgoing WhatsApp-native scheduled messages (synced with mobile).
+    pub native_scheduled: Vec<crate::model::NativeScheduledMessage>,
+    /// Server-advertised WhatsApp scheduled-message capabilities for this account.
+    pub scheduled_capabilities: crate::model::ScheduledCapabilities,
+    /// Whether the inline Scheduled Messages banner above the composer is expanded.
+    pub schedule_banner_expanded: bool,
+    /// Optional image/video attachment staged for the Schedule Message picker.
+    pub schedule_draft_attachment: Option<std::path::PathBuf>,
 }
 
 /// Summary of the latest incoming reaction in a chat for the chat-list preview line.
@@ -317,6 +325,10 @@ impl Account {
             calls_search: String::new(),
             new_call_search: String::new(),
             last_reaction_preview: HashMap::new(),
+            native_scheduled: Vec::new(),
+            scheduled_capabilities: crate::model::ScheduledCapabilities::default(),
+            schedule_banner_expanded: false,
+            schedule_draft_attachment: None,
         }
     }
 

@@ -1726,6 +1726,247 @@ fn attachment_review(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Option<bo
     reviewing_attachments(app, chat).then(|| super::attachment_preview::bar(app, ui))
 }
 
+/// Collapsible WhatsApp-style Scheduled Messages banner rendered right above
+/// the composer whenever the open chat has pending WhatsApp-native (synced with
+/// phone) or local desktop scheduled messages.
+fn scheduled_messages_banner(app: &mut App, ui: &mut egui::Ui, chat_id: &str) {
+    let native: Vec<crate::model::NativeScheduledMessage> = app
+        .native_scheduled
+        .iter()
+        .filter(|m| m.chat == chat_id)
+        .cloned()
+        .collect();
+    let account_id = app.account().id.clone();
+    let account_count = app.accounts.len();
+    let local: Vec<crate::gb::ScheduledMessage> = app
+        .settings
+        .gb
+        .scheduled_messages
+        .iter()
+        .filter(|m| {
+            m.chat == chat_id
+                && crate::gb::belongs_to_account(
+                    m.account_id.as_ref(),
+                    &account_id,
+                    account_count,
+                )
+        })
+        .cloned()
+        .collect();
+    let total = native.len() + local.len();
+    if total == 0 {
+        return;
+    }
+    let palette = app.palette;
+    let locale = app.locale;
+    let next_ts = native
+        .iter()
+        .map(|m| m.scheduled_at)
+        .chain(local.iter().map(|m| m.send_at))
+        .min()
+        .unwrap_or(0);
+    let expanded = app.schedule_banner_expanded;
+
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.accent.gamma_multiply(0.35)))
+        .corner_radius(CornerRadius::same(theme::RADIUS + 2))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // Header strip: click to expand/collapse scheduled items.
+            let header = ui.horizontal(|ui| {
+                theme::icon(ui, Icon::Clock, 15.0, palette.accent);
+                let label = if total == 1 {
+                    crate::i18n::gettext(locale, "1 scheduled message · {time}")
+                        .replace("{time}", &crate::gb::format_local_short(next_ts))
+                } else {
+                    crate::i18n::gettext(locale, "{count} scheduled messages · Next: {time}")
+                        .replace("{count}", &total.to_string())
+                        .replace("{time}", &crate::gb::format_local_short(next_ts))
+                };
+                theme::text(ui, label, theme::semibold(12.5), palette.text);
+                if !native.is_empty() {
+                    Frame::new()
+                        .fill(palette.accent.gamma_multiply(0.16))
+                        .corner_radius(CornerRadius::same(99))
+                        .inner_margin(Margin::symmetric(6, 1))
+                        .show(ui, |ui| {
+                            theme::text(
+                                ui,
+                                crate::i18n::gettext(locale, "Synced"),
+                                theme::semibold(10.0),
+                                palette.accent,
+                            );
+                        });
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let chev = if expanded {
+                        Icon::ChevronUp
+                    } else {
+                        Icon::ChevronDown
+                    };
+                    if theme::icon_button(
+                        ui,
+                        chev,
+                        15.0,
+                        palette.secondary,
+                        palette.text,
+                        crate::i18n::gettext(locale, "Show scheduled messages").as_ref(),
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::ToggleScheduledBanner);
+                    }
+                });
+            });
+            if header.response.interact(Sense::click()).clicked() {
+                app.actions.push(Action::ToggleScheduledBanner);
+            }
+
+            if expanded {
+                ui.add_space(6.0);
+                let mut cancel_local_id: Option<u64> = None;
+                for item in &native {
+                    Frame::new()
+                        .fill(palette.panel)
+                        .stroke(Stroke::new(1.0, palette.outline))
+                        .corner_radius(CornerRadius::same(theme::RADIUS))
+                        .inner_margin(Margin::symmetric(10, 6))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let kind_icon = match item.kind {
+                                    crate::model::NativeScheduledKind::Image => Icon::Image,
+                                    crate::model::NativeScheduledKind::Video => Icon::Video,
+                                    crate::model::NativeScheduledKind::Text => Icon::Clock,
+                                };
+                                theme::icon(ui, kind_icon, 14.0, palette.accent);
+                                ui.vertical(|ui| {
+                                    ui.horizontal(|ui| {
+                                        theme::text(
+                                            ui,
+                                            crate::gb::format_local_short(item.scheduled_at),
+                                            theme::semibold(11.5),
+                                            palette.accent,
+                                        );
+                                        theme::text(
+                                            ui,
+                                            crate::i18n::gettext(locale, "WhatsApp Cloud"),
+                                            theme::regular(10.5),
+                                            palette.dim,
+                                        );
+                                    });
+                                    let shown: String = item.preview.chars().take(120).collect();
+                                    theme::text(ui, shown, theme::regular(12.5), palette.text);
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if theme::icon_button(
+                                        ui,
+                                        Icon::Trash,
+                                        14.0,
+                                        palette.secondary,
+                                        palette.danger,
+                                        crate::i18n::gettext(locale, "Cancel scheduled message")
+                                            .as_ref(),
+                                    )
+                                    .clicked()
+                                    {
+                                        app.actions.push(Action::UnscheduleNativeMessage {
+                                            chat: item.chat.clone(),
+                                            message_id: item.message_id.clone(),
+                                            reveal_key_id: item.reveal_key_id.clone(),
+                                        });
+                                    }
+                                    if !item.preview.is_empty()
+                                        && theme::icon_button(
+                                            ui,
+                                            Icon::Copy,
+                                            14.0,
+                                            palette.secondary,
+                                            palette.text,
+                                            crate::i18n::gettext(locale, "Copy").as_ref(),
+                                        )
+                                        .clicked()
+                                    {
+                                        app.actions.push(Action::CopyText(item.preview.clone()));
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(4.0);
+                }
+                for item in &local {
+                    Frame::new()
+                        .fill(palette.panel)
+                        .stroke(Stroke::new(1.0, palette.outline))
+                        .corner_radius(CornerRadius::same(theme::RADIUS))
+                        .inner_margin(Margin::symmetric(10, 6))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                theme::icon(ui, Icon::Clock, 14.0, palette.secondary);
+                                ui.vertical(|ui| {
+                                    ui.horizontal(|ui| {
+                                        theme::text(
+                                            ui,
+                                            crate::gb::format_local_short(item.send_at),
+                                            theme::semibold(11.5),
+                                            palette.secondary,
+                                        );
+                                        theme::text(
+                                            ui,
+                                            crate::i18n::gettext(locale, "Local PC"),
+                                            theme::regular(10.5),
+                                            palette.dim,
+                                        );
+                                    });
+                                    let shown: String = item.text.chars().take(120).collect();
+                                    theme::text(ui, shown, theme::regular(12.5), palette.text);
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if theme::icon_button(
+                                        ui,
+                                        Icon::Trash,
+                                        14.0,
+                                        palette.secondary,
+                                        palette.danger,
+                                        crate::i18n::gettext(locale, "Cancel scheduled message")
+                                            .as_ref(),
+                                    )
+                                    .clicked()
+                                    {
+                                        cancel_local_id = Some(item.id);
+                                    }
+                                    if !item.text.is_empty()
+                                        && theme::icon_button(
+                                            ui,
+                                            Icon::Copy,
+                                            14.0,
+                                            palette.secondary,
+                                            palette.text,
+                                            crate::i18n::gettext(locale, "Copy").as_ref(),
+                                        )
+                                        .clicked()
+                                    {
+                                        app.actions.push(Action::CopyText(item.text.clone()));
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(4.0);
+                }
+                if let Some(id) = cancel_local_id {
+                    app.settings.gb.scheduled_messages.retain(|m| m.id != id);
+                    app.actions.push(Action::GbSyncSettings);
+                }
+            }
+        });
+    strip_gap(ui);
+}
+
+/// Inline WhatsApp-themed card shown right above the composer when an AI agent
+/// has pending message sends or reactions queued for this conversation.
 /// Draws the composer and queues sends with the originating account and selected mentions.
 fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<bool>) {
     let palette = app.palette;
@@ -1742,6 +1983,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 }),
         )
         .show(ui, |ui| {
+            // Pending WhatsApp-native (synced) & local scheduled messages for this chat.
+            scheduled_messages_banner(app, ui, &chat.id);
             // An upload already under way stays cancellable while messages are
             // selected or if the chat turns read-only.
             upload_strips(app, ui, &chat.id);
@@ -2440,19 +2683,29 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                     } else {
                         Icon::Send
                     };
-                    if theme::circle_button(
+                    let send_tooltip = if app.editing.is_some() {
+                        crate::i18n::gettext(app.locale, "Save edit")
+                    } else {
+                        crate::i18n::gettext(app.locale, "Send (right-click to schedule)")
+                    };
+                    let send_resp = theme::circle_button(
                         ui,
                         icon_kind,
                         button_width,
                         fill,
                         hover,
                         icon,
-                        crate::i18n::gettext(app.locale, "Send").as_ref(),
+                        send_tooltip.as_ref(),
                     )
-                        .tab_stop(Stop::Send)
-                        .clicked()
-                    {
+                    .tab_stop(Stop::Send);
+                    if send_resp.clicked() {
                         send_click = true;
+                    } else if send_resp.secondary_clicked() && app.editing.is_none() {
+                        app.actions.push(Action::OpenScheduleDialog {
+                            chat: chat.id.clone(),
+                            text: app.composer.clone(),
+                            attachment: None,
+                        });
                     }
                 });
                 }
@@ -2678,6 +2931,7 @@ fn composer_tools_menu(app: &mut App, ui: &egui::Ui, chat: &Chat, plus: &egui::R
         let send_location = crate::i18n::gettext(app.locale, "Send location");
         let send_contact = crate::i18n::gettext(app.locale, "Send contact");
         let create_poll = crate::i18n::gettext(app.locale, "Create poll");
+        let schedule_msg = crate::i18n::gettext(app.locale, "Schedule message");
         let width = widgets::menu_width(
             ui,
             &[
@@ -2686,6 +2940,7 @@ fn composer_tools_menu(app: &mut App, ui: &egui::Ui, chat: &Chat, plus: &egui::R
                 send_location.as_ref(),
                 send_contact.as_ref(),
                 create_poll.as_ref(),
+                schedule_msg.as_ref(),
             ],
             true,
         );
@@ -2715,6 +2970,13 @@ fn composer_tools_menu(app: &mut App, ui: &egui::Ui, chat: &Chat, plus: &egui::R
                 if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
                     app.actions
                         .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
+                }
+                if widgets::menu_item(ui, &app.palette, Some(Icon::Clock), &schedule_msg) {
+                    app.actions.push(Action::OpenScheduleDialog {
+                        chat: chat.id.clone(),
+                        text: app.composer.clone(),
+                        attachment: None,
+                    });
                 }
             });
     }

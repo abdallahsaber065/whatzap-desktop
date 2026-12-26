@@ -1639,6 +1639,48 @@ pub enum Command {
         reply_to_message_id: Option<String>,
         reply: tokio::sync::oneshot::Sender<Result<(ChatId, String), String>>,
     },
+    /// Schedules a text, photo, or video message via WhatsApp's native cloud
+    /// scheduler (synced with mobile, delivers even when PC is offline).
+    ScheduleNativeMessage {
+        chat: ChatId,
+        text: String,
+        attachment: Option<PathBuf>,
+        send_at: i64,
+        allow_local_fallback: bool,
+    },
+    /// Cancels an outgoing WhatsApp-native scheduled message on server & mobile.
+    UnscheduleNativeMessage {
+        chat: ChatId,
+        message_id: String,
+        reveal_key_id: String,
+    },
+    /// Reloads pending native scheduled messages from the encrypted archive.
+    LoadNativeScheduled,
+    /// Internal: durably persists a prepared native scheduled message row and
+    /// its reveal key in the encrypted archive BEFORE `publish()` runs.
+    PersistNativeScheduled {
+        row: Box<crate::archive::NativeScheduledRow>,
+        ack: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    /// Internal: finishes a native scheduled publish task on the worker thread.
+    NativeScheduledPublished {
+        chat: ChatId,
+        reveal_key_id: String,
+        text: String,
+        attachment: Option<PathBuf>,
+        send_at: i64,
+        allow_local_fallback: bool,
+        outcome: Result<crate::model::NativeScheduledStatus, String>,
+        fallback_eligible: bool,
+    },
+    /// Internal: finishes an unschedule task on the worker thread.
+    NativeUnscheduledDone {
+        chat: ChatId,
+        reveal_key_id: String,
+        result: Result<(), String>,
+    },
+    /// Internal: delivers refreshed WhatsApp scheduled-message AB capabilities.
+    ScheduledCapabilitiesLoaded(crate::model::ScheduledCapabilities),
 }
 
 /// The warning shown when the phone leaves a reader's request for older
@@ -2255,6 +2297,25 @@ pub enum Event {
         succeeded: Vec<ChatId>,
         failed: Vec<(ChatId, String)>,
     },
+    /// Updated snapshot of all outgoing WhatsApp-native scheduled messages for this account.
+    NativeScheduledList(Vec<crate::model::NativeScheduledMessage>),
+    /// Outcome of scheduling a native message (includes fallback signal when
+    /// WhatsApp cloud scheduling is disabled or outside the server window).
+    NativeScheduledResult {
+        chat: ChatId,
+        text: String,
+        send_at: i64,
+        result: Result<(), String>,
+        fallback_to_local: bool,
+    },
+    /// Outcome of unscheduling a native message.
+    NativeUnscheduledResult {
+        chat: ChatId,
+        reveal_key_id: String,
+        result: Result<(), String>,
+    },
+    /// Server-advertised WhatsApp scheduled-message capabilities for this account.
+    ScheduledCapabilities(crate::model::ScheduledCapabilities),
 }
 
 /// A change to a group's info, as sent to WhatsApp.

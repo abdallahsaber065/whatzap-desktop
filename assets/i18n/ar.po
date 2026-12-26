@@ -11706,3 +11706,75 @@ msgstr "{agent} يريد إرسال: {summary}"
 
 msgid "{name} reacted {emoji} to \"{text}\""
 msgstr "{name} تفاعل بـ {emoji} على \"{text}\""
+
+msgid "1 scheduled message · {time}"
+msgstr "رسالة مجدولة واحدة · {time}"
+
+msgid "Approved {count} selected requests"
+msgstr "تمت الموافقة على {count} طلبات محددة"
+
+msgid "Cancel scheduled message"
+msgstr "إلغاء الرسالة المجدولة"
+
+msgid "Chat actions"
+msgstr "إجراءات الدردشة"
+
+msgid "Dismissed {count} selected requests"
+msgstr "تم رفض {count} طلبات محددة"
+
+msgid "Local"
+msgstr "محلي"
+
+msgid "Local PC"
+msgstr "الحاسوب المحلي"
+
+msgid "Optional caption…"
+msgstr "تسمية توضيحية اختيارية…"
+
+msgid "Outside WhatsApp cloud window · Local fallback"
+msgstr "خارج نافذة سحابة واتساب · بديل محلي"
+
+msgid "Schedule media"
+msgstr "جدولة وسائط"
+
+msgid "Schedule message"
+msgstr "جدولة رسالة"
+
+msgid "Scheduled"
+msgstr "المجدولة"
+
+msgid "Scheduled for: {time}"
+msgstr "مجدولة في: {time}"
+
+msgid "Send (right-click to schedule)"
+msgstr "إرسال (انقر باليمين للجدولة)"
+
+msgid "Sent automatically at the scheduled time while WhatZap Desktop is open (also available in the chat menu)."
+msgstr "يُرسل تلقائياً في الوقت المجدول أثناء فتح WhatZap Desktop (متاح أيضاً في قائمة الدردشة)."
+
+msgid "Show scheduled messages"
+msgstr "إظهار الرسائل المجدولة"
+
+msgid "Synced"
+msgstr "متزامن"
+
+msgid "Tomorrow 09:00"
+msgstr "غداً 09:00"
+
+msgid "Tonight 21:00"
+msgstr "الليلة 21:00"
+
+msgid "WhatsApp Cloud"
+msgstr "سحابة واتساب"
+
+msgid "WhatsApp Cloud · Synced with phone"
+msgstr "سحابة واتساب · متزامن مع الهاتف"
+
+msgid "Will try WhatsApp Cloud sync (with local fallback)"
+msgstr "سيُجرَّب التزامن مع سحابة واتساب (مع بديل محلي)"
+
+msgid "{count} scheduled messages · Next: {time}"
+msgstr "{count} رسائل مجدولة · التالية: {time}"
+
+msgid "Review before WhatZap Desktop runs this action"
+msgstr "راجع هذا الإجراء قبل أن ينفّذه WhatZap Desktop"

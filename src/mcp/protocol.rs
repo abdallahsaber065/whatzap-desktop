@@ -531,6 +531,7 @@ pub fn tools_list() -> Value {
     });
     if let Some(arr) = out.get_mut("tools").and_then(Value::as_array_mut) {
         arr.extend(webhook_tool_definitions());
+        arr.extend(synced_action_tool_definitions());
     }
     out
 }
@@ -544,6 +545,238 @@ fn webhook_delay_properties() -> Value {
         "typing_extend_enabled": { "type": "boolean", "description": "When the countdown ends while the contact is still typing, wait longer (default true)" },
         "typing_extend_secs": { "type": "integer", "minimum": 5, "maximum": 600, "description": "Seconds added each time the contact is still typing at the end of the countdown (default 60, 10 minutes at most in total)" }
     })
+}
+
+fn synced_action_tool_definitions() -> Vec<Value> {
+    vec![
+        json!({
+                "name": "delete_draft",
+                "description": "Clear an unsent composer draft in a chat. Requires Full access on the target chat and write permission on the agent.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id"],
+                    "properties": {
+                        "chat_id": { "type": "string" }
+                    }
+                }
+            }),
+        json!({
+                "name": "list_scheduled_messages",
+                "description": "List outgoing WhatsApp-native scheduled messages (synced between mobile and PC), optionally filtered by chat_id, excluding locked and blocked chats.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "chat_id": { "type": "string" }
+                    }
+                }
+            }),
+        json!({
+                "name": "schedule_message",
+                "description": "Schedule a WhatsApp text message for future delivery (synced with mobile via WhatsApp native scheduled messages, or local fallback). Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "text", "send_at"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "text": { "type": "string", "minLength": 1, "maxLength": 4096 },
+                        "send_at": { "type": "integer", "description": "Future Unix timestamp in seconds." },
+                        "allow_local_fallback": { "type": "boolean", "default": true }
+                    }
+                }
+            }),
+        json!({
+                "name": "cancel_scheduled_message",
+                "description": "Cancel an outgoing scheduled message on WhatsApp servers and sync cancellation to mobile. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "message_id", "reveal_key_id"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "message_id": { "type": "string" },
+                        "reveal_key_id": { "type": "string" }
+                    }
+                }
+            }),
+        json!({
+                "name": "edit_message",
+                "description": "Edit an already-sent outgoing text message in a chat. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "message_id", "text"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "message_id": { "type": "string" },
+                        "text": { "type": "string", "minLength": 1, "maxLength": 4096 }
+                    }
+                }
+            }),
+        json!({
+                "name": "delete_message",
+                "description": "Delete a message either 'for_me' or 'for_everyone'. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "message_id", "scope"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "message_id": { "type": "string" },
+                        "scope": { "type": "string", "enum": ["for_me", "for_everyone"] }
+                    }
+                }
+            }),
+        json!({
+                "name": "forward_message",
+                "description": "Forward a message from one allowed chat to another Full-access chat. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["from_chat_id", "message_id", "to_chat_id"],
+                    "properties": {
+                        "from_chat_id": { "type": "string" },
+                        "message_id": { "type": "string" },
+                        "to_chat_id": { "type": "string" }
+                    }
+                }
+            }),
+        json!({
+                "name": "star_message",
+                "description": "Star or unstar a message in an allowed chat. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "message_id", "starred"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "message_id": { "type": "string" },
+                        "starred": { "type": "boolean" }
+                    }
+                }
+            }),
+        json!({
+                "name": "pin_message",
+                "description": "Pin or unpin a message inside a chat. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "message_id", "pinned"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "message_id": { "type": "string" },
+                        "pinned": { "type": "boolean" }
+                    }
+                }
+            }),
+        json!({
+                "name": "send_poll",
+                "description": "Create and send a WhatsApp poll in a chat (2 to 12 options). Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "question", "options"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "question": { "type": "string", "minLength": 1, "maxLength": 255 },
+                        "options": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 12,
+                            "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+                        },
+                        "allow_multiple": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+        json!({
+                "name": "vote_poll",
+                "description": "Vote on a poll message using zero-based option indices. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id", "message_id", "option_indices"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "message_id": { "type": "string" },
+                        "option_indices": {
+                            "type": "array",
+                            "items": { "type": "integer", "minimum": 0 }
+                        }
+                    }
+                }
+            }),
+        json!({
+                "name": "set_chat_state",
+                "description": "Update chat pin, archive, favorite, or mute state (synced with phone). Pass muted_until=null to unmute, 0 for indefinite mute, or Unix timestamp. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["chat_id"],
+                    "properties": {
+                        "chat_id": { "type": "string" },
+                        "pinned": { "type": "boolean" },
+                        "archived": { "type": "boolean" },
+                        "favorite": { "type": "boolean" },
+                        "muted_until": { "type": ["integer", "null"] }
+                    }
+                }
+            }),
+        json!({
+                "name": "list_statuses",
+                "description": "List active WhatsApp Status updates from allowed contacts (and optionally your own), excluding locked and blocked contacts.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "sender_id": { "type": "string" },
+                        "include_own": { "type": "boolean", "default": true },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+                    }
+                }
+            }),
+        json!({
+                "name": "publish_text_status",
+                "description": "Publish a text Status update to WhatsApp. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["text"],
+                    "properties": {
+                        "text": { "type": "string", "minLength": 1, "maxLength": 700 },
+                        "background_argb": { "type": "integer" }
+                    }
+                }
+            }),
+        json!({
+                "name": "like_status",
+                "description": "Like or unlike a contact's WhatsApp Status update. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["status_id", "sender_id"],
+                    "properties": {
+                        "status_id": { "type": "string" },
+                        "sender_id": { "type": "string" },
+                        "like": { "type": "boolean", "default": true }
+                    }
+                }
+            }),
+        json!({
+                "name": "delete_status",
+                "description": "Delete one of your own published WhatsApp Status updates. Subject to user approval popup.",
+                "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": true },
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["status_id"],
+                    "properties": {
+                        "status_id": { "type": "string" }
+                    }
+                }
+            }),
+    ]
 }
 
 fn webhook_tool_definitions() -> Vec<Value> {
