@@ -221,6 +221,28 @@ impl Worker {
                 from_chat_id,
                 message_ids,
             } => self.mcp_forward_limit(&from_chat_id, &message_ids),
+            McpReadRequest::ListScheduledMessages {
+                chat_id,
+                blocked_chats,
+                allowed_only,
+            } => self.mcp_list_scheduled_messages(
+                chat_id.as_deref(),
+                &blocked_chats,
+                allowed_only.as_ref(),
+            ),
+            McpReadRequest::ListStatuses {
+                sender_id,
+                include_own,
+                limit,
+                blocked_chats,
+                allowed_only,
+            } => self.mcp_list_statuses(
+                sender_id.as_deref(),
+                include_own,
+                limit,
+                &blocked_chats,
+                allowed_only.as_ref(),
+            ),
         };
         let _ = reply.send(result);
     }
@@ -1593,6 +1615,131 @@ impl Worker {
         }))
     }
 
+    fn mcp_list_scheduled_messages(
+        &self,
+        chat_id: Option<&str>,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+    ) -> Result<Value, String> {
+        let locked_chats: HashSet<ChatId> = self
+            .archive
+            .chats()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.locked)
+            .map(|c| c.id)
+            .collect();
+        if let Some(cid) = chat_id
+            && !Self::chat_allowed(cid, locked_chats.contains(cid), blocked_chats, allowed_only)
+        {
+            return Err("Access to this chat is blocked".to_string());
+        }
+        let rows = self
+            .archive
+            .list_native_scheduled(chat_id)
+            .map_err(|e| format!("Archive error: {e}"))?;
+        let items: Vec<Value> = rows
+            .into_iter()
+            .filter(|r| {
+                Self::chat_allowed(
+                    &r.chat,
+                    locked_chats.contains(&r.chat),
+                    blocked_chats,
+                    allowed_only,
+                )
+            })
+            .map(|r| {
+                json!({
+                    "chat_id": r.chat,
+                    "message_id": r.message_id,
+                    "reveal_key_id": r.reveal_key_id,
+                    "scheduled_at": r.scheduled_at,
+                    "kind": format!("{:?}", r.kind).to_lowercase(),
+                    "preview": r.preview,
+                    "caption": r.caption,
+                    "status": format!("{:?}", r.status).to_lowercase(),
+                    "created_at": r.created_at,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "count": items.len(),
+            "scheduled_messages": items,
+        }))
+    }
+
+    fn mcp_list_statuses(
+        &self,
+        sender_id: Option<&str>,
+        include_own: bool,
+        limit: usize,
+        blocked_chats: &HashSet<ChatId>,
+        allowed_only: Option<&HashSet<ChatId>>,
+    ) -> Result<Value, String> {
+        let locked_chats: HashSet<ChatId> = self
+            .archive
+            .chats()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.locked)
+            .map(|c| c.id)
+            .collect();
+        if let Some(sid) = sender_id
+            && !Self::chat_allowed(sid, locked_chats.contains(sid), blocked_chats, allowed_only)
+        {
+            return Err("Access to this contact is blocked".to_string());
+        }
+        let mut gb = crate::gb::GbRuntimeState::default();
+        if let Some(state_dir) = self.dirs.state.parent().and_then(|p| p.parent()) {
+            let candidate = state_dir.join("statuses.json");
+            if candidate.exists() {
+                gb.load_statuses(&candidate);
+            }
+        }
+        let me_ids: Vec<&str> = [self.me_pn.as_deref(), self.me_lid.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        let items: Vec<Value> = gb
+            .statuses
+            .into_iter()
+            .filter(|st| {
+                let is_own = me_ids.iter().any(|m| *m == st.sender);
+                if let Some(sid) = sender_id
+                    && st.sender != sid
+                {
+                    return false;
+                }
+                if is_own {
+                    return include_own;
+                }
+                Self::chat_allowed(
+                    &st.sender,
+                    locked_chats.contains(&st.sender),
+                    blocked_chats,
+                    allowed_only,
+                )
+            })
+            .take(limit)
+            .map(|st| {
+                json!({
+                    "status_id": st.id,
+                    "sender_id": st.sender,
+                    "sender_name": st.sender_name,
+                    "timestamp": st.timestamp,
+                    "kind": format!("{:?}", st.kind).to_lowercase(),
+                    "text": st.text,
+                    "viewed": st.viewed,
+                    "liked": st.liked,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "count": items.len(),
+            "statuses": items,
+        }))
+    }
+
     /// Triggers an on-demand attachment download for the MCP `download_media` tool.
     pub(super) fn handle_mcp_download_media(
         &mut self,
@@ -1886,6 +2033,18 @@ impl Worker {
             })));
             return;
         }
+        if let McpWriteRequest::DeleteDraft { chat_id } = request {
+            if let Err(err) = self.archive.clear_draft(&chat_id) {
+                let _ = reply.send(Err(format!("Archive error: {err}")));
+                return;
+            }
+            self.emit(Event::Drafts(self.archive.drafts().unwrap_or_default()));
+            let _ = reply.send(Ok(json!({
+                "status": "draft_deleted",
+                "chat_id": chat_id,
+            })));
+            return;
+        }
         if self.connected_client().is_none() {
             let _ = reply.send(Err(
                 "WhatZap Desktop is not connected to WhatsApp".to_string()
@@ -1902,7 +2061,25 @@ impl Worker {
             | McpWriteRequest::SendBatch { chat_id, .. } => {
                 Some((chat_id.as_str(), "Blocked: target chat is locked"))
             }
-            McpWriteRequest::SaveDraft { .. } => None,
+            McpWriteRequest::ScheduleMessage { chat_id, .. }
+            | McpWriteRequest::CancelScheduledMessage { chat_id, .. }
+            | McpWriteRequest::EditMessage { chat_id, .. }
+            | McpWriteRequest::DeleteMessage { chat_id, .. }
+            | McpWriteRequest::StarMessage { chat_id, .. }
+            | McpWriteRequest::PinMessage { chat_id, .. }
+            | McpWriteRequest::SendPoll { chat_id, .. }
+            | McpWriteRequest::VotePoll { chat_id, .. }
+            | McpWriteRequest::SetChatState { chat_id, .. } => {
+                Some((chat_id.as_str(), "Blocked: target chat is locked"))
+            }
+            McpWriteRequest::ForwardMessage { from_chat_id, .. } => {
+                Some((from_chat_id.as_str(), "Blocked: source chat is locked"))
+            }
+            McpWriteRequest::PublishStatus { .. }
+            | McpWriteRequest::LikeStatus { .. }
+            | McpWriteRequest::DeleteStatus { .. }
+            | McpWriteRequest::SaveDraft { .. }
+            | McpWriteRequest::DeleteDraft { .. } => None,
         };
         if let Some((chat_id, error)) = locked_check
             && self
@@ -1983,6 +2160,34 @@ impl Worker {
                     "chat_id": chat_id,
                     "message_id": message_id,
                     "emoji": emoji,
+                })));
+            }
+            McpWriteRequest::SaveDraft { chat_id, text } => {
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    let _ = reply.send(Err("Draft text cannot be empty".to_string()));
+                    return;
+                }
+                if let Err(err) = self.archive.set_draft(&chat_id, trimmed, crate::util::now()) {
+                    let _ = reply.send(Err(format!("Archive error: {err}")));
+                    return;
+                }
+                self.emit(Event::Drafts(self.archive.drafts().unwrap_or_default()));
+                let _ = reply.send(Ok(json!({
+                    "status": "saved_as_draft",
+                    "chat_id": chat_id,
+                    "text": trimmed,
+                })));
+            }
+            McpWriteRequest::DeleteDraft { chat_id } => {
+                if let Err(err) = self.archive.clear_draft(&chat_id) {
+                    let _ = reply.send(Err(format!("Archive error: {err}")));
+                    return;
+                }
+                self.emit(Event::Drafts(self.archive.drafts().unwrap_or_default()));
+                let _ = reply.send(Ok(json!({
+                    "status": "draft_deleted",
+                    "chat_id": chat_id,
                 })));
             }
             McpWriteRequest::ForwardMessages {
@@ -2150,7 +2355,242 @@ impl Worker {
                     "results": results,
                 })));
             }
-            McpWriteRequest::SaveDraft { .. } => unreachable!(),
+                    McpWriteRequest::ScheduleMessage {
+                        chat_id,
+                        text,
+                        send_at,
+                        allow_local_fallback,
+                    } => {
+                        self.schedule_native_message(
+                            chat_id.clone(),
+                            text,
+                            None,
+                            send_at,
+                            allow_local_fallback,
+                        );
+                        let _ = reply.send(Ok(json!({
+                            "status": "scheduled",
+                            "chat_id": chat_id,
+                            "send_at": send_at,
+                        })));
+                    }
+                    McpWriteRequest::CancelScheduledMessage {
+                        chat_id,
+                        message_id,
+                        reveal_key_id,
+                    } => {
+                        self.unschedule_native_message(
+                            chat_id.clone(),
+                            message_id.clone(),
+                            reveal_key_id.clone(),
+                        );
+                        let _ = reply.send(Ok(json!({
+                            "status": "unschedule_requested",
+                            "chat_id": chat_id,
+                            "message_id": message_id,
+                            "reveal_key_id": reveal_key_id,
+                        })));
+                    }
+                    McpWriteRequest::EditMessage {
+                        chat_id,
+                        message_id,
+                        text,
+                    } => {
+                        self.edit_text(chat_id.clone(), message_id.clone(), text, Vec::new());
+                        let _ = reply.send(Ok(json!({
+                            "status": "edited",
+                            "chat_id": chat_id,
+                            "message_id": message_id,
+                        })));
+                    }
+                    McpWriteRequest::DeleteMessage {
+                        chat_id,
+                        message_id,
+                        for_everyone,
+                    } => {
+                        if for_everyone {
+                            self.revoke(chat_id.clone(), message_id.clone());
+                        } else {
+                            self.delete_message_for_me(chat_id.clone(), message_id.clone());
+                        }
+                        let _ = reply.send(Ok(json!({
+                            "status": "deleted",
+                            "chat_id": chat_id,
+                            "message_id": message_id,
+                            "scope": if for_everyone { "for_everyone" } else { "for_me" },
+                        })));
+                    }
+                    McpWriteRequest::ForwardMessage {
+                        from_chat_id,
+                        message_id,
+                        to_chat_id,
+                    } => {
+                        self.forward_messages_with_options(
+                            from_chat_id.clone(),
+                            vec![message_id.clone()],
+                            to_chat_id.clone(),
+                            false,
+                        );
+                        let _ = reply.send(Ok(json!({
+                            "status": "forwarded",
+                            "from_chat_id": from_chat_id,
+                            "message_id": message_id,
+                            "to_chat_id": to_chat_id,
+                        })));
+                    }
+                    McpWriteRequest::StarMessage {
+                        chat_id,
+                        message_id,
+                        starred,
+                    } => {
+                        self.set_star(chat_id.clone(), message_id.clone(), starred);
+                        let _ = reply.send(Ok(json!({
+                            "status": "updated",
+                            "chat_id": chat_id,
+                            "message_id": message_id,
+                            "starred": starred,
+                        })));
+                    }
+                    McpWriteRequest::PinMessage {
+                        chat_id,
+                        message_id,
+                        pinned,
+                    } => {
+                        self.set_pin(chat_id.clone(), message_id.clone(), if pinned { Some(crate::model::PinDuration::Days7) } else { None });
+                        let _ = reply.send(Ok(json!({
+                            "status": "updated",
+                            "chat_id": chat_id,
+                            "message_id": message_id,
+                            "pinned": pinned,
+                        })));
+                    }
+                    McpWriteRequest::SendPoll {
+                        chat_id,
+                        question,
+                        options,
+                        allow_multiple,
+                    } => {
+                        self.create_poll(
+                            chat_id.clone(),
+                            crate::model::PollDraft {
+                                question: question.clone(),
+                                options,
+                                multiple: allow_multiple,
+                            },
+                        );
+                        let _ = reply.send(Ok(json!({
+                            "status": "poll_sent",
+                            "chat_id": chat_id,
+                            "question": question,
+                        })));
+                    }
+                    McpWriteRequest::VotePoll {
+                        chat_id,
+                        message_id,
+                        option_indices,
+                    } => {
+                        self.vote_poll(chat_id.clone(), message_id.clone(), option_indices.clone());
+                        let _ = reply.send(Ok(json!({
+                            "status": "voted",
+                            "chat_id": chat_id,
+                            "message_id": message_id,
+                            "option_indices": option_indices,
+                        })));
+                    }
+                    McpWriteRequest::SetChatState {
+                        chat_id,
+                        pinned,
+                        archived,
+                        favorite,
+                        muted_until,
+                    } => {
+                        if let Some(pin) = pinned {
+                            let _ = self.archive.set_pinned(&chat_id, pin);
+                            self.emit_chat(&chat_id);
+                            self.tell_phone(&chat_id, move |client, jid| async move {
+                                if pin {
+                                    client.chat_actions().pin_chat(&jid).await
+                                } else {
+                                    client.chat_actions().unpin_chat(&jid).await
+                                }
+                                .map_err(|error| error.to_string())
+                            });
+                        }
+                        if let Some(arch) = archived {
+                            self.archive_on_phone(&chat_id, arch);
+                        }
+                        if let Some(fav) = favorite {
+                            self.set_favorite_chat(&chat_id, fav);
+                        }
+                        if let Some(until) = muted_until {
+                            let _ = self.archive.set_muted(&chat_id, until);
+                            self.emit_chat(&chat_id);
+                            let channel = chat_id.ends_with("@newsletter");
+                            self.tell_phone(&chat_id, move |client, jid| async move {
+                                if channel
+                                    && let Err(error) = client
+                                        .newsletter()
+                                        .set_admin_mute(&jid, until.is_some())
+                                        .await
+                                {
+                                    log::debug!("channel mute not sent: {error}");
+                                }
+                                match until {
+                                    None => client.chat_actions().unmute_chat(&jid).await,
+                                    Some(0) => client.chat_actions().mute_chat(&jid).await,
+                                    Some(seconds) => {
+                                        client
+                                            .chat_actions()
+                                            .mute_chat_until(&jid, seconds * 1000)
+                                            .await
+                                    }
+                                }
+                                .map_err(|error| error.to_string())
+                            });
+                        }
+                        let _ = reply.send(Ok(json!({
+                            "status": "updated",
+                            "chat_id": chat_id,
+                            "pinned": pinned,
+                            "archived": archived,
+                            "favorite": favorite,
+                            "muted_until": muted_until,
+                        })));
+                    }
+                    McpWriteRequest::PublishStatus {
+                        text,
+                        background_argb,
+                    } => {
+                        self.publish_status_text(
+                            text,
+                            background_argb,
+                            crate::gb::StatusTextFont::Sans,
+                            crate::gb::StatusAudienceSpec::default(),
+                        );
+                        let _ = reply.send(Ok(json!({
+                            "status": "published",
+                        })));
+                    }
+                    McpWriteRequest::LikeStatus {
+                        status_id,
+                        sender_id,
+                        like,
+                    } => {
+                        self.like_status(sender_id.clone(), status_id.clone(), like);
+                        let _ = reply.send(Ok(json!({
+                            "status": "updated",
+                            "status_id": status_id,
+                            "sender_id": sender_id,
+                            "like": like,
+                        })));
+                    }
+                    McpWriteRequest::DeleteStatus { status_id } => {
+                        self.delete_status(status_id.clone(), Vec::new());
+                        let _ = reply.send(Ok(json!({
+                            "status": "deleted",
+                            "status_id": status_id,
+                        })));
+                    }
         }
     }
 

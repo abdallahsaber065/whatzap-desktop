@@ -408,6 +408,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         selected_size.is_some_and(|size| size > crate::model::WHATSAPP_MAX_DOCUMENT_BYTES);
     let mut edit_tool: Option<crate::model::PictureEditTool> = None;
     let mut close = false;
+    let mut schedule_media: Option<std::path::PathBuf> = None;
     let mut toggle_documents: Option<bool> = None;
     let mut toggle_photo_hd: Option<bool> = None;
     let mut toggle_view_once: Option<bool> = None;
@@ -517,6 +518,36 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 {
                     close = true;
                 }
+            }
+            let schedulable_media = if !as_documents {
+                match &item.item {
+                    Pending::File(path)
+                        if crate::backend::status_publisher::is_video_path(path)
+                            || mime_guess2::from_path(path)
+                                .first_or_octet_stream()
+                                .type_()
+                                == "image" =>
+                    {
+                        Some(path.clone())
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some(media_path) = schedulable_media
+                && theme::icon_button(
+                    ui,
+                    Icon::Clock,
+                    16.0,
+                    palette.secondary,
+                    palette.accent,
+                    &crate::i18n::gettext(locale, "Schedule media"),
+                )
+                .clicked()
+            {
+                schedule_media = Some(media_path);
+                close = true;
             }
             if let Some(size) = selected_size {
                 let size_color = if exceeds_limit {
@@ -951,6 +982,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if let Some(tool) = edit_tool {
         app.actions
             .push(Action::EditPictureWithTool { target, tool });
+    }
+    if let Some(media_path) = schedule_media
+        && let Some(chat_id) = app.open_chat.clone()
+    {
+        app.actions.push(Action::OpenScheduleDialog {
+            chat: chat_id,
+            text: app.composer.clone(),
+            attachment: Some(media_path),
+        });
     }
     if close {
         app.video.stop();

@@ -890,10 +890,14 @@ fn productivity_section(app: &App) -> Section {
             );
             theme::text(
                 ui,
-                gettext(app.locale, "Sent automatically at the scheduled time while WhatZap Desktop is open (also available in the chat menu)."),
+                gettext(
+                    app.locale,
+                    "WhatsApp Cloud scheduled messages sync with your phone and deliver even when this PC is offline. Local messages send while WhatZap Desktop is running.",
+                ),
                 theme::regular(12.0),
                 palette.secondary,
             );
+            let native_items = app.native_scheduled.clone();
             let account_id = &app.account().id;
             let account_count = app.accounts.len();
             let scheduled: Vec<crate::gb::ScheduledMessage> = app
@@ -910,12 +914,67 @@ fn productivity_section(app: &App) -> Section {
                 })
                 .cloned()
                 .collect();
-            if scheduled.is_empty() {
-                theme::text(ui, gettext(app.locale, "No scheduled messages."), theme::regular(12.0), palette.dim);
+            if native_items.is_empty() && scheduled.is_empty() {
+                theme::text(
+                    ui,
+                    gettext(app.locale, "No scheduled messages."),
+                    theme::regular(12.0),
+                    palette.dim,
+                );
             } else {
+                for item in &native_items {
+                    let chat_label = app
+                        .chat(&item.chat)
+                        .map(|c| app.chat_title(c))
+                        .unwrap_or_else(|| app.display_name(&item.chat));
+                    ui.horizontal_wrapped(|ui| {
+                        egui::Frame::new()
+                            .fill(palette.accent.gamma_multiply(0.16))
+                            .corner_radius(CornerRadius::same(99))
+                            .inner_margin(Margin::symmetric(6, 2))
+                            .show(ui, |ui| {
+                                theme::text(
+                                    ui,
+                                    gettext(app.locale, "Synced"),
+                                    theme::semibold(10.5),
+                                    palette.accent,
+                                );
+                            });
+                        theme::text(
+                            ui,
+                            format!(
+                                "{} • {} • {}",
+                                crate::gb::format_local_short(item.scheduled_at),
+                                chat_label,
+                                item.preview
+                            ),
+                            theme::regular(12.5),
+                            palette.text,
+                        );
+                        if ui.small_button(gettext(app.locale, "Cancel")).clicked() {
+                            app.actions.push(Action::UnscheduleNativeMessage {
+                                chat: item.chat.clone(),
+                                message_id: item.message_id.clone(),
+                                reveal_key_id: item.reveal_key_id.clone(),
+                            });
+                        }
+                    });
+                }
                 let mut cancel_id = None;
                 for item in &scheduled {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        egui::Frame::new()
+                            .fill(palette.surface_active)
+                            .corner_radius(CornerRadius::same(99))
+                            .inner_margin(Margin::symmetric(6, 2))
+                            .show(ui, |ui| {
+                                theme::text(
+                                    ui,
+                                    gettext(app.locale, "Local"),
+                                    theme::semibold(10.5),
+                                    palette.secondary,
+                                );
+                            });
                         theme::text(
                             ui,
                             format!(
@@ -947,8 +1006,11 @@ fn productivity_section(app: &App) -> Section {
                 )
                 .clicked()
             {
-                app.actions
-                    .push(Action::ShowDialog(Dialog::GbScheduleMessage(open)));
+                app.actions.push(Action::OpenScheduleDialog {
+                    chat: open,
+                    text: app.composer.clone(),
+                    attachment: None,
+                });
             }
 
             ui.add_space(6.0);
@@ -8219,49 +8281,230 @@ fn show_schedule_dialog(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         .chat(chat)
         .map(|c| app.chat_title(c))
         .unwrap_or_else(|| app.display_name(chat));
-    theme::text(
-        ui,
-        gettext(locale, "Schedule message for {name}").replace("{name}", &name),
-        theme::semibold(16.0),
-        palette.text,
-    );
+    let caps = app.scheduled_capabilities;
+    let now = crate::util::now();
+    let max_mins = (caps.max_secs / 60).clamp(60, 20_160) as u32;
+    let delay_secs = i64::from(app.gb.draft_sched_minutes.max(1)) * 60;
+    let send_at = now.saturating_add(delay_secs);
+    let in_native_window =
+        (delay_secs as u64) >= caps.min_secs && (delay_secs as u64) <= caps.max_secs;
+    let has_attachment = app.schedule_draft_attachment.is_some();
+    let native_ready = caps.enabled && in_native_window && (!has_attachment || caps.media_enabled);
+
+    ui.horizontal(|ui| {
+        theme::icon(ui, Icon::Clock, 18.0, palette.accent);
+        theme::text(
+            ui,
+            gettext(locale, "Schedule message for {name}").replace("{name}", &name),
+            theme::semibold(16.0),
+            palette.text,
+        );
+    });
+    ui.add_space(4.0);
+
+    // Live delivery mode indicator: WhatsApp Cloud Sync vs Local Desktop fallback.
+    egui::Frame::new()
+        .fill(if native_ready {
+            palette.accent.gamma_multiply(0.14)
+        } else {
+            palette.surface
+        })
+        .stroke(Stroke::new(
+            1.0,
+            if native_ready {
+                palette.accent.gamma_multiply(0.45)
+            } else {
+                palette.outline
+            },
+        ))
+        .corner_radius(CornerRadius::same(theme::RADIUS))
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let (badge_icon, badge_color, title, sub) = if native_ready {
+                (
+                    Icon::CheckCheck,
+                    palette.accent,
+                    gettext(locale, "WhatsApp Cloud · Synced with phone"),
+                    gettext(
+                        locale,
+                        "Stored on WhatsApp servers and delivered automatically even if your PC is offline.",
+                    ),
+                )
+            } else if !caps.enabled {
+                (
+                    Icon::Clock,
+                    palette.secondary,
+                    gettext(locale, "Will try WhatsApp Cloud sync (with local fallback)"),
+                    gettext(
+                        locale,
+                        "If WhatsApp cloud scheduling is not yet rolled out for this account, WhatZap Desktop will send it locally while open.",
+                    ),
+                )
+            } else {
+                (
+                    Icon::Clock,
+                    palette.warning,
+                    gettext(locale, "Outside WhatsApp cloud window · Local fallback"),
+                    gettext(
+                        locale,
+                        "WhatsApp cloud sync supports 10 min to 14 days ahead; shorter times use local desktop scheduling.",
+                    ),
+                )
+            };
+            ui.horizontal(|ui| {
+                theme::icon(ui, badge_icon, 14.0, badge_color);
+                theme::text(ui, title, theme::semibold(12.0), badge_color);
+            });
+            theme::paragraph(ui, sub, theme::regular(11.5), palette.secondary);
+        });
+
+    ui.add_space(6.0);
+    if let Some(ref att) = app.schedule_draft_attachment.clone() {
+        let fname = att
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| att.display().to_string());
+        egui::Frame::new()
+            .fill(palette.surface)
+            .stroke(Stroke::new(1.0, palette.outline))
+            .corner_radius(CornerRadius::same(theme::RADIUS))
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    theme::icon(ui, Icon::Image, 15.0, palette.accent);
+                    theme::text(ui, fname, theme::medium(12.5), palette.text);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if theme::icon_button(
+                            ui,
+                            Icon::X,
+                            14.0,
+                            palette.secondary,
+                            palette.danger,
+                            gettext(locale, "Remove attachment").as_ref(),
+                        )
+                        .clicked()
+                        {
+                            app.schedule_draft_attachment = None;
+                        }
+                    });
+                });
+            });
+        ui.add_space(4.0);
+    }
+
+    let hint = if app.schedule_draft_attachment.is_some() {
+        gettext(locale, "Optional caption…")
+    } else {
+        gettext(locale, "Message to send…")
+    };
     ui.add(
         egui::TextEdit::multiline(&mut app.gb.draft_sched_text)
-            .hint_text(gettext(app.locale, "Message to send…").as_ref())
+            .hint_text(hint.as_ref())
             .desired_width(f32::INFINITY)
             .desired_rows(3)
             .font(theme::regular(13.0))
             .text_color(palette.text),
     );
+    ui.add_space(6.0);
+
+    // Smart mobile-style quick presets (15m, 1h, Tonight 21:00, Tomorrow 09:00, 24h).
+    let tz = jiff::tz::TimeZone::system();
+    let local_now = jiff::Timestamp::from_second(now)
+        .ok()
+        .map(|t| t.to_zoned_datetime(tz));
+    let tonight_mins = local_now.as_ref().and_then(|z| {
+        let cur_mins = i32::from(z.hour()) * 60 + i32::from(z.minute());
+        let diff = 21 * 60 - cur_mins;
+        (diff >= 10).then_some(diff as u32)
+    });
+    let tomorrow_9am_mins = local_now.as_ref().map(|z| {
+        let cur_mins = i32::from(z.hour()) * 60 + i32::from(z.minute());
+        ((24 + 9) * 60 - cur_mins).max(10) as u32
+    });
+
     ui.horizontal_wrapped(|ui| {
         theme::text(
             ui,
-            gettext(app.locale, "Send in:"),
+            gettext(locale, "Send in:"),
             theme::regular(12.5),
             palette.secondary,
         );
         ui.add(
             egui::DragValue::new(&mut app.gb.draft_sched_minutes)
-                .range(1..=10_080)
+                .range(1..=max_mins)
                 .suffix(" min"),
         );
-        for (lbl, mins) in [("5m", 5), ("15m", 15), ("1h", 60), ("24h", 1440)] {
-            if ui.small_button(lbl).clicked() {
+        for (lbl, mins) in [
+            ("15m", 15u32),
+            ("1h", 60),
+            ("3h", 180),
+            ("24h", 1440),
+        ] {
+            if theme::soft_button(ui, &palette, None, lbl, app.gb.draft_sched_minutes == mins)
+                .clicked()
+            {
                 app.gb.draft_sched_minutes = mins;
             }
         }
-    });
-    ui.horizontal(|ui| {
-        if theme::pill_button(ui, &palette, &gettext(app.locale, "Schedule"), true).clicked() {
-            let text = std::mem::take(&mut app.gb.draft_sched_text);
-            let delay = i64::from(app.gb.draft_sched_minutes.max(1)) * 60;
-            app.actions.push(Action::GbAddScheduled {
-                chat: chat.to_owned(),
-                text,
-                delay_secs: delay,
-            });
+        if let Some(mins) = tonight_mins
+            && theme::soft_button(
+                ui,
+                &palette,
+                None,
+                &gettext(locale, "Tonight 21:00"),
+                app.gb.draft_sched_minutes == mins,
+            )
+            .clicked()
+        {
+            app.gb.draft_sched_minutes = mins;
         }
-        if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Cancel"), false).clicked() {
+        if let Some(mins) = tomorrow_9am_mins
+            && theme::soft_button(
+                ui,
+                &palette,
+                None,
+                &gettext(locale, "Tomorrow 09:00"),
+                app.gb.draft_sched_minutes == mins,
+            )
+            .clicked()
+        {
+            app.gb.draft_sched_minutes = mins;
+        }
+    });
+
+    ui.add_space(4.0);
+    theme::text(
+        ui,
+        gettext(locale, "Scheduled for: {time}")
+            .replace("{time}", &crate::gb::format_local_short(send_at)),
+        theme::medium(12.5),
+        palette.accent,
+    );
+
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        let can_submit = !app.gb.draft_sched_text.trim().is_empty()
+            || app.schedule_draft_attachment.is_some();
+        ui.add_enabled_ui(can_submit, |ui| {
+            if theme::pill_button(ui, &palette, &gettext(locale, "Schedule message"), true)
+                .clicked()
+            {
+                let text = std::mem::take(&mut app.gb.draft_sched_text);
+                let attachment = app.schedule_draft_attachment.take();
+                let target_at = crate::util::now()
+                    .saturating_add(i64::from(app.gb.draft_sched_minutes.max(1)) * 60);
+                app.actions.push(Action::ScheduleNativeMessage {
+                    chat: chat.to_owned(),
+                    text,
+                    attachment,
+                    send_at: target_at,
+                    allow_local_fallback: true,
+                });
+            }
+        });
+        if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false).clicked() {
+            app.schedule_draft_attachment = None;
             app.dialog = None;
         }
     });

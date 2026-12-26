@@ -144,6 +144,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     | McpWritePreview::SendBatch { .. } => Icon::Send,
                     McpWritePreview::SendReaction { .. } => Icon::Smile,
                     McpWritePreview::AccessRequest { .. } => Icon::Shield,
+                    McpWritePreview::ScheduleMessage { .. }
+                    | McpWritePreview::CancelScheduledMessage { .. } => Icon::Clock,
+                    McpWritePreview::PublishStatus { .. }
+                    | McpWritePreview::LikeStatus { .. }
+                    | McpWritePreview::DeleteStatus { .. } => Icon::Eye,
+                    _ => Icon::Send,
                 };
                 theme::paint_icon(ui, header_icon, badge_rect, 18.0, palette.accent);
 
@@ -585,6 +591,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                             });
                                     }
                                 });
+                        }
+                        other => {
+                            theme::paragraph(
+                                ui,
+                                other.short_summary(),
+                                theme::regular(13.5),
+                                palette.text,
+                            );
                         }
                     }
                 });

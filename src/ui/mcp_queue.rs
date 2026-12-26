@@ -111,6 +111,9 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
+                        let scheduled_count = items.iter().filter(|i| i.preview.is_scheduled()).count();
+                        let status_count = items.iter().filter(|i| i.preview.is_status()).count();
+                        let chat_actions_count = items.iter().filter(|i| i.preview.is_chat_action()).count();
                         for filter in McpQueueFilter::ALL {
                             let selected = app.mcp_ui.queue_filter == filter;
                             let (icon, accent, count) = match filter {
@@ -127,6 +130,15 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                                 ),
                                 McpQueueFilter::AccessRequests => {
                                     (Icon::Shield, palette.accent, access_requests_count)
+                                }
+                                McpQueueFilter::Scheduled => {
+                                    (Icon::Clock, palette.accent, scheduled_count)
+                                }
+                                McpQueueFilter::Status => {
+                                    (Icon::Eye, palette.accent, status_count)
+                                }
+                                McpQueueFilter::ChatActions => {
+                                    (Icon::Settings, palette.secondary, chat_actions_count)
                                 }
                                 McpQueueFilter::TimedOut => {
                                     (Icon::Clock, palette.warning, timed_out_count)
@@ -221,6 +233,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     matches!(item.preview, McpWritePreview::SendReaction { .. })
                 }
                 McpQueueFilter::AccessRequests => item.preview.is_access_request(),
+                McpQueueFilter::Scheduled => item.preview.is_scheduled(),
+                McpQueueFilter::Status => item.preview.is_status(),
+                McpQueueFilter::ChatActions => item.preview.is_chat_action(),
                 McpQueueFilter::TimedOut => item.reason == QueueReason::PopupTimedOut,
             };
             if !filter_ok {
@@ -927,6 +942,14 @@ fn draw_queue_card(
                                         });
                                     });
                             }
+                        }
+                        other => {
+                            theme::paragraph(
+                                ui,
+                                other.short_summary(),
+                                theme::regular(13.5),
+                                palette.text,
+                            );
                         }
                     }
                 });
