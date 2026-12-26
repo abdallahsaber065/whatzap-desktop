@@ -31,6 +31,9 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.38.2" date="2026-12-26">
+      <url>https://github.com/abdallahsaber065/whatzap-desktop/releases/tag/v0.38.2</url>
+    </release>
     <release version="0.38.1" date="2026-12-26">
       <url>https://github.com/abdallahsaber065/whatzap-desktop/releases/tag/v0.38.1</url>
     </release>
