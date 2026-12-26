@@ -6643,6 +6643,73 @@ impl App {
                 }
                 self.gb.synced_status_privacy = Some(synced);
             }
+            Event::StatusDeleted(result) => match result {
+                Ok(status_id) => {
+                    self.gb.remove_status(&status_id);
+                    if self.gb.status_selected.as_deref() == Some(status_id.as_str()) {
+                        self.gb.status_selected = None;
+                        self.gb.status_viewers_open = false;
+                        self.gb.status_story_paused = false;
+                        self.gb.status_text_expanded = false;
+                    }
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "Status deleted").into_owned(),
+                    );
+                }
+                Err(err) => self.toast_error(
+                    crate::i18n::gettext(self.locale, "Could not delete status: {error}")
+                        .replace("{error}", &err),
+                ),
+            },
+            Event::StatusLiked {
+                status_id,
+                liked,
+                error,
+            } => {
+                self.gb.set_status_liked(&status_id, liked);
+                if let Some(err) = error {
+                    self.toast_error(
+                        crate::i18n::gettext(self.locale, "Could not react to status: {error}")
+                            .replace("{error}", &err),
+                    );
+                }
+            }
+            Event::ReactionActivity {
+                chat,
+                message_id: _,
+                sender,
+                sender_name,
+                emoji,
+                target_summary,
+                timestamp,
+                from_me,
+            } => {
+                if !from_me && !emoji.is_empty() {
+                    self.last_reaction_preview.insert(
+                        chat.clone(),
+                        crate::account::ReactionPreview {
+                            sender,
+                            sender_name,
+                            emoji,
+                            target_summary,
+                            timestamp,
+                        },
+                    );
+                    let viewing = !self.events_hidden
+                        && self.page == Page::Chats
+                        && self.open_chat.as_deref() == Some(chat.as_str())
+                        && self.window_focused
+                        && !self.window_hidden;
+                    if !viewing && let Some(c) = self.chats.iter_mut().find(|c| c.id == chat) {
+                        if c.unread == 0 && !c.marked_unread {
+                            c.marked_unread = true;
+                        }
+                        if timestamp > c.last_activity {
+                            c.last_activity = timestamp;
+                        }
+                    }
+                }
+            }
             Event::StatusPrivacySaved(result) => match result {
                 Ok(()) => {
                     self.gb.status_audience_dirty = false;
@@ -12173,6 +12240,31 @@ impl App {
                         .replace("{name}", &name),
                     );
                 }
+            }
+            Action::GbDeleteStatus(status_id) => {
+                let recipients = self
+                    .gb
+                    .statuses
+                    .iter()
+                    .find(|s| s.id == status_id)
+                    .map(|s| s.audience_recipients.clone())
+                    .unwrap_or_default();
+                self.backend.send(Command::DeleteStatus {
+                    id: status_id,
+                    recipients,
+                });
+            }
+            Action::GbLikeStatus {
+                sender,
+                status_id,
+                like,
+            } => {
+                self.gb.set_status_liked(&status_id, like);
+                self.backend.send(Command::LikeStatus {
+                    author: sender,
+                    status_id,
+                    like,
+                });
             }
             Action::GbSetStatusMute { chat, muted } => {
                 self.set_status_muted_local(&chat, muted);
@@ -33529,6 +33621,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: crate::gb::StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         };
         app.gb.upsert_status(make_status("st-hidden"));
         app.gb.upsert_status(make_status("st-visible"));
@@ -35690,6 +35784,8 @@ mod app_lock_tests {
                 viewers: Vec::new(),
                 background_argb: None,
                 font: crate::gb::StatusTextFont::Sans,
+                liked: false,
+                audience_recipients: Vec::new(),
             }),
             true,
         );
@@ -36128,6 +36224,8 @@ mod app_lock_tests {
             viewers: Vec::new(),
             background_argb: None,
             font: crate::gb::StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         };
         app.apply_backend_event(Event::StatusUpdate(entry()), true);
         assert!(app.gb.statuses.is_empty());

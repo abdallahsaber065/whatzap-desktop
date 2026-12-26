@@ -192,6 +192,12 @@ pub struct StatusEntry {
     pub background_argb: Option<u32>,
     #[serde(default)]
     pub font: StatusTextFont,
+    /// Whether the user has liked (hearted) this contact's status natively.
+    #[serde(default)]
+    pub liked: bool,
+    /// Resolved recipient JIDs used when we published this status, kept so Delete can revoke cleanly.
+    #[serde(default)]
+    pub audience_recipients: Vec<String>,
 }
 
 /// Companion pairing identity used when View-Once compatibility mode is enabled.
@@ -1599,6 +1605,8 @@ pub struct GbRuntimeState {
     pub status_story_elapsed: f32,
     pub status_story_last_tick: Option<std::time::Instant>,
     pub status_story_paused: bool,
+    /// Whether a long text status is expanded inside the scrollable reader card.
+    pub status_text_expanded: bool,
     pub status_show_composer: bool,
     pub status_audience_mode: StatusAudienceMode,
     pub status_audience_selected: HashSet<ChatId>,
@@ -1738,6 +1746,7 @@ impl Default for GbRuntimeState {
             status_story_elapsed: 0.0,
             status_story_last_tick: None,
             status_story_paused: false,
+            status_text_expanded: false,
             status_show_composer: false,
             status_audience_mode: StatusAudienceMode::Default,
             status_audience_selected: HashSet::new(),
@@ -1947,6 +1956,22 @@ impl GbRuntimeState {
 
     /// Inserts a newly captured status update or updates an existing entry's
     /// local media/caption metadata. Returns `true` only when `entry.id` is new.
+    /// Sets the local heart/like state on a status update by ID.
+    pub fn set_status_liked(&mut self, status_id: &str, liked: bool) -> bool {
+        if let Some(entry) = self.statuses.iter_mut().find(|s| s.id == status_id) {
+            entry.liked = liked;
+            return true;
+        }
+        false
+    }
+
+    /// Removes a status entry (e.g. after deleting one of our own statuses).
+    pub fn remove_status(&mut self, status_id: &str) -> bool {
+        let before = self.statuses.len();
+        self.statuses.retain(|s| s.id != status_id);
+        self.statuses.len() != before
+    }
+
     pub fn upsert_status(&mut self, entry: StatusEntry) -> bool {
         let now = crate::util::now();
         self.prune_expired_statuses(now);
@@ -2405,6 +2430,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         });
         assert!(rt.handle_status_revoke("st1", true));
         assert_eq!(rt.statuses.len(), 1);
@@ -2777,6 +2804,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         };
         assert!(rt.upsert_status(entry.clone()));
         let mut updated = entry;
@@ -3016,6 +3045,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         };
         let expired = StatusEntry {
             id: "s-old".into(),
@@ -3031,6 +3062,8 @@ mod tests {
             viewers: Vec::new(),
             background_argb: None,
             font: StatusTextFont::Sans,
+            liked: false,
+            audience_recipients: Vec::new(),
         };
         runtime.statuses.push(fresh);
         runtime.statuses.push(expired);

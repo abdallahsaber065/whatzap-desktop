@@ -2743,12 +2743,31 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         } else {
             palette.dim
         };
+        let ai_preview = app.pending_ai_preview_for_chat(&chat.id);
+        let reaction_preview = app
+            .last_reaction_preview
+            .get(&chat.id)
+            .filter(|react| react.timestamp >= chat.last_activity);
         let preview = if blur_row {
             widgets::line(
                 ui,
                 "••••••••••••",
                 theme::regular(13.0),
                 palette.dim,
+                (badge_right - x).max(0.0),
+                1,
+            )
+        } else if let Some(ref ai_line) = ai_preview {
+            let ai_color = if palette.dark {
+                egui::Color32::from_rgb(245, 166, 35)
+            } else {
+                egui::Color32::from_rgb(180, 95, 6)
+            };
+            widgets::line(
+                ui,
+                ai_line,
+                theme::medium(13.0),
+                ai_color,
                 (badge_right - x).max(0.0),
                 1,
             )
@@ -2771,6 +2790,40 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                 theme::medium(13.0),
                 palette.accent,
                 badge_right - x,
+                1,
+            )
+        } else if let Some(react) = reaction_preview {
+            let line = if chat.is_group() {
+                let fallback = app.display_name(&react.sender);
+                let who = react
+                    .sender_name
+                    .as_deref()
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or(&fallback);
+                if let Some(ref target) = react.target_summary {
+                    crate::i18n::gettext(app.locale, "{name} reacted {emoji} to \"{text}\"")
+                        .replace("{name}", who)
+                        .replace("{emoji}", &react.emoji)
+                        .replace("{text}", target)
+                } else {
+                    crate::i18n::gettext(app.locale, "{name} reacted {emoji}")
+                        .replace("{name}", who)
+                        .replace("{emoji}", &react.emoji)
+                }
+            } else if let Some(ref target) = react.target_summary {
+                crate::i18n::gettext(app.locale, "Reacted {emoji} to \"{text}\"")
+                    .replace("{emoji}", &react.emoji)
+                    .replace("{text}", target)
+            } else {
+                crate::i18n::gettext(app.locale, "Reacted {emoji}")
+                    .replace("{emoji}", &react.emoji)
+            };
+            widgets::line(
+                ui,
+                &line,
+                theme::medium(13.0),
+                palette.accent,
+                (badge_right - x).max(0.0),
                 1,
             )
         } else if let Some(draft) = app.draft_preview(&chat.id) {

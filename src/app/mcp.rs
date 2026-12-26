@@ -450,6 +450,41 @@ impl App {
     }
 
     /// Whether a chat row should show the waiting-approval badge.
+    /// Concise chat-list preview text when an AI agent has a live proposal or
+    /// Review Queue item waiting for `chat_id` on the active account.
+    pub(crate) fn pending_ai_preview_for_chat(&self, chat_id: &str) -> Option<String> {
+        if self.app_lock.is_locked() {
+            return None;
+        }
+        let account_id = &self.account().id;
+        if let Some(ref req) = self.mcp_ui.active_approval
+            && &req.account_id == account_id
+            && req.chat_id == chat_id
+            && !req.preview.is_access_request()
+        {
+            let summary = req.preview.short_summary();
+            return Some(
+                gettext(self.locale, "{agent} wants to send: {summary}")
+                    .replace("{agent}", &req.agent_name)
+                    .replace("{summary}", &summary),
+            );
+        }
+        let queue = self.mcp.review_queue_snapshot();
+        if let Some(item) = queue.iter().find(|i| {
+            &i.account_id == account_id
+                && i.chat_id == chat_id
+                && !i.preview.is_access_request()
+        }) {
+            let summary = item.preview.short_summary();
+            return Some(
+                gettext(self.locale, "{agent} wants to send: {summary}")
+                    .replace("{agent}", &item.agent_name)
+                    .replace("{summary}", &summary),
+            );
+        }
+        None
+    }
+
     pub(crate) fn mcp_pending_for_chat(&self, account: &AccountId, chat: &str) -> bool {
         self.mcp_pending_chat_ids(account)
             .iter()
@@ -2600,6 +2635,21 @@ impl App {
             full_data,
             aggregation: None,
         });
+    }
+}
+
+impl App {
+    /// Looks up a cached profile picture path for `chat_id` on any linked account,
+    /// requesting it from that account's backend if not yet cached.
+    pub(crate) fn avatar_for(
+        &mut self,
+        account_id: &AccountId,
+        chat_id: &str,
+    ) -> Option<std::path::PathBuf> {
+        self.accounts
+            .iter_mut()
+            .find(|a| &a.id == account_id)
+            .and_then(|acc| acc.avatar(chat_id))
     }
 }
 

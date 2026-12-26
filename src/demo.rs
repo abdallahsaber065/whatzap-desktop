@@ -4602,6 +4602,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     viewed: false,
                     deleted_by_sender: false,
                     viewers: Vec::new(),
+                    liked: false,
+                    audience_recipients: Vec::new(),
                 });
                 app.gb.statuses.push(crate::gb::StatusEntry {
                     id: "demo-st-2".into(),
@@ -4617,6 +4619,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     viewed: true,
                     deleted_by_sender: false,
                     viewers: Vec::new(),
+                    liked: false,
+                    audience_recipients: Vec::new(),
                 });
                 app.gb.status_selected = None;
                 match kind {

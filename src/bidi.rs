@@ -170,7 +170,7 @@ pub fn reorder_rtl_runs(galley: &mut Galley) {
         let row = Arc::make_mut(&mut placed.row);
         reorder_row(row, &text, &decorated, &mut paragraph, overflow);
     }
-    if message_rtl(&text) {
+    if galley.job.halign != egui::Align::Center && message_rtl(&text) {
         align_right(galley);
     }
     refresh_bounds(galley);
