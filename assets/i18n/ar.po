@@ -11661,3 +11661,48 @@ msgstr "الصادرة فقط"
 
 msgid "WhatZap standard JSON"
 msgstr "تنسيق WhatZap القياسي (JSON)"
+
+msgid "Could not delete status: {error}"
+msgstr "تعذر حذف الحالة: {error}"
+
+msgid "Delete status"
+msgstr "حذف الحالة"
+
+msgid "Like status"
+msgstr "الإعجاب بالحالة"
+
+msgid "Reacted {emoji}"
+msgstr "تفاعل بـ {emoji}"
+
+msgid "Show less"
+msgstr "عرض أقل"
+
+msgid "Show more"
+msgstr "عرض المزيد"
+
+msgid "Status deleted"
+msgstr "تم حذف الحالة"
+
+msgid "{name} reacted {emoji}"
+msgstr "تفاعل {name} بـ {emoji}"
+
+msgid "Could not react to status: {error}"
+msgstr "تعذّر التفاعل مع الحالة: {error}"
+
+msgid "Hide this contact's statuses"
+msgstr "إخفاء حالات جهة الاتصال هذه"
+
+msgid "Reacted {emoji} to \"{text}\""
+msgstr "تفاعل بـ {emoji} على \"{text}\""
+
+msgid "Unhide this contact's statuses"
+msgstr "إظهار حالات جهة الاتصال هذه"
+
+msgid "Unlike status"
+msgstr "إلغاء الإعجاب بالحالة"
+
+msgid "{agent} wants to send: {summary}"
+msgstr "{agent} يريد إرسال: {summary}"
+
+msgid "{name} reacted {emoji} to \"{text}\""
+msgstr "{name} تفاعل بـ {emoji} على \"{text}\""

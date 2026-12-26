@@ -4771,6 +4771,14 @@ pub enum Action {
     /// Toggles per-contact new-status notifications (module 32).
     GbToggleWatchStatus(ChatId),
     /// Hides or shows a contact's status updates.
+    /// Deletes (revokes) one of our own published WhatsApp Status updates for everyone.
+    GbDeleteStatus(String),
+    /// Likes or unlikes a contact's WhatsApp Status update natively (no DM sent).
+    GbLikeStatus {
+        sender: ChatId,
+        status_id: String,
+        like: bool,
+    },
     GbSetStatusMute {
         chat: ChatId,
         muted: bool,

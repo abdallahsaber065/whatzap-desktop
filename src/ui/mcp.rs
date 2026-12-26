@@ -1405,16 +1405,16 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     row_divider(ui, &palette);
                 }
                 let is_group = row.kind == ChatKind::Group;
+                let picture = app.avatar_for(&target_account_id, &row.id);
                 ui.horizontal(|ui| {
-                    paint_monogram_circle(
+                    let (av_rect, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+                    super::widgets::paint_avatar(
                         ui,
+                        &palette,
+                        av_rect,
                         &row.name,
-                        if is_group {
-                            palette.accent
-                        } else {
-                            palette.secondary
-                        },
-                        28.0,
+                        &row.id,
+                        picture.as_deref(),
                     );
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
@@ -1581,8 +1581,17 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                 if idx > 0 {
                     row_divider(ui, &palette);
                 }
+                let picture = app.avatar_for(&target_account_id, &row.id);
                 ui.horizontal(|ui| {
-                    paint_monogram_circle(ui, &row.name, palette.accent, 28.0);
+                    let (av_rect, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+                    super::widgets::paint_avatar(
+                        ui,
+                        &palette,
+                        av_rect,
+                        &row.name,
+                        &row.id,
+                        picture.as_deref(),
+                    );
                     ui.horizontal(|ui| {
                         theme::text(ui, &row.name, theme::medium(13.5), palette.text);
                         pill_badge(ui, &gettext(locale, "Channel"), palette.panel, palette.dim);
@@ -1706,8 +1715,18 @@ fn show_chat_access_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                     if idx > 0 {
                         row_divider(ui, &palette);
                     }
+                    let picture = app.avatar_for(&target_account_id, &row.id);
                     ui.horizontal(|ui| {
-                        paint_monogram_circle(ui, &row.name, palette.danger, 24.0);
+                        let (av_rect, _) =
+                            ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+                        super::widgets::paint_avatar(
+                            ui,
+                            &palette,
+                            av_rect,
+                            &row.name,
+                            &row.id,
+                            picture.as_deref(),
+                        );
                         theme::text(ui, &row.name, theme::medium(13.0), palette.text);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             access_level_pills(ui, &palette, locale, row.level, true);
