@@ -3699,7 +3699,9 @@ fn status_media_studio(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// Paints wrapped text centred in `rect` through the bidi-aware layout, so
-/// Arabic and Hebrew status text and captions read right to left.
+/// Arabic and Hebrew status text and captions read right to left without
+/// overflowing `rect`.
+#[allow(dead_code)]
 fn paint_bidi_center(ui: &egui::Ui, rect: Rect, text: &str, font: egui::FontId, color: Color32) {
     let mut job = egui::text::LayoutJob::simple_format(
         text.to_owned(),
@@ -3709,16 +3711,218 @@ fn paint_bidi_center(ui: &egui::Ui, rect: Rect, text: &str, font: egui::FontId, 
     job.wrap.max_width = rect.width().max(1.0);
     let galley = crate::bidi::layout_job(ui, job);
     let pos = pos2(
-        rect.center().x - galley.size().x / 2.0,
-        rect.center().y - galley.size().y / 2.0,
+        rect.center().x - galley.rect.center().x,
+        rect.center().y - galley.size().y / 2.0 - galley.rect.min.y,
     );
-    let rect = Rect::from_min_size(pos, galley.size());
+    let hit = Rect::from_min_size(
+        pos2(pos.x + galley.rect.min.x, pos.y + galley.rect.min.y),
+        galley.size(),
+    )
+    .intersect(rect);
     ui.interact(
-        rect,
+        hit,
         ui.scope_id().with(("status-text", text)),
         Sense::hover(),
     );
-    ui.painter().galley(pos, galley, color);
+    ui.painter().with_clip_rect(rect).galley(pos, galley, color);
+}
+
+/// Paints a photo/video status caption anchored inside the bottom of `media_rect`,
+/// properly centered for LTR and RTL text, truncated to 3 lines when long with an
+/// interactive "Show more" / "Show less" scrollable overlay that never spills outside
+/// the status frame or onto the reaction bar.
+fn paint_status_caption_overlay(
+    ui: &mut egui::Ui,
+    media_rect: Rect,
+    entry_id: &str,
+    caption: &str,
+    expanded: &mut bool,
+    locale: crate::i18n::Locale,
+    id_salt: &str,
+) {
+    let trimmed = caption.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let pad_x = 12.0;
+    let pad_y = 8.0;
+    let max_box_w = (media_rect.width() - 24.0).max(80.0);
+    let text_w = (max_box_w - pad_x * 2.0).max(60.0);
+    let font_size = 13.5;
+    let line_h = font_size * 1.38;
+
+    let make_job = |max_w: f32, max_rows: Option<usize>| {
+        let mut job = egui::text::LayoutJob::single_section(
+            trimmed.to_owned(),
+            egui::text::TextFormat {
+                font_id: theme::regular(font_size),
+                color: Color32::WHITE,
+                line_height: Some(line_h),
+                ..Default::default()
+            },
+        );
+        job.halign = Align::Center;
+        job.wrap.max_width = max_w.max(60.0);
+        job.wrap.break_anywhere = false;
+        if let Some(rows) = max_rows {
+            job.wrap.max_rows = rows.max(1);
+            job.wrap.overflow_character = Some('…');
+        }
+        job
+    };
+
+    let full_galley = crate::bidi::layout_job(ui, make_job(text_w, None));
+    let max_collapsed_rows = 3usize;
+    let overflows = full_galley.rows.len() > max_collapsed_rows;
+
+    if !overflows {
+        let box_h = (full_galley.size().y + pad_y * 2.0).min(media_rect.height() * 0.45);
+        let cap_rect = Rect::from_min_max(
+            pos2(media_rect.left() + 12.0, media_rect.bottom() - 8.0 - box_h),
+            pos2(media_rect.right() - 12.0, media_rect.bottom() - 8.0),
+        );
+        ui.painter().rect_filled(
+            cap_rect,
+            CornerRadius::same(10),
+            Color32::from_black_alpha(180),
+        );
+        let inner = cap_rect.shrink2(vec2(pad_x, pad_y));
+        let pos = pos2(
+            inner.center().x - full_galley.rect.center().x,
+            inner.center().y - full_galley.size().y * 0.5 - full_galley.rect.min.y,
+        );
+        ui.painter()
+            .with_clip_rect(inner)
+            .galley(pos, full_galley, Color32::WHITE);
+        return;
+    }
+
+    let toggle_h = 26.0;
+    if !*expanded {
+        let preview = crate::bidi::layout_job(ui, make_job(text_w, Some(max_collapsed_rows)));
+        let box_h = (preview.size().y + toggle_h + pad_y * 2.0 + 4.0)
+            .min(media_rect.height() * 0.45);
+        let cap_rect = Rect::from_min_max(
+            pos2(media_rect.left() + 12.0, media_rect.bottom() - 8.0 - box_h),
+            pos2(media_rect.right() - 12.0, media_rect.bottom() - 8.0),
+        );
+        ui.painter().rect_filled(
+            cap_rect,
+            CornerRadius::same(10),
+            Color32::from_black_alpha(190),
+        );
+        let inner = cap_rect.shrink2(vec2(pad_x, pad_y));
+        let text_area = Rect::from_min_max(
+            inner.min,
+            pos2(inner.right(), (inner.bottom() - toggle_h - 4.0).max(inner.top() + line_h)),
+        );
+        let pos = pos2(
+            text_area.center().x - preview.rect.center().x,
+            text_area.top() - preview.rect.min.y,
+        );
+        ui.painter()
+            .with_clip_rect(text_area)
+            .galley(pos, preview, Color32::WHITE);
+
+        let toggle_rect = Rect::from_min_max(
+            pos2(inner.left(), inner.bottom() - toggle_h),
+            inner.max,
+        );
+        let lbl = gettext(locale, "Show more");
+        let lbl_galley = crate::bidi::layout_job(ui, egui::text::LayoutJob::simple_singleline(lbl.into_owned(), theme::semibold(12.0), Color32::WHITE));
+        let pill_w = (lbl_galley.size().x + 22.0).min(toggle_rect.width());
+        let pill = Rect::from_center_size(toggle_rect.center(), vec2(pill_w, 22.0));
+        let resp = ui
+            .interact(pill, ui.scope_id().with((id_salt, "cap-more", entry_id)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let bg = if resp.hovered() {
+            Color32::from_white_alpha(48)
+        } else {
+            Color32::from_white_alpha(28)
+        };
+        ui.painter().rect_filled(pill, CornerRadius::same(11), bg);
+        ui.painter().galley(
+            pos2(
+                pill.center().x - lbl_galley.rect.center().x,
+                pill.center().y - lbl_galley.size().y * 0.5 - lbl_galley.rect.min.y,
+            ),
+            lbl_galley,
+            Color32::WHITE,
+        );
+        if resp.clicked() {
+            *expanded = true;
+        }
+    } else {
+        let max_expanded_h = (media_rect.height() * 0.65).max(120.0);
+        let scroll_w = (text_w - 14.0).max(60.0);
+        let scroll_galley = crate::bidi::layout_job(ui, make_job(scroll_w, None));
+        let desired_h = scroll_galley.size().y + toggle_h + pad_y * 2.0 + 8.0;
+        let box_h = desired_h.min(max_expanded_h);
+        let cap_rect = Rect::from_min_max(
+            pos2(media_rect.left() + 12.0, media_rect.bottom() - 8.0 - box_h),
+            pos2(media_rect.right() - 12.0, media_rect.bottom() - 8.0),
+        );
+        ui.painter().rect_filled(
+            cap_rect,
+            CornerRadius::same(12),
+            Color32::from_black_alpha(215),
+        );
+        let inner = cap_rect.shrink2(vec2(pad_x, pad_y));
+        let text_area = Rect::from_min_max(
+            inner.min,
+            pos2(inner.right(), (inner.bottom() - toggle_h - 6.0).max(inner.top() + line_h)),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(text_area)
+                .layout(Layout::top_down(Align::Center)),
+        );
+        child.set_clip_rect(text_area);
+        egui::ScrollArea::vertical()
+            .id_salt((id_salt, "cap-scroll", entry_id))
+            .max_height(text_area.height())
+            .auto_shrink([false, false])
+            .show(&mut child, |ui| {
+                let (rect, _) = ui.allocate_exact_size(
+                    vec2(text_area.width() - 12.0, scroll_galley.size().y + 4.0),
+                    Sense::hover(),
+                );
+                let pos = pos2(
+                    rect.center().x - scroll_galley.rect.center().x,
+                    rect.top() - scroll_galley.rect.min.y,
+                );
+                ui.painter().galley(pos, scroll_galley, Color32::WHITE);
+            });
+
+        let toggle_rect = Rect::from_min_max(
+            pos2(inner.left(), inner.bottom() - toggle_h),
+            inner.max,
+        );
+        let lbl = gettext(locale, "Show less");
+        let lbl_galley = crate::bidi::layout_job(ui, egui::text::LayoutJob::simple_singleline(lbl.into_owned(), theme::semibold(12.0), Color32::WHITE));
+        let pill_w = (lbl_galley.size().x + 22.0).min(toggle_rect.width());
+        let pill = Rect::from_center_size(toggle_rect.center(), vec2(pill_w, 22.0));
+        let resp = ui
+            .interact(pill, ui.scope_id().with((id_salt, "cap-less", entry_id)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let bg = if resp.hovered() {
+            Color32::from_white_alpha(48)
+        } else {
+            Color32::from_white_alpha(28)
+        };
+        ui.painter().rect_filled(pill, CornerRadius::same(11), bg);
+        ui.painter().galley(
+            pos2(
+                pill.center().x - lbl_galley.rect.center().x,
+                pill.center().y - lbl_galley.size().y * 0.5 - lbl_galley.rect.min.y,
+            ),
+            lbl_galley,
+            Color32::WHITE,
+        );
+        if resp.clicked() {
+            *expanded = false;
+        }
+    }
 }
 
 /// Seamless right-hand Status viewer & creation stage rendered inside `CentralPanel`
@@ -4368,21 +4572,14 @@ pub fn statuses_stage(app: &mut App, ui: &mut egui::Ui) {
     if entry.kind != StatusKind::Text
         && let Some(caption) = entry.text.as_deref().filter(|t| !t.trim().is_empty())
     {
-        let cap_rect = Rect::from_min_max(
-            pos2(content_x + 12.0, media_rect.bottom() - 56.0),
-            pos2(content_x + content_w - 12.0, media_rect.bottom() - 8.0),
-        );
-        ui.painter().rect_filled(
-            cap_rect,
-            CornerRadius::same(8),
-            Color32::from_black_alpha(150),
-        );
-        paint_bidi_center(
+        paint_status_caption_overlay(
             ui,
-            cap_rect.shrink(8.0),
+            media_rect,
+            &entry.id,
             caption,
-            theme::regular(13.5),
-            Color32::WHITE,
+            &mut app.gb.status_text_expanded,
+            locale,
+            "status-pane-cap",
         );
     }
 
@@ -6197,21 +6394,14 @@ pub fn show_statuses_fullscreen(app: &mut App, ctx: &egui::Context) {
                         && let Some(caption) =
                             entry.text.as_deref().filter(|t| !t.trim().is_empty())
                     {
-                        let cap_rect = Rect::from_min_max(
-                            pos2(content_x + 12.0, media_rect.bottom() - 56.0),
-                            pos2(content_x + content_w - 12.0, media_rect.bottom() - 8.0),
-                        );
-                        ui.painter().rect_filled(
-                            cap_rect,
-                            CornerRadius::same(8),
-                            Color32::from_black_alpha(150),
-                        );
-                        paint_bidi_center(
+                        paint_status_caption_overlay(
                             ui,
-                            cap_rect.shrink(8.0),
+                            media_rect,
+                            &entry.id,
                             caption,
-                            theme::regular(13.5),
-                            Color32::WHITE,
+                            &mut app.gb.status_text_expanded,
+                            locale,
+                            "status-fs-cap",
                         );
                     }
 
