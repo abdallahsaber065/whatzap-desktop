@@ -98,7 +98,7 @@ pub fn initialize_result() -> Value {
 /// Complete MCP tool catalog (intentionally excludes mark_chat_read, bulk broadcast,
 /// and destructive chat deletion).
 pub fn tools_list() -> Value {
-    json!({
+    let mut out = json!({
         "tools": [
             {
                 "name": "list_chats",
@@ -528,7 +528,160 @@ pub fn tools_list() -> Value {
                 }
             }
         ]
+    });
+    if let Some(arr) = out.get_mut("tools").and_then(Value::as_array_mut) {
+        arr.extend(webhook_tool_definitions());
+    }
+    out
+}
+
+/// Delay & combine properties shared by `register_webhook` and `update_webhook`
+/// (merged in afterwards: `json!` would exceed its recursion limit).
+fn webhook_delay_properties() -> Value {
+    json!({
+        "aggregate_enabled": { "type": "boolean", "description": "Hold the first incoming message of a chat and combine everything that arrives until the delay ends into ONE message.received event (default false = deliver directly)" },
+        "aggregate_delay_secs": { "type": "integer", "minimum": 5, "maximum": 3600, "description": "Seconds to wait, counted from the first message of the chat (default 300)" },
+        "typing_extend_enabled": { "type": "boolean", "description": "When the countdown ends while the contact is still typing, wait longer (default true)" },
+        "typing_extend_secs": { "type": "integer", "minimum": 5, "maximum": 600, "description": "Seconds added each time the contact is still typing at the end of the countdown (default 60, 10 minutes at most in total)" }
     })
+}
+
+fn webhook_tool_definitions() -> Vec<Value> {
+    let mut tools = webhook_tool_definitions_base();
+    let extra = webhook_delay_properties();
+    for tool in &mut tools {
+        let name = tool.get("name").and_then(Value::as_str).unwrap_or_default();
+        if !matches!(name, "register_webhook" | "update_webhook") {
+            continue;
+        }
+        if let (Some(props), Some(extra)) = (
+            tool.pointer_mut("/inputSchema/properties")
+                .and_then(Value::as_object_mut),
+            extra.as_object(),
+        ) {
+            props.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+    }
+    tools
+}
+
+fn webhook_tool_definitions_base() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "list_webhooks",
+            "description": "List outbound webhooks owned by or linked to this agent, including active event/content/chat filters, auth mode (secrets masked), and delivery diagnostics.",
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
+            "inputSchema": {
+                "type": "object",
+                "properties": {}
+            }
+        }),
+        json!({
+            "name": "register_webhook",
+            "description": "Register a new outbound webhook strictly bound to this agent's account and allowed chat scope. Supports bearer/custom-header auth tokens, wake-compatible payloads, and advanced event/direction/chat/sender/content/media/keyword filters. Returns the generated HMAC signing_secret once.",
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+            "inputSchema": {
+                "type": "object",
+                "required": ["name", "url"],
+                "properties": {
+                    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+                    "url": { "type": "string", "description": "Target HTTP(S) endpoint URL (loopback by default, or https:// when network_mode is 'https_remote')." },
+                    "network_mode": { "type": "string", "enum": ["localhost_only", "https_remote"], "default": "localhost_only" },
+                    "events": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": ["message.received", "reaction.received", "mention.received", "message.edited", "message.deleted", "media.downloaded", "message.sent"]
+                        },
+                        "description": "WhatsApp event types to subscribe to (defaults to message.received, reaction.received, mention.received)."
+                    },
+                    "payload_mode": { "type": "string", "enum": ["full", "metadata_only"], "default": "full" },
+                    "payload_format": { "type": "string", "enum": ["whatzap_standard", "wake_compatible"], "default": "whatzap_standard" },
+                    "auth_mode": { "type": "string", "enum": ["none", "bearer_token", "custom_header"], "default": "none" },
+                    "auth_token": { "type": "string", "description": "Optional bearer or custom header token sent on every POST." },
+                    "auth_header_name": { "type": "string", "description": "Header name when auth_mode is 'custom_header' (e.g. 'X-OpenClaw-Token')." },
+                    "custom_headers": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "include_direct": { "type": "boolean", "default": true },
+                    "include_groups": { "type": "boolean", "default": true },
+                    "include_channels": { "type": "boolean", "default": false },
+                    "from_me_filter": { "type": "string", "enum": ["all", "incoming_only", "outgoing_only"], "default": "all" },
+                    "filter_chat_ids": { "type": "array", "items": { "type": "string" }, "description": "Optional subset of allowed chat IDs to fire for." },
+                    "exclude_chat_ids": { "type": "array", "items": { "type": "string" }, "description": "Optional chat IDs to exclude." },
+                    "filter_sender_ids": { "type": "array", "items": { "type": "string" }, "description": "Optional sender JIDs filter." },
+                    "filter_content_kinds": { "type": "array", "items": { "type": "string" }, "description": "Optional content kinds (e.g. text, image, video, audio, document, sticker)." },
+                    "only_with_media": { "type": "boolean", "default": false },
+                    "only_with_reply": { "type": "boolean", "default": false },
+                    "trigger_prefix": { "type": "string" },
+                    "trigger_keywords": { "type": "array", "items": { "type": "string" } },
+                    "trigger_keywords_all": { "type": "boolean", "default": false },
+                    "case_sensitive": { "type": "boolean", "default": false },
+                    "rate_limit_per_min": { "type": "integer", "minimum": 1, "maximum": 300, "default": 60 }
+                }
+            }
+        }),
+        json!({
+            "name": "update_webhook",
+            "description": "Update settings, auth token, events, or advanced filters on a webhook owned by this agent.",
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+            "inputSchema": {
+                "type": "object",
+                "required": ["webhook_id"],
+                "properties": {
+                    "webhook_id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "url": { "type": "string" },
+                    "enabled": { "type": "boolean" },
+                    "network_mode": { "type": "string", "enum": ["localhost_only", "https_remote"] },
+                    "events": { "type": "array", "items": { "type": "string" } },
+                    "payload_mode": { "type": "string", "enum": ["full", "metadata_only"] },
+                    "payload_format": { "type": "string", "enum": ["whatzap_standard", "wake_compatible"] },
+                    "auth_mode": { "type": "string", "enum": ["none", "bearer_token", "custom_header"] },
+                    "auth_token": { "type": "string" },
+                    "auth_header_name": { "type": "string" },
+                    "custom_headers": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "include_direct": { "type": "boolean" },
+                    "include_groups": { "type": "boolean" },
+                    "include_channels": { "type": "boolean" },
+                    "from_me_filter": { "type": "string", "enum": ["all", "incoming_only", "outgoing_only"] },
+                    "filter_chat_ids": { "type": "array", "items": { "type": "string" } },
+                    "exclude_chat_ids": { "type": "array", "items": { "type": "string" } },
+                    "filter_sender_ids": { "type": "array", "items": { "type": "string" } },
+                    "filter_content_kinds": { "type": "array", "items": { "type": "string" } },
+                    "only_with_media": { "type": "boolean" },
+                    "only_with_reply": { "type": "boolean" },
+                    "trigger_prefix": { "type": "string" },
+                    "trigger_keywords": { "type": "array", "items": { "type": "string" } },
+                    "trigger_keywords_all": { "type": "boolean" },
+                    "case_sensitive": { "type": "boolean" },
+                    "rate_limit_per_min": { "type": "integer", "minimum": 1, "maximum": 300 }
+                }
+            }
+        }),
+        json!({
+            "name": "delete_webhook",
+            "description": "Delete an outbound webhook owned by this agent.",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false },
+            "inputSchema": {
+                "type": "object",
+                "required": ["webhook_id"],
+                "properties": {
+                    "webhook_id": { "type": "string" }
+                }
+            }
+        }),
+        json!({
+            "name": "test_webhook",
+            "description": "Send a live signed webhook.test ping to a webhook owned by or linked to this agent and return delivery status, latency, and error details.",
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+            "inputSchema": {
+                "type": "object",
+                "required": ["webhook_id"],
+                "properties": {
+                    "webhook_id": { "type": "string" }
+                }
+            }
+        }),
+    ]
 }
 
 /// Serializes a `Chat` into the MCP JSON schema.

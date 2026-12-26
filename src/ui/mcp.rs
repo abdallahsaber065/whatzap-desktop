@@ -1906,6 +1906,66 @@ fn show_webhooks_tab(app: &mut App, ui: &mut egui::Ui, config: &McpConfig) {
                         palette.text,
                     );
                 }
+                if wh.payload_format == crate::mcp::config::WebhookPayloadFormat::WakeCompatible {
+                    pill_badge(
+                        ui,
+                        gettext(locale, "Wake format").as_ref(),
+                        palette.panel,
+                        palette.accent,
+                    );
+                }
+                match wh.auth_mode {
+                    crate::mcp::config::WebhookAuthMode::None => {}
+                    crate::mcp::config::WebhookAuthMode::BearerToken => {
+                        pill_badge(
+                            ui,
+                            gettext(locale, "Bearer auth").as_ref(),
+                            palette.panel,
+                            palette.accent,
+                        );
+                    }
+                    crate::mcp::config::WebhookAuthMode::CustomHeader => {
+                        let lbl = if wh.auth_header_name.trim().is_empty() {
+                            gettext(locale, "Header auth").into_owned()
+                        } else {
+                            format!("Header: {}", wh.auth_header_name.trim())
+                        };
+                        pill_badge(ui, &lbl, palette.panel, palette.accent);
+                    }
+                }
+                if wh.from_me_filter != crate::mcp::config::WebhookDirectionFilter::All {
+                    pill_badge(
+                        ui,
+                        gettext(locale, wh.from_me_filter.label()).as_ref(),
+                        palette.panel,
+                        palette.secondary,
+                    );
+                }
+                if wh.only_with_media {
+                    pill_badge(
+                        ui,
+                        gettext(locale, "Media only").as_ref(),
+                        palette.panel,
+                        palette.secondary,
+                    );
+                }
+                if wh.only_with_reply {
+                    pill_badge(
+                        ui,
+                        gettext(locale, "Replies only").as_ref(),
+                        palette.panel,
+                        palette.secondary,
+                    );
+                }
+                if wh.aggregate_enabled {
+                    let secs = wh.aggregate_delay();
+                    let wait = if secs % 60 == 0 {
+                        gettext(locale, "Combines for {n} min").replace("{n}", &(secs / 60).to_string())
+                    } else {
+                        gettext(locale, "Combines for {n} s").replace("{n}", &secs.to_string())
+                    };
+                    pill_badge(ui, &wait, palette.panel, palette.accent);
+                }
             });
 
             if wh.total_delivered > 0 || wh.total_failed > 0 {
@@ -2392,17 +2452,23 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
     );
     ui.add_space(8.0);
 
-    egui::ScrollArea::vertical()
+    let dialog_scroll = egui::ScrollArea::vertical()
         .id_salt("mcp-webhook-dialog-scroll")
-        .max_height(430.0)
-        .show(ui, |ui| {
+        .max_height(430.0);
+    // Demo captures of the lower sections.
+    #[cfg(feature = "demo")]
+    let dialog_scroll = if let Some(offset) = std::env::var("WHATZAP_DEMO_SCROLL")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        dialog_scroll.vertical_scroll_offset(offset)
+    } else {
+        dialog_scroll
+    };
+    dialog_scroll.show(ui, |ui| {
             theme::text(ui, gettext(locale, "Webhook name"), theme::medium(12.0), palette.secondary);
-            let wh_name_hint = theme::hint_text(
-                ui,
-                gettext(locale, "e.g. Wake Local Agent").as_ref(),
-                theme::regular(13.0),
-                palette.dim,
-            );
+            let wh_name_hint =
+                theme::hint_text(ui, "e.g. Wake Local Agent", theme::regular(13.0), palette.dim);
             ui.add(
                 TextEdit::singleline(&mut app.mcp_ui.webhook_draft.name)
                     .desired_width(ui.available_width())
@@ -2419,7 +2485,7 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                     let active = app.mcp_ui.webhook_draft.network_mode == mode;
                     if seg_pill_btn(
                         ui,
-                        crate::i18n::localized(locale, mode.label()).as_ref(),
+                        gettext(locale, mode.label()).as_ref(),
                         if active { palette.accent } else { palette.panel },
                         if active { palette.on_accent } else { palette.secondary },
                         palette.surface_hover,
@@ -2463,11 +2529,101 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
             }
 
             ui.add_space(8.0);
+            theme::text(
+                ui,
+                gettext(locale, "Outbound authentication"),
+                theme::medium(12.0),
+                palette.secondary,
+            );
+            ui.horizontal_wrapped(|ui| {
+                for mode in [
+                    crate::mcp::config::WebhookAuthMode::None,
+                    crate::mcp::config::WebhookAuthMode::BearerToken,
+                    crate::mcp::config::WebhookAuthMode::CustomHeader,
+                ] {
+                    let active = app.mcp_ui.webhook_draft.auth_mode == mode;
+                    if seg_pill_btn(
+                        ui,
+                        gettext(locale, mode.label()).as_ref(),
+                        if active { palette.accent } else { palette.panel },
+                        if active { palette.on_accent } else { palette.secondary },
+                        palette.surface_hover,
+                        active,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.webhook_draft.auth_mode = mode;
+                    }
+                }
+            });
+            if app.mcp_ui.webhook_draft.auth_mode == crate::mcp::config::WebhookAuthMode::CustomHeader {
+                ui.add_space(4.0);
+                theme::text(
+                    ui,
+                    gettext(locale, "Custom auth header name"),
+                    theme::medium(11.5),
+                    palette.secondary,
+                );
+                let hdr_hint = theme::hint_text(ui, "X-OpenClaw-Token", theme::regular(13.0), palette.dim);
+                ui.add(
+                    TextEdit::singleline(&mut app.mcp_ui.webhook_draft.auth_header_name)
+                        .desired_width(ui.available_width())
+                        .hint_text(hdr_hint),
+                );
+            }
+            if app.mcp_ui.webhook_draft.auth_mode != crate::mcp::config::WebhookAuthMode::None {
+                ui.add_space(4.0);
+                theme::text(
+                    ui,
+                    gettext(locale, "Auth token (stored encrypted)"),
+                    theme::medium(11.5),
+                    palette.secondary,
+                );
+                ui.horizontal(|ui| {
+                    let tok_hint = theme::hint_text(
+                        ui,
+                        gettext(locale, "Paste receiver bearer or API token…").as_ref(),
+                        theme::regular(13.0),
+                        palette.dim,
+                    );
+                    let w = (ui.available_width() - 34.0).max(120.0);
+                    ui.add(
+                        TextEdit::singleline(&mut app.mcp_ui.webhook_draft.auth_token)
+                            .password(!app.mcp_ui.webhook_draft.show_auth_token)
+                            .desired_width(w)
+                            .hint_text(tok_hint),
+                    );
+                    let eye_tip = if app.mcp_ui.webhook_draft.show_auth_token {
+                        gettext(locale, "Hide token")
+                    } else {
+                        gettext(locale, "Show token")
+                    };
+                    if theme::icon_button(
+                        ui,
+                        if app.mcp_ui.webhook_draft.show_auth_token {
+                            Icon::EyeOff
+                        } else {
+                            Icon::Eye
+                        },
+                        16.0,
+                        palette.secondary,
+                        palette.text,
+                        &eye_tip,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.webhook_draft.show_auth_token =
+                            !app.mcp_ui.webhook_draft.show_auth_token;
+                    }
+                });
+            }
+
+            ui.add_space(8.0);
             theme::text(ui, gettext(locale, "Trigger events"), theme::medium(12.0), palette.secondary);
             for ev in WebhookEventKind::ALL {
                 let mut checked = app.mcp_ui.webhook_draft.events.contains(&ev);
                 if ui
-                    .checkbox(&mut checked, crate::i18n::localized(locale, ev.label()).as_ref())
+                    .checkbox(&mut checked, gettext(locale, ev.label()).as_ref())
                     .changed()
                 {
                     if checked {
@@ -2485,7 +2641,7 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                     let active = app.mcp_ui.webhook_draft.payload_mode == mode;
                     if seg_pill_btn(
                         ui,
-                        crate::i18n::localized(locale, mode.label()).as_ref(),
+                        gettext(locale, mode.label()).as_ref(),
                         if active { palette.accent } else { palette.panel },
                         if active { palette.on_accent } else { palette.secondary },
                         palette.surface_hover,
@@ -2494,6 +2650,34 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                     .clicked()
                     {
                         app.mcp_ui.webhook_draft.payload_mode = mode;
+                    }
+                }
+            });
+
+            ui.add_space(6.0);
+            theme::text(
+                ui,
+                gettext(locale, "Payload format"),
+                theme::medium(12.0),
+                palette.secondary,
+            );
+            ui.horizontal_wrapped(|ui| {
+                for fmt in [
+                    crate::mcp::config::WebhookPayloadFormat::WhatZapStandard,
+                    crate::mcp::config::WebhookPayloadFormat::WakeCompatible,
+                ] {
+                    let active = app.mcp_ui.webhook_draft.payload_format == fmt;
+                    if seg_pill_btn(
+                        ui,
+                        gettext(locale, fmt.label()).as_ref(),
+                        if active { palette.accent } else { palette.panel },
+                        if active { palette.on_accent } else { palette.secondary },
+                        palette.surface_hover,
+                        active,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.webhook_draft.payload_format = fmt;
                     }
                 }
             });
@@ -2512,6 +2696,45 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                 ui.checkbox(
                     &mut app.mcp_ui.webhook_draft.include_channels,
                     gettext(locale, "Channels").as_ref(),
+                );
+            });
+
+            ui.add_space(6.0);
+            theme::text(
+                ui,
+                gettext(locale, "Direction & content filters"),
+                theme::medium(12.0),
+                palette.secondary,
+            );
+            ui.horizontal_wrapped(|ui| {
+                for dir in [
+                    crate::mcp::config::WebhookDirectionFilter::All,
+                    crate::mcp::config::WebhookDirectionFilter::IncomingOnly,
+                    crate::mcp::config::WebhookDirectionFilter::OutgoingOnly,
+                ] {
+                    let active = app.mcp_ui.webhook_draft.from_me_filter == dir;
+                    if seg_pill_btn(
+                        ui,
+                        gettext(locale, dir.label()).as_ref(),
+                        if active { palette.accent } else { palette.panel },
+                        if active { palette.on_accent } else { palette.secondary },
+                        palette.surface_hover,
+                        active,
+                    )
+                    .clicked()
+                    {
+                        app.mcp_ui.webhook_draft.from_me_filter = dir;
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut app.mcp_ui.webhook_draft.only_with_media,
+                    gettext(locale, "Only messages with media").as_ref(),
+                );
+                ui.checkbox(
+                    &mut app.mcp_ui.webhook_draft.only_with_reply,
+                    gettext(locale, "Only quoted replies").as_ref(),
                 );
             });
 
@@ -2592,6 +2815,130 @@ pub fn draw_webhook_dialog(app: &mut App, ui: &mut egui::Ui) {
                     .desired_width(ui.available_width())
                     .hint_text(kw_hint),
             );
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut app.mcp_ui.webhook_draft.trigger_keywords_all,
+                    gettext(locale, "Require all keywords").as_ref(),
+                );
+                ui.checkbox(
+                    &mut app.mcp_ui.webhook_draft.case_sensitive,
+                    gettext(locale, "Case-sensitive trigger").as_ref(),
+                );
+            });
+
+            ui.add_space(12.0);
+            theme::text(
+                ui,
+                gettext(locale, "Delay & combine messages"),
+                theme::medium(12.0),
+                palette.secondary,
+            );
+            let combine_on = app.mcp_ui.webhook_draft.aggregate_enabled;
+            ui.horizontal(|ui| {
+                if whatsapp_toggle(ui, &palette, combine_on).clicked() {
+                    app.mcp_ui.webhook_draft.aggregate_enabled = !combine_on;
+                }
+                let label = if combine_on {
+                    gettext(locale, "Wait and combine messages of a chat")
+                } else {
+                    gettext(locale, "Send directly (no delay)")
+                };
+                theme::text(ui, label, theme::regular(13.0), palette.text);
+            });
+            theme::paragraph(
+                ui,
+                gettext(
+                    locale,
+                    "Counts from the first message of a chat, so the agent receives the whole conversation instead of just a greeting.",
+                )
+                .as_ref(),
+                theme::regular(11.0),
+                palette.dim,
+            );
+            if combine_on {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (secs, label) in [
+                        (60_u32, "1 min"),
+                        (300, "5 min"),
+                        (600, "10 min"),
+                        (1800, "30 min"),
+                        (3600, "1 hour"),
+                    ] {
+                        let active = app.mcp_ui.webhook_draft.aggregate_delay_secs == secs;
+                        let text = gettext(locale, label);
+                        if seg_pill_btn(
+                            ui,
+                            text.as_ref(),
+                            if active { palette.accent } else { palette.panel },
+                            if active { palette.on_accent } else { palette.secondary },
+                            palette.surface_hover,
+                            active,
+                        )
+                        .clicked()
+                        {
+                            app.mcp_ui.webhook_draft.aggregate_delay_secs = secs;
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Delay (seconds)"),
+                        theme::regular(12.0),
+                        palette.secondary,
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut app.mcp_ui.webhook_draft.aggregate_delay_secs)
+                            .range(
+                                crate::mcp::config::WEBHOOK_AGGREGATE_MIN_SECS
+                                    ..=crate::mcp::config::WEBHOOK_AGGREGATE_MAX_SECS,
+                            )
+                            .speed(5.0),
+                    );
+                });
+                ui.add_space(4.0);
+                let extend_on = app.mcp_ui.webhook_draft.typing_extend_enabled;
+                ui.horizontal(|ui| {
+                    if whatsapp_toggle(ui, &palette, extend_on).clicked() {
+                        app.mcp_ui.webhook_draft.typing_extend_enabled = !extend_on;
+                    }
+                    theme::text(
+                        ui,
+                        gettext(locale, "Extend while the contact is typing"),
+                        theme::regular(13.0),
+                        palette.text,
+                    );
+                });
+                if extend_on {
+                    ui.horizontal(|ui| {
+                        theme::text(
+                            ui,
+                            gettext(locale, "Extend by (seconds)"),
+                            theme::regular(12.0),
+                            palette.secondary,
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut app.mcp_ui.webhook_draft.typing_extend_secs)
+                                .range(
+                                    crate::mcp::config::WEBHOOK_TYPING_EXTEND_MIN_SECS
+                                        ..=crate::mcp::config::WEBHOOK_TYPING_EXTEND_MAX_SECS,
+                                )
+                                .speed(1.0),
+                        );
+                    });
+                    theme::paragraph(
+                        ui,
+                        gettext(
+                            locale,
+                            "If they are still typing when the countdown ends, it waits this much longer and checks again, up to 10 minutes in total.",
+                        )
+                        .as_ref(),
+                        theme::regular(11.0),
+                        palette.dim,
+                    );
+                }
+            }
         });
 
     ui.add_space(12.0);
