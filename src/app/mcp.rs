@@ -128,6 +128,11 @@ pub struct McpWebhookDraft {
     pub url: String,
     pub enabled: bool,
     pub network_mode: WebhookNetworkMode,
+    pub auth_mode: crate::mcp::config::WebhookAuthMode,
+    pub auth_header_name: String,
+    pub auth_token: String,
+    pub show_auth_token: bool,
+    pub payload_format: crate::mcp::config::WebhookPayloadFormat,
     pub events: BTreeSet<WebhookEventKind>,
     pub payload_mode: WebhookPayloadMode,
     /// `Some(agent_id)` links chat scope to that agent; `None` uses custom scope.
@@ -136,9 +141,18 @@ pub struct McpWebhookDraft {
     pub include_direct: bool,
     pub include_groups: bool,
     pub include_channels: bool,
+    pub from_me_filter: crate::mcp::config::WebhookDirectionFilter,
+    pub only_with_media: bool,
+    pub only_with_reply: bool,
     pub trigger_prefix: String,
     pub trigger_keywords_csv: String,
+    pub trigger_keywords_all: bool,
+    pub case_sensitive: bool,
     pub rate_limit_per_min: u32,
+    pub aggregate_enabled: bool,
+    pub aggregate_delay_secs: u32,
+    pub typing_extend_enabled: bool,
+    pub typing_extend_secs: u32,
 }
 
 impl Default for McpWebhookDraft {
@@ -150,6 +164,11 @@ impl Default for McpWebhookDraft {
             url: "http://127.0.0.1:8787/webhook".into(),
             enabled: true,
             network_mode: WebhookNetworkMode::LocalhostOnly,
+            auth_mode: crate::mcp::config::WebhookAuthMode::None,
+            auth_header_name: "X-API-Key".into(),
+            auth_token: String::new(),
+            show_auth_token: false,
+            payload_format: crate::mcp::config::WebhookPayloadFormat::WhatZapStandard,
             events: [
                 WebhookEventKind::MessageReceived,
                 WebhookEventKind::ReactionReceived,
@@ -163,9 +182,18 @@ impl Default for McpWebhookDraft {
             include_direct: true,
             include_groups: true,
             include_channels: false,
+            from_me_filter: crate::mcp::config::WebhookDirectionFilter::All,
+            only_with_media: false,
+            only_with_reply: false,
             trigger_prefix: String::new(),
             trigger_keywords_csv: String::new(),
+            trigger_keywords_all: false,
+            case_sensitive: false,
             rate_limit_per_min: 60,
+            aggregate_enabled: false,
+            aggregate_delay_secs: 300,
+            typing_extend_enabled: true,
+            typing_extend_secs: 60,
         }
     }
 }
@@ -582,10 +610,37 @@ impl App {
         });
     }
 
+    /// Tells the webhook wait-and-combine windows who is typing and which
+    /// chats are locked, across every linked account. Locked chats are only
+    /// gathered while a window is open, since that is all they guard.
+    fn publish_live_chats(&self) {
+        let live = self.mcp.live_chats();
+        let mut typing = std::collections::HashSet::new();
+        for account in &self.accounts {
+            for (chat, typers) in &account.typing {
+                if !typers.is_empty() {
+                    typing.insert((account.id.as_str().to_owned(), chat.clone()));
+                }
+            }
+        }
+        let mut locked = std::collections::HashSet::new();
+        if live.pending() > 0 {
+            for account in &self.accounts {
+                for chat in account.chats.iter().filter(|c| c.locked) {
+                    locked.insert((account.id.as_str().to_owned(), chat.id.clone()));
+                }
+            }
+        }
+        if live.pending() > 0 || live.typing_differs(&typing) {
+            live.publish(typing, locked);
+        }
+    }
+
     /// Runs once per UI frame inside `App::tick`.
     pub(crate) fn tick_mcp(&mut self, ctx: &egui::Context) {
         self.mcp.set_app_locked(self.app_lock.is_locked());
         self.mcp.flush_dirty_config();
+        self.publish_live_chats();
 
         // Drain newly arrived write/access approval requests from the MCP server.
         // Strictly one popup is shown at a time; any overflow is routed directly
@@ -1272,6 +1327,7 @@ impl App {
                 if let Some(ref id) = editing_id
                     && let Some(existing) = self.mcp.config_snapshot().webhook(id).cloned()
                 {
+                    let aggregate_delay = existing.aggregate_delay();
                     let (linked_agent_id, custom_scope_mode) = match existing.chat_scope {
                         WebhookChatScope::LinkedAgent { agent_id } => {
                             (Some(agent_id), ChatScopeMode::AllExceptBlocked)
@@ -1285,6 +1341,15 @@ impl App {
                         url: existing.url,
                         enabled: existing.enabled,
                         network_mode: existing.network_mode,
+                        auth_mode: existing.auth_mode,
+                        auth_header_name: if existing.auth_header_name.is_empty() {
+                            "X-API-Key".into()
+                        } else {
+                            existing.auth_header_name
+                        },
+                        auth_token: existing.auth_token,
+                        show_auth_token: false,
+                        payload_format: existing.payload_format,
                         events: existing.events,
                         payload_mode: existing.payload_mode,
                         linked_agent_id,
@@ -1292,9 +1357,21 @@ impl App {
                         include_direct: existing.include_direct,
                         include_groups: existing.include_groups,
                         include_channels: existing.include_channels,
+                        from_me_filter: existing.from_me_filter,
+                        only_with_media: existing.only_with_media,
+                        only_with_reply: existing.only_with_reply,
                         trigger_prefix: existing.trigger_prefix,
                         trigger_keywords_csv: existing.trigger_keywords.join(", "),
+                        trigger_keywords_all: existing.trigger_keywords_all,
+                        case_sensitive: existing.case_sensitive,
                         rate_limit_per_min: existing.rate_limit_per_min,
+                        aggregate_enabled: existing.aggregate_enabled,
+                        aggregate_delay_secs: aggregate_delay,
+                        typing_extend_enabled: existing.typing_extend_enabled,
+                        typing_extend_secs: existing.typing_extend_secs.clamp(
+                            crate::mcp::config::WEBHOOK_TYPING_EXTEND_MIN_SECS,
+                            crate::mcp::config::WEBHOOK_TYPING_EXTEND_MAX_SECS,
+                        ),
                     };
                 } else {
                     self.mcp_ui.webhook_draft = McpWebhookDraft {
@@ -1323,6 +1400,15 @@ impl App {
                     );
                     return true;
                 }
+                if draft.auth_mode == crate::mcp::config::WebhookAuthMode::CustomHeader
+                    && let Err(err) = crate::mcp::webhooks::validate_custom_header(
+                        &draft.auth_header_name,
+                        &draft.auth_token,
+                    )
+                {
+                    self.toast_error(format!("{err}"));
+                    return true;
+                }
                 let keywords: Vec<String> = draft
                     .trigger_keywords_csv
                     .split(',')
@@ -1348,15 +1434,29 @@ impl App {
                             wh.url = draft.url.trim().to_string();
                             wh.enabled = draft.enabled;
                             wh.network_mode = draft.network_mode;
+                            wh.auth_mode = draft.auth_mode;
+                            wh.auth_header_name = draft.auth_header_name.trim().to_string();
+                            wh.auth_token = draft.auth_token.trim().to_string();
+                            wh.payload_format = draft.payload_format;
                             wh.events = draft.events.clone();
                             wh.payload_mode = draft.payload_mode;
                             wh.chat_scope = chat_scope;
                             wh.include_direct = draft.include_direct;
                             wh.include_groups = draft.include_groups;
                             wh.include_channels = draft.include_channels;
+                            wh.from_me_filter = draft.from_me_filter;
+                            wh.only_with_media = draft.only_with_media;
+                            wh.only_with_reply = draft.only_with_reply;
                             wh.trigger_prefix = draft.trigger_prefix.trim().to_string();
                             wh.trigger_keywords = keywords;
+                            wh.trigger_keywords_all = draft.trigger_keywords_all;
+                            wh.case_sensitive = draft.case_sensitive;
                             wh.rate_limit_per_min = draft.rate_limit_per_min.max(1);
+                            wh.aggregate_enabled = draft.aggregate_enabled;
+                            wh.aggregate_delay_secs = draft.aggregate_delay_secs;
+                            wh.typing_extend_enabled = draft.typing_extend_enabled;
+                            wh.typing_extend_secs = draft.typing_extend_secs;
+                            wh.clamp_aggregation();
                             wh.consecutive_failures = 0;
                             wh.circuit_open_until = None;
                         }
@@ -1374,25 +1474,33 @@ impl App {
                                 enabled: draft.enabled,
                                 network_mode: draft.network_mode,
                                 signing_secret: (*secret).clone(),
+                                auth_mode: draft.auth_mode,
+                                auth_header_name: draft.auth_header_name.trim().to_string(),
+                                auth_token: draft.auth_token.trim().to_string(),
+                                payload_format: draft.payload_format,
                                 events: draft.events,
                                 payload_mode: draft.payload_mode,
                                 chat_scope,
                                 include_direct: draft.include_direct,
                                 include_groups: draft.include_groups,
                                 include_channels: draft.include_channels,
+                                from_me_filter: draft.from_me_filter,
+                                only_with_media: draft.only_with_media,
+                                only_with_reply: draft.only_with_reply,
                                 trigger_prefix: draft.trigger_prefix.trim().to_string(),
                                 trigger_keywords: keywords,
+                                trigger_keywords_all: draft.trigger_keywords_all,
+                                case_sensitive: draft.case_sensitive,
                                 rate_limit_per_min: draft.rate_limit_per_min.max(1),
-                                consecutive_failures: 0,
-                                circuit_open_until: None,
-                                total_delivered: 0,
-                                total_failed: 0,
-                                last_status: None,
-                                last_latency_ms: None,
-                                last_delivered_at: None,
-                                last_error: None,
+                                aggregate_enabled: draft.aggregate_enabled,
+                                aggregate_delay_secs: draft.aggregate_delay_secs,
+                                typing_extend_enabled: draft.typing_extend_enabled,
+                                typing_extend_secs: draft.typing_extend_secs,
                                 created_at: unix_now(),
+                                ..Default::default()
                             };
+                            let mut wh = wh;
+                            wh.clamp_aggregation();
                             self.mcp.update_config(|cfg| cfg.webhooks.push(wh));
                             self.dialog = Some(Dialog::McpRevealSecret {
                                 title: format!("Signing secret for {name}"),
@@ -2372,6 +2480,7 @@ impl App {
             chat_title,
             chat_kind,
             is_locked,
+            from_me: msg.from_me,
             message_id: Some(msg.id.clone()),
             sender_id: Some(msg.sender.clone()),
             sender_name: msg.sender_name.clone(),
@@ -2381,6 +2490,7 @@ impl App {
             has_media,
             has_reply,
             full_data,
+            aggregation: None,
         };
 
         self.mcp.emit_webhook_event(base_event.clone());
@@ -2422,6 +2532,7 @@ impl App {
             chat_title,
             chat_kind,
             is_locked,
+            from_me: false,
             message_id: Some(message_id.to_string()),
             sender_id: None,
             sender_name: None,
@@ -2435,6 +2546,7 @@ impl App {
                 "message_id": message_id,
                 "deleted": true,
             }),
+            aggregation: None,
         });
     }
 
@@ -2476,6 +2588,7 @@ impl App {
             chat_title,
             chat_kind,
             is_locked,
+            from_me: false,
             message_id: Some(message_id.to_string()),
             sender_id: None,
             sender_name: None,
@@ -2485,6 +2598,7 @@ impl App {
             has_media: true,
             has_reply: false,
             full_data,
+            aggregation: None,
         });
     }
 }

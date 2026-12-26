@@ -11544,3 +11544,120 @@ msgstr "الدردشات"
 #: src/i18n.rs:998
 msgid "None"
 msgstr "بلا"
+
+msgid "Delay & combine messages"
+msgstr "تأخير ودمج الرسائل"
+
+msgid "Wait and combine messages of a chat"
+msgstr "الانتظار ودمج رسائل المحادثة"
+
+msgid "Send directly (no delay)"
+msgstr "الإرسال مباشرة (بدون تأخير)"
+
+msgid "Counts from the first message of a chat, so the agent receives the whole conversation instead of just a greeting."
+msgstr "يُحتسب من أول رسالة في المحادثة، فيستلم الوكيل المحادثة كاملة بدلاً من مجرد تحية."
+
+msgid "1 min"
+msgstr "دقيقة"
+
+msgid "5 min"
+msgstr "5 دقائق"
+
+msgid "10 min"
+msgstr "10 دقائق"
+
+msgid "30 min"
+msgstr "30 دقيقة"
+
+msgid "Delay (seconds)"
+msgstr "التأخير (بالثواني)"
+
+msgid "Extend while the contact is typing"
+msgstr "التمديد أثناء كتابة جهة الاتصال"
+
+msgid "Extend by (seconds)"
+msgstr "التمديد بمقدار (ثوانٍ)"
+
+msgid "If they are still typing when the countdown ends, it waits this much longer and checks again, up to 10 minutes in total."
+msgstr "إذا كان لا يزال يكتب عند انتهاء العد التنازلي، ينتظر هذه المدة ثم يتحقق مجدداً، بحد أقصى 10 دقائق إجمالاً."
+
+msgid "Combines for {n} min"
+msgstr "يدمج لمدة {n} د"
+
+msgid "Combines for {n} s"
+msgstr "يدمج لمدة {n} ث"
+
+msgid "Auth token (stored encrypted)"
+msgstr "رمز المصادقة (مخزّن مشفّراً)"
+
+msgid "Bearer auth"
+msgstr "مصادقة Bearer"
+
+msgid "Bearer token (Authorization)"
+msgstr "رمز Bearer (Authorization)"
+
+msgid "Case-sensitive trigger"
+msgstr "مطابقة حالة الأحرف"
+
+msgid "Custom auth header name"
+msgstr "اسم ترويسة المصادقة المخصصة"
+
+msgid "Custom header token"
+msgstr "رمز في ترويسة مخصصة"
+
+msgid "Direction & content filters"
+msgstr "عوامل تصفية الاتجاه والمحتوى"
+
+msgid "HMAC signature only"
+msgstr "توقيع HMAC فقط"
+
+msgid "Header auth"
+msgstr "مصادقة الترويسة"
+
+msgid "Hide token"
+msgstr "إخفاء الرمز"
+
+msgid "Incoming & outgoing"
+msgstr "الوارد والصادر"
+
+msgid "Incoming only"
+msgstr "الوارد فقط"
+
+msgid "Media only"
+msgstr "وسائط فقط"
+
+msgid "Only messages with media"
+msgstr "الرسائل التي تحتوي على وسائط فقط"
+
+msgid "Only quoted replies"
+msgstr "الردود المقتبسة فقط"
+
+msgid "Outbound authentication"
+msgstr "مصادقة الطلبات الصادرة"
+
+msgid "Paste receiver bearer or API token…"
+msgstr "الصق رمز Bearer أو مفتاح API للمستقبل…"
+
+msgid "Payload format"
+msgstr "تنسيق البيانات"
+
+msgid "Replies only"
+msgstr "ردود فقط"
+
+msgid "Require all keywords"
+msgstr "اشتراط جميع الكلمات المفتاحية"
+
+msgid "Show token"
+msgstr "إظهار الرمز"
+
+msgid "Wake format"
+msgstr "تنسيق Wake"
+
+msgid "OpenClaw / Wake compatible"
+msgstr "متوافق مع OpenClaw / Wake"
+
+msgid "Outgoing only"
+msgstr "الصادرة فقط"
+
+msgid "WhatZap standard JSON"
+msgstr "تنسيق WhatZap القياسي (JSON)"

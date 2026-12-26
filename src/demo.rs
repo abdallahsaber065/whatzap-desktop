@@ -2640,6 +2640,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             | "mcp-agents"
             | "mcp-chats"
             | "mcp-webhooks"
+            | "mcp-webhook-edit"
             | "mcp-log"
             | "mcp-popup"
             | "mcp-countdown"
@@ -2710,10 +2711,12 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     id: "wh_local".into(),
                     name: "Local Agent Wakeup".into(),
                     account_id: acct.clone(),
-                    url: "http://127.0.0.1:8787/hooks/whatzap".into(),
-                    enabled: true,
-                    network_mode: crate::mcp::config::WebhookNetworkMode::LocalhostOnly,
+                    url: "http://127.0.0.1:8787/hooks/wake".into(),
                     signing_secret: "whsec_demo_secret_only".into(),
+                    auth_mode: crate::mcp::config::WebhookAuthMode::BearerToken,
+                    auth_token: "openclaw_demo_token_9876".into(),
+                    payload_format: crate::mcp::config::WebhookPayloadFormat::WakeCompatible,
+                    owner_agent_id: Some("ag_claude".into()),
                     events: [
                         crate::mcp::config::WebhookEventKind::MessageReceived,
                         crate::mcp::config::WebhookEventKind::ReactionReceived,
@@ -2725,21 +2728,16 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     chat_scope: crate::mcp::config::WebhookChatScope::LinkedAgent {
                         agent_id: "ag_claude".into(),
                     },
-                    include_direct: true,
-                    include_groups: true,
-                    include_channels: false,
                     trigger_prefix: "@ai".into(),
-                    trigger_keywords: Vec::new(),
-                    rate_limit_per_min: 60,
-                    consecutive_failures: 0,
-                    circuit_open_until: None,
+                    aggregate_enabled: true,
+                    aggregate_delay_secs: 300,
                     total_delivered: 48,
                     total_failed: 1,
                     last_status: Some(200),
                     last_latency_ms: Some(12),
-                    last_delivered_at: Some(1_765_065_000),
-                    last_error: None,
-                    created_at: 1_765_000_000,
+                    last_delivered_at: Some(1_765_064_880),
+                    created_at: 1_765_057_800,
+                    ..Default::default()
                 });
 
                 let audit = crate::mcp::audit::AuditLog::in_memory().expect("demo audit");
@@ -2949,6 +2947,14 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         app.page = Page::Settings;
                         app.settings_tab = crate::model::SettingsTab::Mcp;
                         app.mcp_ui.sub_tab = crate::model::McpSubTab::Webhooks;
+                    }
+                    "mcp-webhook-edit" => {
+                        app.page = Page::Settings;
+                        app.settings_tab = crate::model::SettingsTab::Mcp;
+                        app.mcp_ui.sub_tab = crate::model::McpSubTab::Webhooks;
+                        app.actions.push(crate::model::Action::McpOpenWebhookDialog(Some(
+                            "wh_local".into(),
+                        )));
                     }
                     "mcp-log" => {
                         app.page = Page::Settings;

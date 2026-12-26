@@ -1,6 +1,7 @@
 //! Local-only Model Context Protocol (MCP) server and hardened outbound webhooks
 //! for WhatZap Desktop.
 
+pub mod aggregate;
 pub mod approval;
 pub mod audit;
 pub mod auth;
@@ -288,6 +289,7 @@ pub struct McpManager {
     #[cfg_attr(not(any(test, feature = "demo")), allow(dead_code))]
     approval_tx: mpsc::UnboundedSender<PendingWriteApproval>,
     webhook_tx: mpsc::Sender<WebhookTriggerEvent>,
+    live_chats: Arc<aggregate::LiveChatState>,
     test_result_rx: Mutex<mpsc::UnboundedReceiver<WebhookTestOutcome>>,
     control_tx: mpsc::UnboundedSender<RuntimeControl>,
     runtime_thread: Option<JoinHandle<()>>,
@@ -381,6 +383,8 @@ impl McpManager {
 
         let (approval_tx, approval_rx) = mpsc::unbounded_channel();
         let (webhook_tx, webhook_rx) = mpsc::channel(256);
+        let live_chats = Arc::new(aggregate::LiveChatState::default());
+        let live_bg = Arc::clone(&live_chats);
         let (test_result_tx, test_result_rx) = mpsc::unbounded_channel();
         let (control_tx, mut control_rx) = mpsc::unbounded_channel::<RuntimeControl>();
 
@@ -443,6 +447,7 @@ impl McpManager {
                         Arc::clone(&audit_bg),
                         limiter_bg,
                         dirty_bg,
+                        live_bg,
                     ));
 
                     let mut active_server: Option<(u16, watch::Sender<bool>)> = None;
@@ -587,6 +592,7 @@ impl McpManager {
             approval_rx: Mutex::new(approval_rx),
             approval_tx,
             webhook_tx,
+            live_chats,
             test_result_rx: Mutex::new(test_result_rx),
             control_tx,
             runtime_thread,
@@ -848,6 +854,11 @@ impl McpManager {
             }
         }
         out
+    }
+
+    /// What the webhook wait-and-combine windows read about the chats.
+    pub fn live_chats(&self) -> &aggregate::LiveChatState {
+        &self.live_chats
     }
 
     /// Enqueues a live WhatsApp event for matching webhooks without blocking.
