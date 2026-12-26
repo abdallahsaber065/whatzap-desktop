@@ -30,6 +30,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 jobs:
   audit:
@@ -39,6 +40,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: taiki-e/install-action@cargo-audit
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/advisory-db
+          key: advisory-db-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: advisory-db-${{ runner.os }}-
       - name: Audit all locked dependencies
         run: cargo audit
 
@@ -54,6 +60,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-all-crates: true
+          shared-key: ci-windows-x64
       - name: Check all targets (all features)
         run: cargo check --locked --all-targets --all-features
       - name: Security & core unit tests
@@ -62,7 +69,7 @@ jobs:
           set -euo pipefail
           cargo test --locked --lib --no-run
           test_bin=$(ls -t target/debug/deps/zapfast-*.exe | grep -E 'zapfast-[0-9a-f]+\.exe$' | head -n 1)
-          for m in pdf_viewer:: theme:: updates:: ffmpeg:: browser:: safety:: settings:: archive::backup:: archive::encryption::; do
+          for m in pdf_viewer:: theme:: updates:: ffmpeg:: browser:: safety:: settings:: archive::backup:: archive::encryption:: mcp:: backend::worker::scheduled::tests; do
             "$test_bin" "$m"
           done
       - name: Full test suite (on demand)
@@ -119,7 +126,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-pc-windows-msvc
-      - run: rustup target add aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
         with:
           cache-all-crates: true

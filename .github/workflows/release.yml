@@ -29,6 +29,10 @@ on:
         description: Allow publishing unsigned checksums.txt if ZAPFAST_UPDATE_SIGNING_KEY is unset (not recommended)
         type: boolean
         default: false
+      clean_build:
+        description: Bypass Rust/tool caches for a completely cold release build
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +43,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
   # Baked into the binary by settings.rs; releases built without the
   # secret simply ship keyless and the picker asks for one.
   ZAPFAST_GIPHY_KEY: ${{ secrets.ZAPFAST_GIPHY_KEY || secrets.FASTSAPP_GIPHY_KEY }}
@@ -51,6 +56,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: taiki-e/install-action@cargo-audit
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/advisory-db
+          key: advisory-db-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: advisory-db-${{ runner.os }}-
       - name: Audit all locked dependencies
         run: cargo audit
 
@@ -124,8 +134,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - run: rustup target add ${{ matrix.target }}
-      # No compiler cache on release binaries for clean reproducibility.
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ !inputs.clean_build }}
+        with:
+          cache-all-crates: true
+          prefix-key: release-${{ matrix.target }}
+          shared-key: release-${{ matrix.target }}
       - run: cargo build --locked --release --target ${{ matrix.target }}
 
       - uses: ruby/setup-ruby@7f797815d8adceb1c412e7abefdd1ab4abc47a5f # v1.335.0
@@ -156,13 +170,27 @@ jobs:
           cd dist
           7z a "$name.zip" "$name"
 
+      - name: Cache WiX Toolset
+        if: ${{ !inputs.clean_build }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.dotnet/tools
+            ~/.wix
+          key: wix-5.0.2-${{ runner.os }}
       - name: Windows Installer package (MSI)
         shell: pwsh
         run: |
-          dotnet tool install --global wix --version 5.0.2
-          wix extension add --global WixToolset.Util.wixext/5.0.2
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:Path += ";$env:USERPROFILE\.dotnet\tools"
+          if (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
+            dotnet tool install --global wix --version 5.0.2
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $extList = (wix extension list --global 2>&1) -join "`n"
+          if ($extList -notmatch "WixToolset\.Util\.wixext") {
+            wix extension add --global WixToolset.Util.wixext/5.0.2
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           $target = "${{ matrix.target }}"
           $payload = "dist\windows-input-$target"
           New-Item -ItemType Directory -Force $payload | Out-Null
@@ -222,7 +250,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ !inputs.clean_build }}
+        with:
+          cache-all-crates: true
+          prefix-key: release-${{ matrix.target }}
+          shared-key: release-${{ matrix.target }}
       - run: cargo build --locked --release --target ${{ matrix.target }}
       - name: Package
         shell: bash
@@ -370,7 +403,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ !inputs.clean_build }}
+        with:
+          cache-all-crates: true
+          prefix-key: release-macos-universal
+          shared-key: release-macos-universal
       - name: Build both architectures
         run: |
           cargo build --locked --release --target aarch64-apple-darwin
@@ -382,7 +420,6 @@ jobs:
             target/aarch64-apple-darwin/release/zapfast \
             target/x86_64-apple-darwin/release/zapfast \
             -output universal/zapfast
-          rm -rf target
           df -h "$RUNNER_TEMP"
       - uses: ruby/setup-ruby@v1
         with:

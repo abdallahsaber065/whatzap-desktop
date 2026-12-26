@@ -381,7 +381,9 @@ demo = []
 
 [profile.release]
 lto = "thin"
-codegen-units = 1
+# ThinLTO optimizes across codegen units in parallel, so 16 units cuts release
+# compile time dramatically without sacrificing ThinLTO output quality.
+codegen-units = 16
 strip = true
 panic = "abort"
 
