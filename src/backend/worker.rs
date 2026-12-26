@@ -8566,6 +8566,7 @@ impl Worker {
                 .find(|r| r.sender == sender)
                 .map(|r| r.emoji.clone())
                 .unwrap_or_default();
+            let target_from_me = updated.from_me;
             let target_summary = {
                 let sum = updated.summary();
                 if sum.is_empty() { None } else { Some(sum) }
@@ -8589,6 +8590,7 @@ impl Worker {
                     target_summary,
                     timestamp: at,
                     from_me,
+                    target_from_me,
                 });
             }
         }

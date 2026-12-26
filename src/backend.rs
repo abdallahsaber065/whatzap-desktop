@@ -2263,6 +2263,8 @@ pub enum Event {
         target_summary: Option<String>,
         timestamp: i64,
         from_me: bool,
+        /// True when the reacted-to message was sent by us.
+        target_from_me: bool,
     },
     /// Dry-run counts for a selective cleanup filter.
     SelectiveCleanupPreview(Result<crate::archive::cleanup::SelectiveCleanupPreview, String>),

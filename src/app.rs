@@ -6683,8 +6683,11 @@ impl App {
                 target_summary,
                 timestamp,
                 from_me,
+                target_from_me,
             } => {
-                if !from_me && !emoji.is_empty() {
+                let is_direct =
+                    crate::model::ChatKind::from_id(&chat) == crate::model::ChatKind::Direct;
+                if !from_me && !emoji.is_empty() && (is_direct || target_from_me) {
                     self.last_reaction_preview.insert(
                         chat.clone(),
                         crate::account::ReactionPreview {
